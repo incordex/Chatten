@@ -1,0 +1,174 @@
+/**
+ * What the windows ask the desk to do. Commands travel as JSON.
+ */
+
+// Messages have a look.
+import type { TextStyle } from "@chatten/messages";
+
+/** Where the servers are. */
+export interface ServerSettings {
+
+  /** The name of the computer with the IRC server. */
+  readonly ircHost: string;
+
+  /** The port of the IRC server. */
+  readonly ircPort: number;
+
+  /** The name of the computer with the Incordex node. */
+  readonly nodeHost: string;
+
+  /** The port on which the Incordex node answers wallets. */
+  readonly nodePort: number;
+}
+
+/** Asks for the current state, because a window has just opened. */
+export interface RefreshCommand {
+
+  /** Identifies this command. */
+  readonly kind: "refresh";
+}
+
+/** Signs on. */
+export interface SignOnCommand {
+
+  /** Identifies this command. */
+  readonly kind: "sign-on";
+
+  /** The screen name. */
+  readonly screenName: string;
+
+  /** The password. */
+  readonly password: string;
+
+  /** Whether the screen name is new. */
+  readonly isRegistration: boolean;
+}
+
+/** Creates a new key after the first sign-on. */
+export interface CreateKeyCommand {
+
+  /** Identifies this command. */
+  readonly kind: "create-key";
+}
+
+/** Brings an existing key to this computer. */
+export interface RestoreKeyCommand {
+
+  /** Identifies this command. */
+  readonly kind: "restore-key";
+
+  /** The twenty-four words. */
+  readonly recoveryWords: string;
+}
+
+/** Shows the recovery words. */
+export interface RevealWordsCommand {
+
+  /** Identifies this command. */
+  readonly kind: "reveal-words";
+}
+
+/** Signs off. */
+export interface SignOffCommand {
+
+  /** Identifies this command. */
+  readonly kind: "sign-off";
+}
+
+/** Changes where the servers are. */
+export interface ChangeSettingsCommand {
+
+  /** Identifies this command. */
+  readonly kind: "change-settings";
+
+  /** The new settings. */
+  readonly settings: ServerSettings;
+}
+
+/** Puts somebody on the buddy list, or moves them to another group. */
+export interface AddBuddyCommand {
+
+  /** Identifies this command. */
+  readonly kind: "add-buddy";
+
+  /** The screen name. */
+  readonly screenName: string;
+
+  /** The group. */
+  readonly groupName: string;
+}
+
+/** The commands that only need a screen name. */
+export interface PersonCommand {
+
+  /** Identifies this command. */
+  readonly kind: "remove-buddy" | "block" | "unblock" | "warn" | "trust-new-key" | "open-conversation";
+
+  /** The screen name. */
+  readonly screenName: string;
+}
+
+/** Sends an instant message. */
+export interface SendMessageCommand {
+
+  /** Identifies this command. */
+  readonly kind: "send-message";
+
+  /** The receiver. */
+  readonly screenName: string;
+
+  /** The words. */
+  readonly text: string;
+
+  /** How the words look. */
+  readonly style: TextStyle;
+}
+
+/** Leaves the computer, or comes back. */
+export interface SetAwayCommand {
+
+  /** Identifies this command. */
+  readonly kind: "set-away";
+
+  /** The away message, or an empty text after coming back. */
+  readonly awayText: string;
+}
+
+/** Changes what buddies can read about the person. */
+export interface SetProfileCommand {
+
+  /** Identifies this command. */
+  readonly kind: "set-profile";
+
+  /** The new text. */
+  readonly profileText: string;
+}
+
+/** Gives coins to a buddy, so that the buddy can keep chats too. */
+export interface SendPostageCommand {
+
+  /** Identifies this command. */
+  readonly kind: "send-postage";
+
+  /** The receiver. */
+  readonly screenName: string;
+
+  /** The amount in coins, as typed. */
+  readonly amountText: string;
+}
+
+/** Every possible command. */
+export type DeskCommand =
+  | RefreshCommand
+  | SignOnCommand
+  | CreateKeyCommand
+  | RestoreKeyCommand
+  | RevealWordsCommand
+  | SignOffCommand
+  | ChangeSettingsCommand
+  | AddBuddyCommand
+  | PersonCommand
+  | SendMessageCommand
+  | SetAwayCommand
+  | SetProfileCommand
+  | SendPostageCommand;

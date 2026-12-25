@@ -1,0 +1,559 @@
+/**
+ * Works with cabinets on Incordex in the name of one person.
+ *
+ * A cabinet is found without any directory: the transaction that creates it also sends one unit to an address that
+ * only grows out of the secret seed, and nobody ever spends that coin. The coin is a beacon. It names its transaction,
+ * and the transaction gives the address of the cabinet.
+ */
+
+// Chatten builds its transactions from the modules of Incordex.
+import type { Identity, KeyCard } from "@chatten/identity";
+import type { Coin } from "@incordex/coins";
+import { type ContractValue, encodeContractPayload } from "@incordex/contract-bytecode";
+import { computeContractAddress, type SuccessReceipt } from "@incordex/contract-engine";
+import { schnorrSignatureScheme } from "@incordex/cryptography";
+import { computeDataBlobHash } from "@incordex/data-availability";
+import type { StatusResponse, TransactionResponse } from "@incordex/interface-protocol";
+import {
+  ABSENT,
+  areBytesEqual,
+  convertBytesToHexadecimal,
+  convertHexadecimalToBytes,
+  createPresent,
+  type Optional,
+  sumAmounts,
+} from "@incordex/primitives";
+import { computeTransactionIdentifier, type ContractCall, type DataCommitment, type TransactionOutput } from "@incordex/transactions";
+import { Wallet } from "@incordex/wallet";
+import { ArchiveFailure } from "./archive-failure.ts";
+import { CABINET_MODULE, type CabinetQuestion, createDeployment, createFilling, createQuestion, type PayloadFactory } from "./cabinet-calls.ts";
+import type { NodeConnection } from "./node-connection.ts";
+
+/** The value of the beacon coin. One unit is the smallest possible coin. */
+const BEACON_AMOUNT = 1n;
+
+/** The cabinet is the first and only contract call of its transaction. */
+const CABINET_CALL_INDEX = 0;
+
+/** What a miner receives on top of the price of the work. */
+const MINER_TIP = 1_000n;
+
+/** The work limit gets one part in this number on top, because the state can change before the call runs. */
+const GAS_RESERVE_DIVISOR = 4n;
+
+/** No coins go to a contract. */
+const NO_DEPOSIT = 0n;
+
+/** What an empty drawer contains. */
+const EMPTY_DRAWER = "";
+
+/** The network on which a wallet only shows its address. */
+const ANY_NETWORK_NAME = "";
+
+/** A page to keep. */
+export interface PageToKeep {
+
+  /** The name of the drawer. */
+  readonly slot: string;
+
+  /** The sealed page. */
+  readonly sealedPage: Uint8Array;
+}
+
+/** A page that Incordex keeps. */
+export interface KeptPage {
+
+  /** The sealed page. */
+  readonly sealedPage: Uint8Array;
+
+  /** The block with the page. */
+  readonly blockHeight: number;
+}
+
+/** Coins for somebody else. */
+export interface PostageGift {
+
+  /** The owner hash of the receiver. */
+  readonly receiverOwner: string;
+
+  /** The amount in units. */
+  readonly amount: bigint;
+}
+
+/** A contract call whose price is known. */
+interface PricedCall {
+
+  /** The call. */
+  readonly call: ContractCall;
+
+  /** The price of its work. */
+  readonly gasFee: bigint;
+}
+
+/** What one transaction should do. */
+interface TransactionPlan {
+
+  /** The payments to others. */
+  readonly payments: readonly TransactionOutput[];
+
+  /** The data to keep. */
+  readonly dataBlobs: readonly Uint8Array[];
+
+  /** The contract calls. */
+  readonly payloadFactories: readonly PayloadFactory[];
+}
+
+/**
+ * Compares two coins by age.
+ *
+ * @param leftCoin The first coin.
+ * @param rightCoin The second coin.
+ * @returns A negative number when the first coin is older.
+ */
+function compareByAge(leftCoin: Coin, rightCoin: Coin): number {
+
+  // Lower blocks are older.
+  return leftCoin.createdAtHeight - rightCoin.createdAtHeight;
+}
+
+/**
+ * Sorts coins by age.
+ *
+ * @param coins The coins.
+ * @returns The coins with the oldest first.
+ */
+function sortByAge(coins: readonly Coin[]): readonly Coin[] {
+
+  // The real beacon is usually the oldest.
+  return coins.toSorted(compareByAge);
+}
+
+/**
+ * Lists the cabinets to which coins could point.
+ *
+ * @param coins The coins at a beacon address, with the oldest first.
+ * @returns The possible addresses.
+ */
+function listCabinetCandidates(coins: readonly Coin[]): readonly string[] {
+
+  // Each coin names its transaction.
+  return coins.map((coin) => computeContractAddress(coin.reference.transactionIdentifier, CABINET_CALL_INDEX));
+}
+
+/**
+ * Announces the data of a transaction.
+ *
+ * @param dataBlobs The data.
+ * @returns The announcements in the same order.
+ */
+function createDataCommitments(dataBlobs: readonly Uint8Array[]): readonly DataCommitment[] {
+
+  // Each announcement has the hash and the length.
+  return dataBlobs.map((dataBlob) => ({ contentHash: computeDataBlobHash(dataBlob), byteLength: dataBlob.length }));
+}
+
+/**
+ * Turns gifts into payments.
+ *
+ * @param gifts The gifts.
+ * @returns The payments.
+ */
+function createPayments(gifts: readonly PostageGift[]): readonly TransactionOutput[] {
+
+  // Each gift is one payment.
+  return gifts.map((gift) => ({ amount: gift.amount, ownerPublicKeyHash: convertHexadecimalToBytes(gift.receiverOwner) }));
+}
+
+/**
+ * Takes the sealed pages out of a list.
+ *
+ * @param pages The pages.
+ * @returns The bytes to keep.
+ */
+function listSealedPages(pages: readonly PageToKeep[]): readonly Uint8Array[] {
+
+  // The drawers are handled by the contract calls.
+  return pages.map((page) => page.sealedPage);
+}
+
+/**
+ * Prepares the contract calls for pages.
+ *
+ * @param cabinetAddress The cabinet.
+ * @param pages The pages.
+ * @returns The calls in the same order.
+ */
+function createFillings(cabinetAddress: string, pages: readonly PageToKeep[]): readonly PayloadFactory[] {
+
+  // The hash connects the drawer with the page.
+  return pages.map((page) => createFilling(cabinetAddress, page.slot, convertBytesToHexadecimal(computeDataBlobHash(page.sealedPage))));
+}
+
+/**
+ * Takes the calls out of a list with prices.
+ *
+ * @param pricedCalls The calls with their prices.
+ * @returns The calls.
+ */
+function listCalls(pricedCalls: readonly PricedCall[]): readonly ContractCall[] {
+
+  // The prices go to the miner instead.
+  return pricedCalls.map((pricedCall) => pricedCall.call);
+}
+
+/**
+ * Adds up the prices of calls.
+ *
+ * @param pricedCalls The calls with their prices.
+ * @returns The total price.
+ */
+function sumGasFees(pricedCalls: readonly PricedCall[]): bigint {
+
+  // Only the prices matter.
+  return sumAmounts(pricedCalls.map((pricedCall) => pricedCall.gasFee));
+}
+
+/** Works with cabinets in the name of one person. */
+export class ArchiveClient {
+
+  /** The readable address for receiving coins. */
+  readonly walletAddress: string;
+
+  /** The person who pays. */
+  private readonly identity: Identity;
+
+  /** Answers questions and accepts transactions. */
+  private readonly connection: NodeConnection;
+
+  /**
+   * Creates a client.
+   *
+   * @param identity The person who pays.
+   * @param connection Answers questions and accepts transactions.
+   */
+  constructor(identity: Identity, connection: NodeConnection) {
+
+    // Keep the keys for signing.
+    this.identity = identity;
+
+    // Keep the way to the node.
+    this.connection = connection;
+
+    // The address is the same on every network.
+    this.walletAddress = this.openWallet(ANY_NETWORK_NAME).address;
+  }
+
+  /**
+   * Reads the state and the prices of the network.
+   *
+   * @returns The state.
+   */
+  readStatus(): Promise<StatusResponse> {
+
+    // The node answers directly.
+    return this.connection.ask({ kind: "status-request" }, "status");
+  }
+
+  /**
+   * Reads how many coins the person can spend right now.
+   *
+   * @returns The amount in units.
+   */
+  async readBalance(): Promise<bigint> {
+
+    // The node adds the coins up.
+    const answer = await this.connection.ask({ kind: "coin-request", ownerPublicKeyHash: convertHexadecimalToBytes(this.identity.keyCard.walletOwner) }, "coins");
+
+    // Only the total matters.
+    return answer.spendableAmount;
+  }
+
+  /**
+   * Reads what happened to a transaction.
+   *
+   * @param transactionIdentifier The identifier of the transaction.
+   * @returns Where the transaction is.
+   */
+  readTransaction(transactionIdentifier: Uint8Array): Promise<TransactionResponse> {
+
+    // The node answers directly.
+    return this.connection.ask({ kind: "transaction-request", transactionIdentifier }, "transaction");
+  }
+
+  /**
+   * Follows the beacon of a person to their cabinet.
+   *
+   * @param card The card of the person.
+   * @returns The address of the cabinet, or an absent value when there is none yet.
+   */
+  async findCabinet(card: KeyCard): Promise<Optional<string>> {
+
+    // The beacon coin is never spent, so it is always in the list.
+    const { coins } = await this.connection.ask({ kind: "coin-request", ownerPublicKeyHash: convertHexadecimalToBytes(card.beaconOwner) }, "coins");
+
+    // Anybody can send coins to the beacon, so every coin has to be checked.
+    return this.findGenuineCabinet(listCabinetCandidates(sortByAge(coins)), card);
+  }
+
+  /**
+   * Reads a page.
+   *
+   * @param cabinetAddress The cabinet.
+   * @param slot The name of the drawer.
+   * @returns The page, or an absent value when the drawer is empty.
+   */
+  async readPage(cabinetAddress: string, slot: string): Promise<Optional<KeptPage>> {
+
+    // Look into the drawer.
+    const contentHash = await this.askCabinet(cabinetAddress, "readContentHash", [slot]);
+
+    // Most questions end here, because the newest page is known already.
+    if (typeof contentHash !== "string" || contentHash === EMPTY_DRAWER) {
+
+      // Nothing is there yet.
+      return ABSENT;
+    }
+
+    // Ask when the drawer was filled.
+    const fillingHeight = await this.askCabinet(cabinetAddress, "readFillingHeight", [slot]);
+
+    // Read the page itself.
+    const { content } = await this.connection.ask({ kind: "data-request", contentHash: convertHexadecimalToBytes(contentHash) }, "content");
+
+    // An owner can fill a drawer with a hash that belongs to nothing. An empty page never opens, and is skipped.
+    return createPresent({ sealedPage: content.isPresent ? content.value : new Uint8Array(), blockHeight: Number(fillingHeight) });
+  }
+
+  /**
+   * Creates the cabinet of the person, and lights its beacon.
+   *
+   * @returns The identifier of the transaction.
+   */
+  createCabinet(): Promise<Uint8Array> {
+
+    // The beacon and the cabinet share one transaction.
+    return this.sendTransaction({
+      payments: [{ amount: BEACON_AMOUNT, ownerPublicKeyHash: convertHexadecimalToBytes(this.identity.keyCard.beaconOwner) }],
+      dataBlobs: [],
+      payloadFactories: [createDeployment()],
+    });
+  }
+
+  /**
+   * Puts pages into the cabinet and sends gifts, all in one transaction.
+   *
+   * @param cabinetAddress The cabinet of the person.
+   * @param pages The pages.
+   * @param gifts The gifts.
+   * @returns The identifier of the transaction.
+   */
+  keepPages(cabinetAddress: string, pages: readonly PageToKeep[], gifts: readonly PostageGift[]): Promise<Uint8Array> {
+
+    // Incordex keeps the content, and the cabinet makes it findable.
+    return this.sendTransaction({ payments: createPayments(gifts), dataBlobs: listSealedPages(pages), payloadFactories: createFillings(cabinetAddress, pages) });
+  }
+
+  /**
+   * Finds the first real cabinet of a person.
+   *
+   * @param candidates The possible addresses, with the oldest first.
+   * @param card The card of the person.
+   * @returns The address, or an absent value.
+   */
+  private async findGenuineCabinet(candidates: readonly string[], card: KeyCard): Promise<Optional<string>> {
+
+    // Take the oldest candidate.
+    const [candidate = EMPTY_DRAWER, ...laterCandidates] = candidates;
+
+    // Every candidate was checked.
+    if (candidate === EMPTY_DRAWER) {
+
+      // There is no cabinet yet.
+      return ABSENT;
+    }
+
+    // Go on with the next candidate when this one is a fake.
+    return (await this.isGenuineCabinet(candidate, card)) ? createPresent(candidate) : this.findGenuineCabinet(laterCandidates, card);
+  }
+
+  /**
+   * Tells whether a contract is the cabinet of a person.
+   *
+   * @param contractAddress The contract.
+   * @param card The card of the person.
+   * @returns True when the contract is an unchanged cabinet with the right owner.
+   */
+  private async isGenuineCabinet(contractAddress: string, card: KeyCard): Promise<boolean> {
+
+    // Read the code of the contract.
+    const { content } = await this.connection.ask({ kind: "code-request", contractAddress }, "content");
+
+    // Another contract could lie about its owner.
+    if (!content.isPresent || !areBytesEqual(content.value, CABINET_MODULE)) {
+
+      // This is something else.
+      return false;
+    }
+
+    // An unchanged cabinet tells the truth.
+    return (await this.askCabinet(contractAddress, "readOwner", [])) === card.walletOwner;
+  }
+
+  /**
+   * Asks a cabinet for free.
+   *
+   * @param cabinetAddress The cabinet.
+   * @param question What to ask.
+   * @param parameters The values for the question.
+   * @returns The answer.
+   */
+  private async askCabinet(cabinetAddress: string, question: CabinetQuestion, parameters: readonly ContractValue[]): Promise<ContractValue> {
+
+    // The limits belong to the network.
+    const status = await this.readStatus();
+
+    // Let the node try the call.
+    const receipt = await this.simulateCall(createQuestion(cabinetAddress, question, parameters), status);
+
+    // Only the answer matters.
+    return receipt.returnedValue;
+  }
+
+  /**
+   * Tries a call on the node without sending it.
+   *
+   * @param createPayload Creates the payload.
+   * @param status The state of the network.
+   * @returns The result. The promise rejects when the call would fail.
+   */
+  private async simulateCall(createPayload: PayloadFactory, status: StatusResponse): Promise<SuccessReceipt> {
+
+    // Ask in the name of the person.
+    const { receipt } = await this.connection.ask(
+      {
+        kind: "simulation-request",
+        callerPublicKeyHash: convertHexadecimalToBytes(this.identity.keyCard.walletOwner),
+        payload: encodeContractPayload(createPayload(status.maximumGasPerBlock)),
+        depositAmount: NO_DEPOSIT,
+      },
+      "simulation",
+    );
+
+    // Paying for a call that fails would be a waste.
+    if (receipt.status === "failed") {
+
+      // Pass the reason on.
+      throw new ArchiveFailure("refused", receipt.reason);
+    }
+
+    // Return the result with the used work.
+    return receipt;
+  }
+
+  /**
+   * Finds out what a call costs.
+   *
+   * @param createPayload Creates the payload.
+   * @param status The state of the network.
+   * @returns The call with its price.
+   */
+  private async priceCall(createPayload: PayloadFactory, status: StatusResponse): Promise<PricedCall> {
+
+    // Try the call.
+    const { usedGas } = await this.simulateCall(createPayload, status);
+
+    // Add a reserve for changes until the call runs.
+    const gasLimit = usedGas + usedGas / GAS_RESERVE_DIVISOR;
+
+    // The whole limit has to be paid.
+    return { call: { payload: encodeContractPayload(createPayload(gasLimit)), depositAmount: NO_DEPOSIT }, gasFee: gasLimit * status.feePerGas };
+  }
+
+  /**
+   * Finds out what several calls cost.
+   *
+   * @param payloadFactories Create the payloads.
+   * @param status The state of the network.
+   * @returns The calls with their prices.
+   */
+  private priceCalls(payloadFactories: readonly PayloadFactory[], status: StatusResponse): Promise<readonly PricedCall[]> {
+
+    // The questions can run at the same time.
+    return Promise.all(payloadFactories.map((createPayload) => this.priceCall(createPayload, status)));
+  }
+
+  /**
+   * Opens the wallet for one network.
+   *
+   * @param networkName The name of the network, which is part of every signature.
+   * @returns The wallet.
+   */
+  private openWallet(networkName: string): Wallet {
+
+    // The key never leaves this computer.
+    return new Wallet(this.identity.walletSecretKey, networkName, schnorrSignatureScheme);
+  }
+
+  /**
+   * Signs a transaction and hands it to the node.
+   *
+   * @param plan What the transaction should do.
+   * @returns The identifier of the transaction.
+   */
+  private async sendTransaction(plan: TransactionPlan): Promise<Uint8Array> {
+
+    // Read the prices.
+    const status = await this.readStatus();
+
+    // Ask which coins can be spent.
+    const { coins } = await this.connection.ask({ kind: "coin-request", ownerPublicKeyHash: convertHexadecimalToBytes(this.identity.keyCard.walletOwner) }, "coins");
+
+    // Find out what the calls cost, and whether they would work.
+    const pricedCalls = await this.priceCalls(plan.payloadFactories, status);
+
+    // The wallet reports missing coins with an error.
+    const transaction = this.explainMissingCoins(() =>
+      this.openWallet(status.networkName).createTransaction({
+        spendableCoins: coins,
+        payments: plan.payments,
+        dataCommitments: createDataCommitments(plan.dataBlobs),
+        contractCalls: listCalls(pricedCalls),
+        minerTip: sumGasFees(pricedCalls) + MINER_TIP,
+        storageFeePerByte: status.storageFeePerByte,
+      }),
+    );
+
+    // Hand the finished transaction over.
+    const answer = await this.connection.ask({ kind: "submission-request", pendingTransaction: { transaction, dataBlobs: plan.dataBlobs } }, "submission");
+
+    // The node explains why it refuses a transaction.
+    if (!answer.isAccepted) {
+
+      // Pass the reason on.
+      throw new ArchiveFailure("refused", answer.reason);
+    }
+
+    // The identifier finds the transaction later.
+    return computeTransactionIdentifier(transaction);
+  }
+
+  /**
+   * Turns the error of the wallet into one that the program understands.
+   *
+   * @param createResult Creates and signs the transaction.
+   * @returns The result.
+   */
+  private explainMissingCoins<Result>(createResult: () => Result): Result {
+
+    // The wallet has only this one reason to fail.
+    try {
+
+      // Create the transaction.
+      return createResult();
+    } catch {
+
+      // The person has to get coins first.
+      throw new ArchiveFailure("not-enough-coins", "There are not enough coins for postage.");
+    }
+  }
+}

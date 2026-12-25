@@ -1,0 +1,859 @@
+/**
+ * The desk signs on, opens the account, carries out the commands of the windows, and tells them what has changed.
+ */
+
+// The parts of the desk.
+import { AccountFiles, readSettings, writeSettings } from "@chatten/account-store";
+import { formatCoins } from "@chatten/archive";
+import type { ArchiveView, DeskCommand, DeskEvent, DeskPhase, DeskSnapshot, PersonCommand, SelfView, ServerSettings, SignOnCommand } from "@chatten/desk-protocol";
+import { createSeed, decodeRecoveryWords } from "@chatten/identity";
+import { IrcSession, isScreenName, normalizeScreenName } from "@chatten/irc-client";
+import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
+import { type AccountHost, OpenAccount } from "./open-account.ts";
+import { countWaitingMessages, createBuddyViews, createMessageViews, listGroupNames } from "./views.ts";
+
+/** Changes are shown together after this pause. */
+const UPDATE_PAUSE_IN_MILLISECONDS = 30;
+
+/** The pause before the next attempt after a lost connection. */
+const RECONNECT_PAUSE_IN_MILLISECONDS = 10_000;
+
+/** Finds a space in a password. */
+const SPACE_PATTERN = /\s/u;
+
+/** Nothing went wrong. */
+const NO_PROBLEM = "";
+
+/** The number of elements in an empty list. */
+const EMPTY_LENGTH = 0;
+
+/** The person before the sign-on. */
+const NOBODY: SelfView = { screenName: "", awayText: "", profileText: "", warningLevel: 0 };
+
+/** What is known about Incordex before the sign-on. */
+const UNKNOWN_ARCHIVE: ArchiveView = { state: "searching", blockHeight: 0, balanceText: "0", walletAddress: "", waitingMessageCount: 0 };
+
+/** The person who is signing on or online. */
+interface Visit {
+
+  /** The credentials, which are needed again after a lost connection. */
+  readonly credentials: SignOnCommand;
+
+  /** The files of the screen name. */
+  readonly files: AccountFiles;
+}
+
+/** Everything behind the windows. */
+export class Desk {
+
+  /** The directory of Chatten. */
+  private readonly dataDirectory: string;
+
+  /** Sends events to the windows. */
+  private readonly emitEvent: (event: DeskEvent) => void;
+
+  /** Where the servers are. */
+  private settings: ServerSettings;
+
+  /** Where the person stands. */
+  private phase: DeskPhase = "signed-off";
+
+  /** What went wrong most recently. */
+  private problem = NO_PROBLEM;
+
+  /** The person who is signing on or online. */
+  private visit: Optional<Visit> = ABSENT;
+
+  /** The connection to the IRC server. */
+  private session: Optional<IrcSession> = ABSENT;
+
+  /** The open account. */
+  private account: Optional<OpenAccount> = ABSENT;
+
+  /** The chats whose windows are outdated. */
+  private readonly outdatedConversations = new Set<string>();
+
+  /** The timer of the next update. */
+  private readonly updateTimers = new Set<NodeJS.Timeout>();
+
+  /** The timer of the next attempt to connect. */
+  private readonly reconnectTimers = new Set<NodeJS.Timeout>();
+
+  /** The last snapshot as text, so that windows are not bothered with repetitions. */
+  private lastSnapshotText = "";
+
+  /**
+   * Prepares the desk.
+   *
+   * @param dataDirectory The directory of Chatten.
+   * @param emitEvent Sends events to the windows.
+   */
+  constructor(dataDirectory: string, emitEvent: (event: DeskEvent) => void) {
+
+    // Keep the directory for the accounts.
+    this.dataDirectory = dataDirectory;
+
+    // Keep the way to the windows.
+    this.emitEvent = emitEvent;
+
+    // Read where the servers are.
+    this.settings = readSettings(dataDirectory);
+  }
+
+  /**
+   * Carries out a command.
+   *
+   * @param command The command.
+   * @returns A promise that resolves when the command is done.
+   */
+  async executeCommand(command: DeskCommand): Promise<void> {
+
+    // Some commands work without an account.
+    switch (command.kind) {
+      case "refresh":
+        this.emitSnapshot();
+        break;
+      case "sign-on":
+        this.signOn(command);
+        break;
+      case "create-key":
+        await this.createKey();
+        break;
+      case "restore-key":
+        await this.restoreKey(command.recoveryWords);
+        break;
+      case "sign-off":
+        this.signOff(NO_PROBLEM);
+        break;
+      case "change-settings":
+        this.changeSettings(command.settings);
+        break;
+      default:
+        this.executeAccountCommand(command);
+        break;
+    }
+
+    // Most commands change something.
+    this.scheduleUpdate();
+  }
+
+  /**
+   * Closes everything, because the program ends.
+   *
+   * @returns Nothing.
+   */
+  close(): void {
+
+    // Say goodbye to the server and keep the state.
+    this.signOff(NO_PROBLEM);
+
+    // Nobody needs an update any more.
+    this.clearTimers(this.updateTimers);
+  }
+
+  /**
+   * Carries out a command that needs an open account.
+   *
+   * @param command The command.
+   * @returns Nothing.
+   */
+  private executeAccountCommand(command: Exclude<DeskCommand, Record<"kind", "refresh" | "sign-on" | "create-key" | "restore-key" | "sign-off" | "change-settings">>): void {
+
+    // A window can be slower than a sign-off.
+    if (!this.account.isPresent) {
+
+      // Ignore the command.
+      return;
+    }
+
+    // Take the account out of the optional.
+    const account = this.account.value;
+
+    // Each command has its own method.
+    switch (command.kind) {
+      case "reveal-words":
+        this.emitEvent({ kind: "recovery-words", recoveryWords: account.recoveryWords });
+        break;
+      case "set-away":
+        this.withSession((session) => session.announceAway(account.changeAwayText(command.awayText)));
+        break;
+      case "set-profile":
+        account.changeProfile(command.profileText);
+        break;
+      case "add-buddy":
+        this.withValidName(command.screenName, () => account.addBuddy(command.screenName, command.groupName));
+        break;
+      case "send-message":
+        this.withValidName(command.screenName, () => account.sendMessage(command.screenName, command.text, command.style));
+        break;
+      case "send-postage":
+        account.sendPostage(command.screenName, command.amountText);
+        break;
+      default:
+        this.withValidName(command.screenName, () => this.executePersonCommand(account, command));
+        break;
+    }
+  }
+
+  /**
+   * Carries out a command that only needs a screen name.
+   *
+   * @param account The open account.
+   * @param command The command.
+   * @returns Nothing.
+   */
+  private executePersonCommand(account: OpenAccount, command: PersonCommand): void {
+
+    // Each command has its own method.
+    switch (command.kind) {
+      case "remove-buddy":
+        account.removeBuddy(command.screenName);
+        break;
+      case "block":
+        account.changeBlock(command.screenName, true);
+        break;
+      case "unblock":
+        account.changeBlock(command.screenName, false);
+        break;
+      case "warn":
+        account.warn(command.screenName);
+        break;
+      case "trust-new-key":
+        account.trustNewKey(command.screenName);
+        break;
+      case "open-conversation":
+        account.openConversation(command.screenName);
+        this.outdatedConversations.add(normalizeScreenName(command.screenName));
+        break;
+    }
+  }
+
+  /**
+   * Does something only when a screen name makes sense.
+   *
+   * @param screenName The screen name.
+   * @param action What to do.
+   * @returns Nothing.
+   */
+  private withValidName(screenName: string, action: () => void): void {
+
+    // Nobody can be their own buddy.
+    const isOwnName = this.visit.isPresent && normalizeScreenName(screenName) === normalizeScreenName(this.visit.value.credentials.screenName);
+
+    // A wrong name could contain a command for the server.
+    if (isScreenName(screenName) && !isOwnName) {
+
+      // Go on.
+      action();
+    } else {
+
+      // Explain the problem.
+      this.emitEvent({ kind: "notice", text: isOwnName ? "That is you!" : `"${screenName}" is not a screen name.` });
+    }
+  }
+
+  /**
+   * Does something with the connection, if there is one.
+   *
+   * @param action What to do.
+   * @returns Nothing.
+   */
+  private withSession(action: (session: IrcSession) => void): void {
+
+    // The connection can be lost at any time.
+    if (this.session.isPresent) {
+
+      // Go on.
+      action(this.session.value);
+    }
+  }
+
+  /**
+   * Starts to sign on.
+   *
+   * @param credentials The screen name and the password.
+   * @returns Nothing.
+   */
+  private signOn(credentials: SignOnCommand): void {
+
+    // End an earlier visit first.
+    this.signOff(NO_PROBLEM);
+
+    // Check the name before the server sees it.
+    if (!isScreenName(credentials.screenName) || credentials.password.length === EMPTY_LENGTH) {
+
+      // Explain the problem.
+      this.problem = "Please enter a password and a screen name. Names have 2 to 16 letters, digits, dashes or underscores, and start with a letter.";
+
+      // Stay signed off.
+      return;
+    }
+
+    // Most IRC servers do not accept spaces in new passwords.
+    if (credentials.isRegistration && SPACE_PATTERN.test(credentials.password)) {
+
+      // Explain the problem.
+      this.problem = "Please choose a password without spaces.";
+
+      // Stay signed off.
+      return;
+    }
+
+    // Remember who is signing on.
+    this.visit = createPresent({ credentials, files: new AccountFiles(this.dataDirectory, this.settings.ircHost, normalizeScreenName(credentials.screenName)) });
+
+    // Show the progress.
+    this.phase = "signing-on";
+
+    // Ask the doorman.
+    this.connect(credentials);
+  }
+
+  /**
+   * Connects to the IRC server.
+   *
+   * @param credentials The screen name and the password.
+   * @returns Nothing.
+   */
+  private connect(credentials: SignOnCommand): void {
+
+    // Connect, and pass everything on.
+    const session: IrcSession = new IrcSession(
+      {
+        server: { host: this.settings.ircHost, port: this.settings.ircPort },
+        screenName: credentials.screenName,
+        password: credentials.password,
+        isRegistration: credentials.isRegistration,
+      },
+      {
+        handleSignedOn: () => this.processSignedOn(session),
+        handleSignedOff: (reason, isRefusal) => this.processSignedOff(session, reason, isRefusal),
+        handleNotice: (senderName, text) => this.withAccount((account) => account.courier.processNotice(senderName, text)),
+        handlePresence: (screenName, isOnline) => this.withAccount((account) => account.courier.processPresence(screenName, isOnline)),
+      },
+    );
+
+    // Keep the connection.
+    this.session = createPresent(session);
+  }
+
+  /**
+   * Does something with the open account, if there is one.
+   *
+   * @param action What to do.
+   * @returns Nothing.
+   */
+  private withAccount(action: (account: OpenAccount) => void): void {
+
+    // The account opens after the connection.
+    if (this.account.isPresent) {
+
+      // Go on.
+      action(this.account.value);
+    }
+  }
+
+  /**
+   * Tells whether a connection is still the current one.
+   *
+   * @param session The connection.
+   * @returns True unless the person has signed off or on again.
+   */
+  private isCurrentSession(session: IrcSession): boolean {
+
+    // Compare the objects themselves.
+    return this.session.isPresent && this.session.value === session;
+  }
+
+  /**
+   * Goes on after the server has confirmed the password.
+   *
+   * @param session The connection.
+   * @returns Nothing.
+   */
+  private processSignedOn(session: IrcSession): void {
+
+    // After a lost connection, the account is still open.
+    if (this.account.isPresent) {
+
+      // Everything works again.
+      this.phase = "online";
+
+      // Ask who is online.
+      this.account.value.watchEverybody();
+
+      // The new connection does not know the away message yet.
+      session.announceAway(this.account.value.describeSelf().awayText);
+
+      // Show the change.
+      this.scheduleUpdate();
+    } else {
+
+      // Look for the key. A problem with the file must be visible.
+      this.unlockAccount(session).catch((failure: unknown) => this.signOff(`The key on this computer cannot be read. ${String(failure)}`));
+    }
+  }
+
+  /**
+   * Looks for the key of the screen name on this computer.
+   *
+   * @param session The connection.
+   * @returns A promise that resolves after the search.
+   */
+  private async unlockAccount(session: IrcSession): Promise<void> {
+
+    // The person can have signed off already.
+    if (!this.visit.isPresent) {
+
+      // Leave.
+      return;
+    }
+
+    // Take the visit out of the optional.
+    const { credentials, files } = this.visit.value;
+
+    // The password also opens the vault. This takes a moment.
+    const seed = await files.readSeed(credentials.password);
+
+    // The person can have signed off in the meantime.
+    if (this.isCurrentSession(session)) {
+
+      // Open the account, or ask for the key.
+      this.continueWithSeed(seed, credentials, files);
+    }
+  }
+
+  /**
+   * Opens the account, or asks the person for the key.
+   *
+   * @param seed The seed, or an absent value.
+   * @param credentials The screen name and the password.
+   * @param files The files of the screen name.
+   * @returns Nothing.
+   */
+  private continueWithSeed(seed: Optional<Uint8Array>, credentials: SignOnCommand, files: AccountFiles): void {
+
+    // Most of the time, the key is here.
+    if (seed.isPresent) {
+
+      // Open the account.
+      this.openAccount(credentials, seed.value, files);
+    } else {
+
+      // This computer is new, or the password was changed on the server.
+      this.phase = "choosing-key";
+    }
+
+    // Show the change.
+    this.scheduleUpdate();
+  }
+
+  /**
+   * Opens the account.
+   *
+   * @param credentials The screen name and the password.
+   * @param seed The seed.
+   * @param files The files of the screen name.
+   * @returns Nothing.
+   */
+  private openAccount(credentials: SignOnCommand, seed: Uint8Array, files: AccountFiles): void {
+
+    // Connect the account with the desk.
+    const account = new OpenAccount(credentials.screenName, seed, files, this.settings, this.createHost());
+
+    // Keep the account.
+    this.account = createPresent(account);
+
+    // The person is online now.
+    this.phase = "online";
+
+    // Ask who is online.
+    account.watchEverybody();
+
+    // Start to exchange pages. A mistake in the program must be visible.
+    account.postman.work().catch((failure: unknown) => this.emitEvent({ kind: "notice", text: `Saving to Incordex has stopped. ${String(failure)}` }));
+  }
+
+  /**
+   * Creates what an account needs from the desk.
+   *
+   * @returns The connections between both.
+   */
+  private createHost(): AccountHost {
+
+    // Every function uses the current connection.
+    return {
+      sendNotice: (accountName, text) => this.withSession((session) => session.sendNotice(accountName, text)),
+      watchPeople: (screenNames) => this.withSession((session) => session.watchPeople(screenNames)),
+      handleChange: () => this.scheduleUpdate(),
+      handleConversationChange: (screenName) => this.markConversation(screenName),
+      handleChime: (chime) => this.emitEvent({ kind: "chime", chime }),
+      handleArrival: (screenName) => this.announceArrival(screenName),
+      handleNotice: (text) => this.emitEvent({ kind: "notice", text }),
+    };
+  }
+
+  /**
+   * Marks a chat as outdated.
+   *
+   * @param screenName The buddy.
+   * @returns Nothing.
+   */
+  private markConversation(screenName: string): void {
+
+    // Several changes share one update.
+    this.outdatedConversations.add(normalizeScreenName(screenName));
+
+    // Show the change soon.
+    this.scheduleUpdate();
+  }
+
+  /**
+   * Announces a message.
+   *
+   * @param screenName The buddy who wrote.
+   * @returns Nothing.
+   */
+  private announceArrival(screenName: string): void {
+
+    // Open the window.
+    this.emitEvent({ kind: "message-arrived", screenName: normalizeScreenName(screenName) });
+
+    // Ring the bell.
+    this.emitEvent({ kind: "chime", chime: "message-in" });
+  }
+
+  /**
+   * Creates a new key for the person.
+   *
+   * @returns A promise that resolves when the key is safe.
+   */
+  private async createKey(): Promise<void> {
+
+    // The operating system supplies the randomness.
+    await this.keepSeed(createSeed());
+
+    // The words are the only way back, so show them at once.
+    this.withAccount((account) => this.emitEvent({ kind: "recovery-words", recoveryWords: account.recoveryWords }));
+  }
+
+  /**
+   * Restores a key from its words.
+   *
+   * @param recoveryWords The words as typed.
+   * @returns A promise that resolves when the key is safe.
+   */
+  private async restoreKey(recoveryWords: string): Promise<void> {
+
+    // The checksum finds typing errors.
+    const seed = decodeRecoveryWords(recoveryWords);
+
+    // Ask again after a mistake.
+    if (seed.isPresent) {
+
+      // Keep the key.
+      await this.keepSeed(seed.value);
+    } else {
+
+      // Explain the problem.
+      this.problem = "These are not the right twenty-four words. Please check each word.";
+    }
+  }
+
+  /**
+   * Keeps a key on this computer, and opens the account.
+   *
+   * @param seed The seed.
+   * @returns A promise that resolves when the account is open.
+   */
+  private async keepSeed(seed: Uint8Array): Promise<void> {
+
+    // The windows offer this only in one phase.
+    if (this.phase === "choosing-key" && this.visit.isPresent) {
+
+      // Remember who asked, because locking takes a moment.
+      const visit = this.visit.value;
+
+      // A second click must not create a second key.
+      this.phase = "signing-on";
+
+      // Forget earlier mistakes.
+      this.problem = NO_PROBLEM;
+
+      // Show the progress.
+      this.scheduleUpdate();
+
+      // Lock the key with the password.
+      await visit.files.writeSeed(seed, visit.credentials.password);
+
+      // The person can have signed off in the meantime.
+      if (this.session.isPresent && this.visit.isPresent && this.visit.value === visit) {
+
+        // Open the account.
+        this.openAccount(visit.credentials, seed, visit.files);
+      }
+    }
+  }
+
+  /**
+   * Goes on after the connection has ended.
+   *
+   * @param session The connection.
+   * @param reason The reason for people.
+   * @param isRefusal Whether trying again makes no sense.
+   * @returns Nothing.
+   */
+  private processSignedOff(session: IrcSession, reason: string, isRefusal: boolean): void {
+
+    // An old connection can end late.
+    if (!this.isCurrentSession(session)) {
+
+      // Ignore it.
+      return;
+    }
+
+    // An open account survives a lost connection.
+    if (this.account.isPresent && this.visit.isPresent && !isRefusal) {
+
+      // Keep the credentials without the registration.
+      const credentials = { ...this.visit.value.credentials, isRegistration: false };
+
+      // There is no connection now.
+      this.session = ABSENT;
+
+      // Show the change.
+      this.phase = "reconnecting";
+
+      // Nobody is known to be online.
+      this.account.value.courier.forgetPresence();
+
+      // Try again later.
+      this.reconnectTimers.add(setTimeout(() => this.connect(credentials), RECONNECT_PAUSE_IN_MILLISECONDS));
+    } else {
+
+      // The person has to change something first.
+      this.signOff(reason);
+    }
+
+    // Show the change.
+    this.scheduleUpdate();
+  }
+
+  /**
+   * Signs off.
+   *
+   * @param problem Why, or an empty text.
+   * @returns Nothing.
+   */
+  private signOff(problem: string): void {
+
+    // Take the connection away first, so that its end is ignored.
+    const oldSession = this.session;
+
+    // There is no connection now.
+    this.session = ABSENT;
+
+    // Say goodbye to the server.
+    if (oldSession.isPresent) {
+
+      // Buddies see the person leave.
+      oldSession.value.signOff();
+    }
+
+    // Do not try again.
+    this.clearTimers(this.reconnectTimers);
+
+    // Keep the state of the account.
+    this.withAccount((account) => account.close());
+
+    // Forget the keys.
+    this.account = ABSENT;
+
+    // Forget the password.
+    this.visit = ABSENT;
+
+    // Show the sign-on window.
+    this.phase = "signed-off";
+
+    // Explain what went wrong.
+    this.problem = problem;
+
+    // Show the change.
+    this.scheduleUpdate();
+  }
+
+  /**
+   * Changes where the servers are.
+   *
+   * @param settings The new settings.
+   * @returns Nothing.
+   */
+  private changeSettings(settings: ServerSettings): void {
+
+    // Keep the settings. They count from the next sign-on.
+    this.settings = settings;
+
+    // Keep them for the next start too.
+    writeSettings(this.dataDirectory, settings);
+  }
+
+  /**
+   * Stops timers.
+   *
+   * @param timers The timers.
+   * @returns Nothing.
+   */
+  private clearTimers(timers: Set<NodeJS.Timeout>): void {
+
+    // Stop each timer, and leave it out from now on.
+    timers.forEach((timer) => {
+
+      // Stop it.
+      clearTimeout(timer);
+
+      // Forget it.
+      timers.delete(timer);
+    });
+  }
+
+  /**
+   * Tells the windows soon what has changed.
+   *
+   * @returns Nothing.
+   */
+  private scheduleUpdate(): void {
+
+    // Several changes share one update.
+    if (this.updateTimers.size === EMPTY_LENGTH) {
+
+      // Wait for more changes.
+      this.updateTimers.add(setTimeout(() => this.update(), UPDATE_PAUSE_IN_MILLISECONDS));
+    }
+  }
+
+  /**
+   * Tells the windows what has changed.
+   *
+   * @returns Nothing.
+   */
+  private update(): void {
+
+    // The next change starts a new timer.
+    this.clearTimers(this.updateTimers);
+
+    // The place of messages can change without the book.
+    this.withAccount((account) => this.emitConversations(account));
+
+    // Everything is shown now.
+    this.outdatedConversations.clear();
+
+    // Describe the state.
+    const snapshotText = JSON.stringify(this.createSnapshot());
+
+    // Do not repeat the same state.
+    if (snapshotText !== this.lastSnapshotText) {
+
+      // Send the new one.
+      this.emitSnapshot();
+    }
+  }
+
+  /**
+   * Sends the messages of outdated chats.
+   *
+   * @param account The open account.
+   * @returns Nothing.
+   */
+  private emitConversations(account: OpenAccount): void {
+
+    // Each chat has its own event.
+    this.outdatedConversations.forEach((screenName) => this.emitConversation(account, screenName));
+  }
+
+  /**
+   * Sends the messages of one chat.
+   *
+   * @param account The open account.
+   * @param screenName The buddy.
+   * @returns Nothing.
+   */
+  private emitConversation(account: OpenAccount, screenName: string): void {
+
+    // Look into the book.
+    const contact = account.contactBook.findContact(screenName);
+
+    // The buddy may be gone.
+    if (contact.isPresent) {
+
+      // Send all messages, which is simple and still fast.
+      this.emitEvent({ kind: "conversation", screenName, messages: createMessageViews(contact.value, account.postman.readView().postedIdentifiers) });
+    }
+  }
+
+  /**
+   * Sends the whole state.
+   *
+   * @returns Nothing.
+   */
+  private emitSnapshot(): void {
+
+    // Describe the state.
+    const snapshot = this.createSnapshot();
+
+    // Remember it.
+    this.lastSnapshotText = JSON.stringify(snapshot);
+
+    // Send it.
+    this.emitEvent({ kind: "snapshot", snapshot });
+  }
+
+  /**
+   * Describes the state.
+   *
+   * @returns The snapshot.
+   */
+  private createSnapshot(): DeskSnapshot {
+
+    // These parts are always known.
+    const commonParts = { phase: this.phase, problem: this.problem, hasLockedKey: this.visit.isPresent && this.visit.value.files.hasVault(), settings: this.settings };
+
+    // The rest needs an open account.
+    return this.account.isPresent
+      ? { ...commonParts, ...this.describeAccount(this.account.value) }
+      : { ...commonParts, self: { ...NOBODY, screenName: this.readVisitorName() }, buddies: [], groupNames: [], archive: UNKNOWN_ARCHIVE };
+  }
+
+  /**
+   * Reads the name of the person who is signing on.
+   *
+   * @returns The name, or an empty text.
+   */
+  private readVisitorName(): string {
+
+    // Before the sign-on, there is nobody.
+    return this.visit.isPresent ? this.visit.value.credentials.screenName : NOBODY.screenName;
+  }
+
+  /**
+   * Describes the open account.
+   *
+   * @param account The account.
+   * @returns The parts of the snapshot that belong to it.
+   */
+  private describeAccount(account: OpenAccount): Pick<DeskSnapshot, "self" | "buddies" | "groupNames" | "archive"> {
+
+    // Read the people once.
+    const { contacts } = account.contactBook.readState();
+
+    // Read the postman once.
+    const { state, blockHeight, balance } = account.postman.readView();
+
+    // Translate everything for the windows.
+    return {
+      self: account.describeSelf(),
+      buddies: createBuddyViews(contacts, account.courier, account.identity.keyCard),
+      groupNames: listGroupNames(contacts),
+      archive: { state, blockHeight, balanceText: formatCoins(balance), walletAddress: account.archiveClient.walletAddress, waitingMessageCount: countWaitingMessages(contacts) },
+    };
+  }
+}

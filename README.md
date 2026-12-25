@@ -1,0 +1,93 @@
+# Chatten
+
+An instant messenger that looks and feels like the late nineties. An IRC server signs you on, and [Incordex](https://github.com/incordex/incordex) keeps every chat forever.
+
+![Two windows of Chatten](documentation/chatten.png)
+
+Chatten is written in TypeScript and runs in [Tauri](https://tauri.app) 2 with [Bun](https://bun.sh).
+
+## How it works
+
+**IRC is the doorman.** Your screen name is an account on an IRC server. The server checks your password, tells you which buddies are online, and confirms who sent a line. It never sees what you write.
+
+**Your key opens your chats.** The first sign-on creates a random key. Twenty-four recovery words bring it back on any computer. On your disk it lies in a vault that opens only with your password.
+
+**Incordex is the filing cabinet.** Everybody has a small contract, the cabinet. Only its owner can fill its drawers, and a full drawer can never be changed. Each page of a chat is sealed for the two people who talk, filled up to a standard size, and put into a drawer whose number only those two can compute. Outsiders see that you store something, but not what, and not for whom.
+
+**Messages are quick and permanent.** A message goes to your buddy over IRC at once, sealed. At the same time it goes to Incordex. The small square beside each message shows how far it is:
+
+| Square | Meaning |
+| --- | --- |
+| dotted | only on your computers so far |
+| half | sent to Incordex, waiting for a block |
+| gold | in a block, read back and compared |
+
+A buddy who is offline finds your messages in your cabinet at the next sign-on.
+
+**Postage.** Every page costs a few coins, and the writer pays. Without coins, messages still arrive live, and are saved as soon as there is postage. You can send postage to a buddy.
+
+## Try it
+
+You need [Bun](https://bun.sh) 1.5, and Git with access to the private repository of Incordex.
+
+```sh
+bun run setup
+```
+
+The playground starts everything on your computer and opens the windows of two people in the browser. It needs the [Ergo](https://github.com/ergochat/ergo/releases) IRC server:
+
+```sh
+ERGO_PATH=/path/to/ergo bun run playground
+```
+
+In PowerShell, write `$env:ERGO_PATH = "C:\path\to\ergo.exe"` first.
+
+## The desktop program
+
+You also need [Rust and the libraries of Tauri](https://tauri.app/start/prerequisites/).
+
+```sh
+bun run desktop         # starts Chatten
+bun run desktop:build   # builds the installer
+```
+
+Chatten looks for an IRC server on `127.0.0.1:6667` and for an Incordex node on `127.0.0.1:7332`. "Setup" on the sign-on window changes both.
+
+- **IRC server:** it needs accounts (SASL), `account-tag`, and for "Get a Screen Name" also `draft/account-registration`. Ergo has all of them. Every server that is not on your own computer must offer TLS.
+- **Incordex node:** follow the README of Incordex. To earn postage, start the node with `--mine` and the address from the postage window. The interface of the node has no password, so keep it on your own computer.
+
+## The packages
+
+| Package | What it does |
+| --- | --- |
+| `interface` | The windows |
+| `desktop` | The native program around them, with as little Rust as possible |
+| `desk-application` | The program behind the windows, and the preview for the browser |
+| `desk` | Brings everything together: sign-on, chats, postage |
+| `desk-protocol` | The commands and events between windows and desk |
+| `irc-client` | Signs on, watches buddies, sends lines |
+| `whisper` | Cuts sealed messages into IRC lines and joins them again |
+| `archive` | The cabinet contract, and everything that talks to an Incordex node |
+| `sealing` | Encryption and drawer numbers |
+| `identity` | Keys, recovery words, vault and safety numbers |
+| `messages` | The format of messages and pages |
+| `account-store` | The files on your disk |
+| `foundation` | Small helpers |
+| `test-world` | A real IRC server and a real node for tests and the playground |
+
+## Checks
+
+```sh
+bun run check
+```
+
+This runs the types, the coding rules and the tests. The tests of the whole program need `ERGO_PATH` and are skipped without it. After a change to the cabinet contract, run `bun run compile-cabinet`. Cabinets that exist already keep their old code.
+
+## Honest limits
+
+- **Forever means forever.** Nobody can delete a chat. If your recovery words leak years from now, the chats of all those years can be read.
+- **The first contact is trusted.** Compare the safety number in "Buddy Info" on the phone to be sure that nobody sits in between. Chatten warns you when the key of a buddy changes.
+- **The IRC server knows who talks to whom and when.** It does not know what is said.
+- **The node sees which wallet pays.** Use your own node.
+- **Two people per chat.** There are no chat rooms, no file transfers and no pictures.
+- **One computer at a time.** Signing on twice with the same name is not supported yet.

@@ -1,0 +1,31 @@
+{
+  "name": "chatten",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An instant messenger in the style of the late nineties. IRC servers sign you on, Incordex keeps every chat.",
+  "type": "module",
+  "packageManager": "bun@1.5.0",
+  "workspaces": [
+    "packages/*",
+    "vendor/incordex/packages/*"
+  ],
+  "scripts": {
+    "setup": "bun tools/setup/setup.ts",
+    "playground": "bun packages/test-world/tools/playground.ts",
+    "preview": "bun packages/desk-application/source/preview.ts",
+    "desktop": "bun run --cwd packages/desktop tauri dev",
+    "desktop:prepare": "bun run --cwd packages/desktop desktop:prepare",
+    "desktop:build": "bun run --cwd packages/desktop tauri build",
+    "compile-cabinet": "bun packages/archive/tools/compile-cabinet.ts",
+    "check:types": "tsc --noEmit && tsc --noEmit --project packages/interface",
+    "check:rules": "eslint .",
+    "check": "bun run check:types && bun run check:rules && bun test ./packages"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-jsdoc": "^65.10.0",
+    "typescript": "~6.0",
+    "typescript-eslint": "^8.77.0"
+  }
+}

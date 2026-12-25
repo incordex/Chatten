@@ -1,0 +1,310 @@
+/**
+ * Keeps the people and the messages of one screen name, and tells what has changed.
+ */
+
+// The state of the account and the names on IRC.
+import { type AccountState, createContact, NO_BLOCK, NO_GROUP, type StoredContact, type StoredMessage } from "@chatten/account-store";
+import { normalizeScreenName } from "@chatten/irc-client";
+import { findFirst, type Optional } from "@incordex/primitives";
+import { applyDiary, createDiaryContent, type DiaryContent } from "./diary.ts";
+
+/** Receives what has changed. */
+export interface ContactBookListener {
+
+  /** Something in the state has changed. */
+  readonly handleChange: () => void;
+
+  /** The messages of one chat have changed. */
+  readonly handleConversationChange: (screenName: string) => void;
+}
+
+/** Changes one contact. */
+export type ContactChange = (contact: StoredContact) => StoredContact;
+
+/**
+ * Compares two messages by time.
+ *
+ * @param leftMessage The first message.
+ * @param rightMessage The second message.
+ * @returns A negative number when the first message is older.
+ */
+function compareByTime(leftMessage: StoredMessage, rightMessage: StoredMessage): number {
+
+  // The clock of the writer decides.
+  return leftMessage.message.sentAt - rightMessage.message.sentAt;
+}
+
+/**
+ * Tells whether a list contains a message.
+ *
+ * @param messages The list.
+ * @param identifier The identifier of the message.
+ * @returns True when the message is in the list.
+ */
+function containsMessage(messages: readonly StoredMessage[], identifier: string): boolean {
+
+  // Identifiers never repeat.
+  return messages.some((storedMessage) => storedMessage.message.identifier === identifier);
+}
+
+/**
+ * Selects the messages that a list does not contain yet.
+ *
+ * @param knownMessages The list.
+ * @param arrivedMessages The messages that have arrived.
+ * @returns The new messages.
+ */
+function selectNewMessages(knownMessages: readonly StoredMessage[], arrivedMessages: readonly StoredMessage[]): readonly StoredMessage[] {
+
+  // The same message arrives over IRC and over Incordex.
+  return arrivedMessages.filter((arrivedMessage) => !containsMessage(knownMessages, arrivedMessage.message.identifier));
+}
+
+/**
+ * Notes the blocks of messages that are known already.
+ *
+ * @param knownMessages The known messages.
+ * @param heights The blocks by identifier.
+ * @returns The messages with their blocks.
+ */
+function noteBlocks(knownMessages: readonly StoredMessage[], heights: ReadonlyMap<string, number>): readonly StoredMessage[] {
+
+  // A message without a new block keeps what it has.
+  return knownMessages.map((knownMessage) => ({ ...knownMessage, blockHeight: heights.get(knownMessage.message.identifier) ?? knownMessage.blockHeight }));
+}
+
+/**
+ * Lists the messages that have a block.
+ *
+ * @param messages The messages.
+ * @returns The permanent messages.
+ */
+function selectPermanentMessages(messages: readonly StoredMessage[]): readonly StoredMessage[] {
+
+  // Messages that arrived over IRC have no block yet.
+  return messages.filter((storedMessage) => storedMessage.blockHeight !== NO_BLOCK);
+}
+
+/**
+ * Lists the blocks of messages.
+ *
+ * @param messages The permanent messages.
+ * @returns The blocks by identifier.
+ */
+function mapHeights(messages: readonly StoredMessage[]): ReadonlyMap<string, number> {
+
+  // Each message has one block.
+  return new Map(messages.map((storedMessage) => [storedMessage.message.identifier, storedMessage.blockHeight]));
+}
+
+/** Keeps the people and the messages of one screen name. */
+export class ContactBook {
+
+  /** The current state. */
+  private state: AccountState;
+
+  /** Receives what has changed. */
+  private readonly listener: ContactBookListener;
+
+  /**
+   * Opens the book.
+   *
+   * @param state The state from the last time.
+   * @param listener Receives what has changed.
+   */
+  constructor(state: AccountState, listener: ContactBookListener) {
+
+    // Go on where the last session ended.
+    this.state = state;
+
+    // Keep the receiver.
+    this.listener = listener;
+  }
+
+  /**
+   * Reads the whole state.
+   *
+   * @returns The state.
+   */
+  readState(): AccountState {
+
+    // The state is never changed in place, so it is safe to share.
+    return this.state;
+  }
+
+  /**
+   * Finds a contact.
+   *
+   * @param screenName The screen name in any spelling.
+   * @returns The contact, or an absent value.
+   */
+  findContact(screenName: string): Optional<StoredContact> {
+
+    // Capital letters make no difference.
+    const normalizedName = normalizeScreenName(screenName);
+
+    // Search the list.
+    return findFirst(this.state.contacts, (contact) => normalizeScreenName(contact.screenName) === normalizedName);
+  }
+
+  /**
+   * Finds a contact, or adds one that is not on the buddy list.
+   *
+   * @param screenName The screen name.
+   * @returns The contact.
+   */
+  findOrAddContact(screenName: string): StoredContact {
+
+    // Look for the contact first.
+    const knownContact = this.findContact(screenName);
+
+    // Nothing has to be added.
+    if (knownContact.isPresent) {
+
+      // Return it.
+      return knownContact.value;
+    }
+
+    // Start without any knowledge.
+    const newContact = createContact(screenName, NO_GROUP);
+
+    // Add the contact at the end.
+    this.replaceState({ ...this.state, contacts: [...this.state.contacts, newContact] });
+
+    // Return it.
+    return newContact;
+  }
+
+  /**
+   * Changes a contact, and adds it first when it is new.
+   *
+   * @param screenName The screen name.
+   * @param change The change.
+   * @returns Nothing.
+   */
+  changeContact(screenName: string, change: ContactChange): void {
+
+    // Make sure that there is a contact.
+    const oldContact = this.findOrAddContact(screenName);
+
+    // Put the changed contact in the same place.
+    this.replaceState({ ...this.state, contacts: this.replaceContact(oldContact, change(oldContact)) });
+
+    // The window of the chat may be open.
+    this.listener.handleConversationChange(oldContact.screenName);
+  }
+
+  /**
+   * Changes something that also belongs into the diary on Incordex.
+   *
+   * @param screenName The screen name.
+   * @param change The change.
+   * @returns Nothing.
+   */
+  changeContactInDiary(screenName: string, change: ContactChange): void {
+
+    // Change the contact.
+    this.changeContact(screenName, change);
+
+    // The page on Incordex is older now.
+    this.replaceState({ ...this.state, isDiaryOutdated: true });
+  }
+
+  /**
+   * Changes what buddies can read about the person.
+   *
+   * @param profileText The new text.
+   * @returns Nothing.
+   */
+  changeProfile(profileText: string): void {
+
+    // The profile is part of the diary.
+    this.replaceState({ ...this.state, profileText, isDiaryOutdated: true });
+  }
+
+  /**
+   * Adds messages, and notes the blocks of messages that are known already.
+   *
+   * @param screenName The buddy.
+   * @param arrivedMessages The messages.
+   * @returns The messages that were not known before.
+   */
+  addMessages(screenName: string, arrivedMessages: readonly StoredMessage[]): readonly StoredMessage[] {
+
+    // Find out what is new.
+    const newMessages = selectNewMessages(this.findOrAddContact(screenName).messages, arrivedMessages);
+
+    // Keep the messages in the order of time.
+    this.changeContact(screenName, (contact) => ({
+      ...contact,
+      messages: [...noteBlocks(contact.messages, mapHeights(selectPermanentMessages(arrivedMessages))), ...newMessages].toSorted(compareByTime),
+    }));
+
+    // The caller may want to ring a bell.
+    return newMessages;
+  }
+
+  /**
+   * Processes a page of the diary.
+   *
+   * @param content The content of the page.
+   * @param nextPageIndex The position of the next page.
+   * @returns Nothing.
+   */
+  processDiary(content: DiaryContent, nextPageIndex: number): void {
+
+    // Combine the page with what this computer knows.
+    this.replaceState({ ...applyDiary(this.state, content), diaryPageCount: nextPageIndex });
+  }
+
+  /**
+   * Skips a page of the diary that cannot be read.
+   *
+   * @param nextPageIndex The position of the next page.
+   * @returns Nothing.
+   */
+  skipDiaryPage(nextPageIndex: number): void {
+
+    // Go on behind the page.
+    this.replaceState({ ...this.state, diaryPageCount: nextPageIndex });
+  }
+
+  /**
+   * Creates the next page of the diary.
+   *
+   * @returns The content.
+   */
+  createDiary(): DiaryContent {
+
+    // The diary is a part of the state.
+    return createDiaryContent(this.state);
+  }
+
+  /**
+   * Puts a changed contact in the place of the old one.
+   *
+   * @param oldContact The old contact.
+   * @param newContact The changed contact.
+   * @returns All contacts.
+   */
+  private replaceContact(oldContact: StoredContact, newContact: StoredContact): readonly StoredContact[] {
+
+    // Keep the order.
+    return this.state.contacts.map((contact) => (contact === oldContact ? newContact : contact));
+  }
+
+  /**
+   * Replaces the state and tells the listener.
+   *
+   * @param state The new state.
+   * @returns Nothing.
+   */
+  private replaceState(state: AccountState): void {
+
+    // Keep the new state.
+    this.state = state;
+
+    // The windows and the file are older now.
+    this.listener.handleChange();
+  }
+}

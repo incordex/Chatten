@@ -1,0 +1,409 @@
+/**
+ * Everything that belongs to one open account: the book, the courier, the postman and the files.
+ */
+
+// The parts of an account.
+import { type AccountFiles, NO_BLOCK, NO_GROUP } from "@chatten/account-store";
+import { ArchiveClient, NodeConnection, parseCoins } from "@chatten/archive";
+import type { Chime, SelfView, ServerSettings } from "@chatten/desk-protocol";
+import { deriveIdentity, encodeRecoveryWords, type Identity } from "@chatten/identity";
+import { normalizeScreenName } from "@chatten/irc-client";
+import { createChatMessage, MAXIMUM_TEXT_LENGTH, type TextStyle } from "@chatten/messages";
+import { MAXIMUM_STATUS_TEXT_LENGTH } from "@chatten/whisper";
+import { ABSENT } from "@incordex/primitives";
+import { ContactBook } from "./contact-book.ts";
+import { Courier, type NoticeSender } from "./courier.ts";
+import { Postman } from "./postman.ts";
+
+/** Changes are written together after this pause. */
+const SAVING_PAUSE_IN_MILLISECONDS = 500;
+
+/** The first page of a lane. */
+const FIRST_PAGE = 0;
+
+/** The start of a text. */
+const FIRST_POSITION = 0;
+
+/** The number of characters in an empty text. */
+const EMPTY_LENGTH = 0;
+
+/** What the account needs from the desk. */
+export interface AccountHost {
+
+  /** Sends a line through the current connection. */
+  readonly sendNotice: NoticeSender;
+
+  /** Starts to watch somebody. */
+  readonly watchPeople: (screenNames: readonly string[]) => void;
+
+  /** Something in the windows is outdated. */
+  readonly handleChange: () => void;
+
+  /** The messages of one chat are outdated. */
+  readonly handleConversationChange: (screenName: string) => void;
+
+  /** Something deserves a sound. */
+  readonly handleChime: (chime: Chime) => void;
+
+  /** Somebody wrote. */
+  readonly handleArrival: (screenName: string) => void;
+
+  /** Something needs the attention of the person. */
+  readonly handleNotice: (text: string) => void;
+}
+
+/** One open account. */
+export class OpenAccount {
+
+  /** The screen name as it was typed. */
+  readonly screenName: string;
+
+  /** The people and the messages. */
+  readonly contactBook: ContactBook;
+
+  /** Talks to buddies who are online. */
+  readonly courier: Courier;
+
+  /** Carries pages to Incordex and back. */
+  readonly postman: Postman;
+
+  /** Works with cabinets. */
+  readonly archiveClient: ArchiveClient;
+
+  /** The person. */
+  readonly identity: Identity;
+
+  /** The words that bring everything back. */
+  readonly recoveryWords: string;
+
+  /** The files of the account. */
+  private readonly files: AccountFiles;
+
+  /** The desk. */
+  private readonly host: AccountHost;
+
+  /** The timer of the next saving. */
+  private readonly savingTimers = new Set<NodeJS.Timeout>();
+
+  /**
+   * Opens an account.
+   *
+   * @param screenName The screen name as it was typed.
+   * @param seed The secret seed.
+   * @param files The files of the account.
+   * @param settings Where the Incordex node is.
+   * @param host The desk.
+   */
+  constructor(screenName: string, seed: Uint8Array, files: AccountFiles, settings: ServerSettings, host: AccountHost) {
+
+    // Keep the name for the windows.
+    this.screenName = screenName;
+
+    // Derive all keys.
+    this.identity = deriveIdentity(seed);
+
+    // Keep the words, so that the person can write them down later.
+    this.recoveryWords = encodeRecoveryWords(seed);
+
+    // Keep the files.
+    this.files = files;
+
+    // Keep the desk.
+    this.host = host;
+
+    // Read what this computer remembers.
+    const state = files.readState(this.identity);
+
+    // Open the book.
+    this.contactBook = new ContactBook(state, { handleChange: () => this.scheduleSaving(), handleConversationChange: host.handleConversationChange });
+
+    // Prepare the way through IRC.
+    this.courier = new Courier(this.identity, this.contactBook, host.sendNotice, { ...host, handleNewCard: () => this.postman.requestReading() });
+
+    // Prepare the way to Incordex.
+    this.archiveClient = new ArchiveClient(this.identity, new NodeConnection({ host: settings.nodeHost, port: settings.nodePort }));
+
+    // A computer without contacts gets everything from Incordex first.
+    this.postman = new Postman(this.identity, this.archiveClient, this.contactBook, state.contacts.length === EMPTY_LENGTH, host);
+  }
+
+  /**
+   * Describes the person for the windows.
+   *
+   * @returns The view.
+   */
+  describeSelf(): SelfView {
+
+    // The courier knows what others see.
+    const { awayText, profileText, warningLevel } = this.courier.readOwnStatus();
+
+    // Add the name.
+    return { screenName: this.screenName, awayText, profileText, warningLevel };
+  }
+
+  /**
+   * Starts to watch everybody, because the connection is new.
+   *
+   * @returns Nothing.
+   */
+  watchEverybody(): void {
+
+    // The server reports who is online.
+    this.host.watchPeople(this.contactBook.readState().contacts.map((contact) => contact.screenName));
+  }
+
+  /**
+   * Puts somebody on the buddy list.
+   *
+   * @param screenName The screen name.
+   * @param groupName The group.
+   * @returns Nothing.
+   */
+  addBuddy(screenName: string, groupName: string): void {
+
+    // Change the group, and keep everything else.
+    this.contactBook.changeContactInDiary(screenName, (contact) => ({ ...contact, groupName }));
+
+    // Find out whether the buddy is online.
+    this.meet(screenName);
+  }
+
+  /**
+   * Takes somebody off the buddy list. The chat stays.
+   *
+   * @param screenName The screen name.
+   * @returns Nothing.
+   */
+  removeBuddy(screenName: string): void {
+
+    // People without a group are not shown.
+    this.contactBook.changeContactInDiary(screenName, (contact) => ({ ...contact, groupName: NO_GROUP }));
+  }
+
+  /**
+   * Blocks somebody, or ends the block.
+   *
+   * @param screenName The screen name.
+   * @param isBlocked Whether messages are dropped from now on.
+   * @returns Nothing.
+   */
+  changeBlock(screenName: string, isBlocked: boolean): void {
+
+    // The block also holds on other computers.
+    this.contactBook.changeContactInDiary(screenName, (contact) => ({ ...contact, isBlocked }));
+
+    // After a block, both sides have to meet again.
+    if (!isBlocked) {
+
+      // Exchange cards and read missed pages.
+      this.meet(screenName);
+    }
+  }
+
+  /**
+   * Accepts the different key of somebody.
+   *
+   * @param screenName The screen name.
+   * @returns Nothing.
+   */
+  trustNewKey(screenName: string): void {
+
+    // The new key has new lanes, so reading and writing start over.
+    this.contactBook.changeContactInDiary(screenName, (contact) =>
+      contact.offeredCard.isPresent ? { ...contact, card: contact.offeredCard, offeredCard: ABSENT, ownPageCount: FIRST_PAGE, buddyPageCount: FIRST_PAGE } : contact,
+    );
+
+    // Exchange cards and read missed pages.
+    this.meet(screenName);
+  }
+
+  /**
+   * Prepares a chat with somebody who may be a stranger.
+   *
+   * @param screenName The screen name.
+   * @returns Nothing.
+   */
+  openConversation(screenName: string): void {
+
+    // Somebody new has to be watched.
+    if (!this.contactBook.findContact(screenName).isPresent) {
+
+      // Add the person without a group.
+      this.contactBook.findOrAddContact(screenName);
+
+      // Find out whether the person is online.
+      this.meet(screenName);
+    }
+  }
+
+  /**
+   * Sends a message.
+   *
+   * @param screenName The receiver.
+   * @param text The words.
+   * @param style How the words look.
+   * @returns Nothing.
+   */
+  sendMessage(screenName: string, text: string, style: TextStyle): void {
+
+    // The window has the same limit.
+    const message = createChatMessage(text.slice(FIRST_POSITION, MAXIMUM_TEXT_LENGTH), style);
+
+    // Keep the message first, so that nothing can lose it.
+    this.contactBook.addMessages(screenName, [{ message, isOwn: true, blockHeight: NO_BLOCK }]);
+
+    // Hand it over at once when the buddy is online.
+    this.courier.sendMessage(screenName, message);
+
+    // Confirm the sending.
+    this.host.handleChime("message-out");
+  }
+
+  /**
+   * Leaves the computer, or comes back.
+   *
+   * @param awayText The away message, or an empty text.
+   * @returns The text that buddies see.
+   */
+  changeAwayText(awayText: string): string {
+
+    // Buddies refuse longer texts.
+    const shortText = awayText.slice(FIRST_POSITION, MAXIMUM_STATUS_TEXT_LENGTH);
+
+    // Tell all buddies.
+    this.courier.changeAwayText(shortText);
+
+    // The desk also tells the server.
+    return shortText;
+  }
+
+  /**
+   * Changes what buddies can read about the person.
+   *
+   * @param profileText The new text.
+   * @returns Nothing.
+   */
+  changeProfile(profileText: string): void {
+
+    // Buddies refuse longer texts.
+    this.contactBook.changeProfile(profileText.slice(FIRST_POSITION, MAXIMUM_STATUS_TEXT_LENGTH));
+
+    // Tell all buddies.
+    this.courier.broadcastStatus();
+  }
+
+  /**
+   * Warns somebody.
+   *
+   * @param screenName The screen name.
+   * @returns Nothing.
+   */
+  warn(screenName: string): void {
+
+    // Each warning needs a message of the other side.
+    this.host.handleNotice(
+      this.courier.sendWarning(screenName) ? `You have warned ${screenName}.` : `You can warn ${screenName} only once for each message, and only while they are online.`,
+    );
+  }
+
+  /**
+   * Gives coins to a buddy.
+   *
+   * @param screenName The buddy.
+   * @param amountText The amount in coins, as typed.
+   * @returns Nothing.
+   */
+  sendPostage(screenName: string, amountText: string): void {
+
+    // The key card contains the address of the wallet.
+    const contact = this.contactBook.findContact(screenName);
+
+    // Both the card and the coins are needed.
+    const isPossible = contact.isPresent && contact.value.card.isPresent && this.postman.sendGift({ receiverOwner: contact.value.card.value.walletOwner, amount: parseCoins(amountText) });
+
+    // Tell the person.
+    this.host.handleNotice(isPossible ? `Your postage for ${screenName} leaves with the next block.` : "This does not work. Check the amount, and whether you have ever met this buddy online.");
+  }
+
+  /**
+   * Closes the account.
+   *
+   * @returns Nothing.
+   */
+  close(): void {
+
+    // Stop working with Incordex.
+    this.postman.stop();
+
+    // Keep everything that has not been written yet.
+    this.save();
+  }
+
+  /**
+   * Finds out whether somebody is online, and shows them the key card.
+   *
+   * @param screenName The screen name.
+   * @returns Nothing.
+   */
+  private meet(screenName: string): void {
+
+    // The answer of the server starts the greeting.
+    this.host.watchPeople([screenName]);
+
+    // Somebody who is known to be online is greeted at once.
+    if (this.courier.isOnline(screenName)) {
+
+      // Ask for the key card.
+      this.courier.sendCard(normalizeScreenName(screenName), "card");
+    }
+
+    // There may be pages from the time before.
+    this.postman.requestReading();
+  }
+
+  /**
+   * Writes the state soon.
+   *
+   * @returns Nothing.
+   */
+  private scheduleSaving(): void {
+
+    // Several changes share one writing.
+    if (this.savingTimers.size === EMPTY_LENGTH) {
+
+      // Wait for more changes.
+      this.savingTimers.add(setTimeout(() => this.save(), SAVING_PAUSE_IN_MILLISECONDS));
+    }
+
+    // The windows are outdated now.
+    this.host.handleChange();
+  }
+
+  /**
+   * Stops the waiting timers.
+   *
+   * @returns Nothing.
+   */
+  private clearSavingTimers(): void {
+
+    // There is at most one.
+    this.savingTimers.forEach((timer) => clearTimeout(timer));
+  }
+
+  /**
+   * Writes the state now.
+   *
+   * @returns Nothing.
+   */
+  private save(): void {
+
+    // Stop the waiting timer.
+    this.clearSavingTimers();
+
+    // The next change starts a new timer.
+    this.savingTimers.clear();
+
+    // Encrypt and write.
+    this.files.writeState(this.identity, this.contactBook.readState());
+  }
+}

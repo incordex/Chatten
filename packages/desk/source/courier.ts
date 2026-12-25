@@ -1,0 +1,820 @@
+/**
+ * The courier. While buddies are online, it hands over key cards, sealed messages and sealed status texts through IRC.
+ *
+ * The IRC server vouches for the names, so a key card that arrives under a name belongs to that name.
+ * The server never sees anything but key cards and sealed boxes.
+ */
+
+// The names, the keys and the whispers.
+import { NO_BLOCK, NO_GROUP, type StoredContact } from "@chatten/account-store";
+import type { Chime } from "@chatten/desk-protocol";
+import { areKeyCardsEqual, decodeKeyCard, encodeKeyCard, type Identity, type KeyCard } from "@chatten/identity";
+import { normalizeScreenName } from "@chatten/irc-client";
+import type { ChatMessage } from "@chatten/messages";
+import { deriveConversationKeys, type LaneKeys } from "@chatten/sealing";
+import {
+  type AssembledWhisper,
+  createFrames,
+  FrameAssembler,
+  type FrameKind,
+  openWhisper,
+  type PersonStatus,
+  sealWhisper,
+  type StatusWhisper,
+  type WhisperContent,
+} from "@chatten/whisper";
+import { ABSENT, createPresent, DecodingError, lookUp, type Optional } from "@incordex/primitives";
+import type { ContactBook } from "./contact-book.ts";
+import { selectWaitingMessages } from "./postman.ts";
+import { WarningRecord } from "./warning-record.ts";
+
+/** The most key cards of strangers that are kept. */
+const MAXIMUM_STRANGER_COUNT = 200;
+
+/** The number of elements in an empty list. */
+const EMPTY_LENGTH = 0;
+
+/** What is known about somebody who has not sent a status. */
+export const UNKNOWN_STATUS: PersonStatus = { isAway: false, awayText: "", profileText: "", warningLevel: 0 };
+
+/** Receives what the courier learns. */
+export interface CourierListener {
+
+  /** Somebody came, went, or changed the status. */
+  readonly handleChange: () => void;
+
+  /** Something deserves a sound. */
+  readonly handleChime: (chime: Chime) => void;
+
+  /** A message has arrived. */
+  readonly handleArrival: (screenName: string) => void;
+
+  /** A key card has arrived for the first time, so there may be pages to read. */
+  readonly handleNewCard: () => void;
+
+  /** Something needs the attention of the person. */
+  readonly handleNotice: (text: string) => void;
+}
+
+/** Sends a line of text to somebody. */
+export type NoticeSender = (accountName: string, text: string) => void;
+
+/**
+ * Reads a key card from another person.
+ *
+ * @param content The bytes.
+ * @returns The card, or an absent value when the bytes make no sense.
+ */
+function readForeignCard(content: Uint8Array): Optional<KeyCard> {
+
+  // Anybody can send nonsense.
+  try {
+
+    // Decode the card.
+    return createPresent(decodeKeyCard(content));
+  } catch (failure) {
+
+    // Every other error is a problem of this program.
+    if (!(failure instanceof DecodingError)) {
+
+      // Do not hide it.
+      throw failure;
+    }
+
+    // Ignore the card.
+    return ABSENT;
+  }
+}
+
+/** Talks to buddies who are online. */
+export class Courier {
+
+  /** The person. */
+  private readonly identity: Identity;
+
+  /** The people and the messages. */
+  private readonly contactBook: ContactBook;
+
+  /** Sends lines through the current connection. */
+  private readonly sendNotice: NoticeSender;
+
+  /** Receives what the courier learns. */
+  private readonly listener: CourierListener;
+
+  /** Puts long whispers together. */
+  private readonly frameAssembler = new FrameAssembler();
+
+  /** Who is online. */
+  private readonly onlineNames = new Set<string>();
+
+  /** The newest status of each person. */
+  private readonly statusWhispers = new Map<string, StatusWhisper>();
+
+  /** The key cards of people who are not in the book. */
+  private readonly strangerCards = new Map<string, KeyCard>();
+
+  /** How people spell their own names, by the name in lower case. */
+  private readonly spelledNames = new Map<string, string>();
+
+  /** Counts warnings. */
+  private readonly warningRecord = new WarningRecord();
+
+  /** The away message, or an empty text. */
+  private awayText = "";
+
+  /**
+   * Prepares a courier.
+   *
+   * @param identity The person.
+   * @param contactBook The people and the messages.
+   * @param sendNotice Sends lines through the current connection.
+   * @param listener Receives what the courier learns.
+   */
+  constructor(identity: Identity, contactBook: ContactBook, sendNotice: NoticeSender, listener: CourierListener) {
+
+    // Keep the person.
+    this.identity = identity;
+
+    // Keep the book.
+    this.contactBook = contactBook;
+
+    // Keep the way to the server.
+    this.sendNotice = sendNotice;
+
+    // Keep the receiver.
+    this.listener = listener;
+  }
+
+  /**
+   * Tells whether somebody is online.
+   *
+   * @param screenName The screen name.
+   * @returns True when the person can be reached at once.
+   */
+  isOnline(screenName: string): boolean {
+
+    // The server reports names in one form.
+    return this.onlineNames.has(normalizeScreenName(screenName));
+  }
+
+  /**
+   * Reads the newest status of somebody.
+   *
+   * @param screenName The screen name.
+   * @returns The status.
+   */
+  readStatus(screenName: string): PersonStatus {
+
+    // Look for a status that the person has sent.
+    const statusWhisper = lookUp(this.statusWhispers, normalizeScreenName(screenName));
+
+    // Somebody with another program never sends one.
+    return statusWhisper.isPresent ? statusWhisper.value.status : UNKNOWN_STATUS;
+  }
+
+  /**
+   * Describes the status of the person at this computer.
+   *
+   * @returns The status.
+   */
+  readOwnStatus(): PersonStatus {
+
+    // The profile is part of the lasting state.
+    return {
+      isAway: this.awayText.length > EMPTY_LENGTH,
+      awayText: this.awayText,
+      profileText: this.contactBook.readState().profileText,
+      warningLevel: this.warningRecord.computeLevel(),
+    };
+  }
+
+  /**
+   * Leaves the computer, or comes back.
+   *
+   * @param awayText The away message, or an empty text.
+   * @returns Nothing.
+   */
+  changeAwayText(awayText: string): void {
+
+    // Keep the text.
+    this.awayText = awayText;
+
+    // Tell everybody.
+    this.broadcastStatus();
+  }
+
+  /**
+   * Sends the own status to all buddies who are online.
+   *
+   * @returns Nothing.
+   */
+  broadcastStatus(): void {
+
+    // Each buddy gets a box of their own.
+    this.contactBook.readState().contacts.forEach((contact) => this.sendStatus(contact));
+  }
+
+  /**
+   * Forgets who is online, because the connection is lost.
+   *
+   * @returns Nothing.
+   */
+  forgetPresence(): void {
+
+    // The next connection reports everybody again.
+    this.onlineNames.clear();
+
+    // The buddy list changes.
+    this.listener.handleChange();
+  }
+
+  /**
+   * Processes the news that somebody came or went.
+   *
+   * @param accountName The person.
+   * @param isOnline Whether the person came.
+   * @returns Nothing.
+   */
+  processPresence(accountName: string, isOnline: boolean): void {
+
+    // Servers can repeat themselves.
+    if (this.onlineNames.has(accountName) !== isOnline) {
+
+      // Remember the change.
+      this.noteChangedPresence(accountName, isOnline);
+    }
+  }
+
+  /**
+   * Processes a line from somebody whose name the server has confirmed.
+   *
+   * @param senderName The person, spelled as they like it.
+   * @param text The line.
+   * @returns Nothing.
+   */
+  processNotice(senderName: string, text: string): void {
+
+    // Names are compared in lower case.
+    const accountName = normalizeScreenName(senderName);
+
+    // Look for the sender in the book.
+    const contact = this.contactBook.findContact(accountName);
+
+    // Blocked people are not heard.
+    if (contact.isPresent && contact.value.isBlocked) {
+
+      // Drop the line.
+      return;
+    }
+
+    // Long whispers arrive in several lines.
+    const whisper = this.frameAssembler.addFrame(accountName, text);
+
+    // Wait until the whisper is complete.
+    if (whisper.isPresent) {
+
+      // Keep the capital letters for the buddy list.
+      this.rememberSpelling(accountName, senderName);
+
+      // Go on with the whole whisper.
+      this.processWhisper(accountName, whisper.value);
+    }
+  }
+
+  /**
+   * Remembers how somebody spells their own name.
+   *
+   * @param accountName The name in lower case.
+   * @param senderName The name as the person spells it.
+   * @returns Nothing.
+   */
+  private rememberSpelling(accountName: string, senderName: string): void {
+
+    // A flood of strangers must not fill the memory.
+    if (this.spelledNames.size >= MAXIMUM_STRANGER_COUNT) {
+
+      // Start over.
+      this.spelledNames.clear();
+    }
+
+    // Keep the spelling.
+    this.spelledNames.set(accountName, senderName);
+  }
+
+  /**
+   * Spells a name as its owner likes it.
+   *
+   * @param accountName The name in lower case.
+   * @returns The name for people to read.
+   */
+  private spellName(accountName: string): string {
+
+    // Names that were never seen stay in lower case.
+    return this.spelledNames.get(accountName) ?? accountName;
+  }
+
+  /**
+   * Sends a message to a buddy who is online.
+   *
+   * @param screenName The buddy.
+   * @param message The message.
+   * @returns Nothing.
+   */
+  sendMessage(screenName: string, message: ChatMessage): void {
+
+    // The buddy may answer with a warning.
+    this.warningRecord.noteSentMessage(normalizeScreenName(screenName));
+
+    // Without a connection or a card, Incordex carries the message alone.
+    this.sendWhisper(screenName, { kind: "message", message });
+  }
+
+  /**
+   * Warns a buddy.
+   *
+   * @param screenName The buddy.
+   * @returns True when the warning was fair and could be sent.
+   */
+  sendWarning(screenName: string): boolean {
+
+    // Each warning needs a message of the buddy.
+    const isPossible = this.isOnline(screenName) && this.warningRecord.giveWarning(normalizeScreenName(screenName));
+
+    // Send the warning only when it counts.
+    if (isPossible) {
+
+      // The buddy raises the level.
+      this.sendWhisper(screenName, { kind: "warning", sentAt: Date.now() });
+    }
+
+    // The window tells the person.
+    return isPossible;
+  }
+
+  /**
+   * Shows the own key card to somebody.
+   *
+   * @param accountName The person.
+   * @param kind Whether an answer is wanted.
+   * @returns Nothing.
+   */
+  sendCard(accountName: string, kind: FrameKind): void {
+
+    // The card contains only public keys.
+    this.sendFrames(accountName, createFrames(kind, encodeKeyCard(this.identity.keyCard)));
+  }
+
+  /**
+   * Remembers that somebody came or went.
+   *
+   * @param accountName The person.
+   * @param isOnline Whether the person came.
+   * @returns Nothing.
+   */
+  private noteChangedPresence(accountName: string, isOnline: boolean): void {
+
+    // Both directions have a sound and a consequence.
+    if (isOnline) {
+
+      // The person is here.
+      this.onlineNames.add(accountName);
+
+      // Greet the person.
+      this.greet(accountName);
+    } else {
+
+      // The person is gone.
+      this.onlineNames.delete(accountName);
+
+      // The old status says nothing about the next visit.
+      this.statusWhispers.delete(accountName);
+    }
+
+    // Only people on the buddy list are worth a sound.
+    if (this.isBuddy(accountName)) {
+
+      // A door opens or closes.
+      this.listener.handleChime(isOnline ? "door-open" : "door-close");
+    }
+
+    // The buddy list changes.
+    this.listener.handleChange();
+  }
+
+  /**
+   * Tells whether somebody is on the buddy list.
+   *
+   * @param accountName The person.
+   * @returns True when the person has a group.
+   */
+  private isBuddy(accountName: string): boolean {
+
+    // Look into the book.
+    const contact = this.contactBook.findContact(accountName);
+
+    // People without a group only wrote a message.
+    return contact.isPresent && contact.value.groupName !== NO_GROUP;
+  }
+
+  /**
+   * Greets somebody who came online.
+   *
+   * @param accountName The person.
+   * @returns Nothing.
+   */
+  private greet(accountName: string): void {
+
+    // Look into the book.
+    const contact = this.contactBook.findContact(accountName);
+
+    // Blocked people are not greeted.
+    if (contact.isPresent && !contact.value.isBlocked) {
+
+      // The answer brings the key card and starts everything else.
+      this.sendCard(accountName, "card");
+    }
+  }
+
+  /**
+   * Processes a complete whisper.
+   *
+   * @param accountName The person who sent it.
+   * @param whisper The whisper.
+   * @returns Nothing.
+   */
+  private processWhisper(accountName: string, whisper: AssembledWhisper): void {
+
+    // Sealed boxes need a key card that was shown before.
+    if (whisper.kind === "sealed") {
+
+      // Open the box.
+      this.processSealedWhisper(accountName, whisper.content);
+    } else {
+
+      // Read the card.
+      const card = readForeignCard(whisper.content);
+
+      // Ignore nonsense.
+      if (card.isPresent) {
+
+        // Remember the card.
+        this.processCard(accountName, card.value, whisper.kind === "card");
+      }
+    }
+  }
+
+  /**
+   * Processes a key card.
+   *
+   * @param accountName The person who showed it.
+   * @param card The card.
+   * @param isAnswerWanted Whether the person wants to see the own card.
+   * @returns Nothing.
+   */
+  private processCard(accountName: string, card: KeyCard, isAnswerWanted: boolean): void {
+
+    // Whoever shows a card is online.
+    this.processPresence(accountName, true);
+
+    // Show the own card, which the other side needs to open what follows.
+    if (isAnswerWanted) {
+
+      // An answer never asks for another answer.
+      this.sendCard(accountName, "reply");
+    }
+
+    // Look into the book.
+    const contact = this.contactBook.findContact(accountName);
+
+    // Strangers are remembered only for a while.
+    if (!contact.isPresent) {
+
+      // A stranger becomes a contact with the first message.
+      this.rememberStranger(accountName, card);
+    } else if (!contact.value.card.isPresent) {
+
+      // Trust the first card.
+      this.trustFirstCard(contact.value, card);
+    } else if (!areKeyCardsEqual(contact.value.card.value, card)) {
+
+      // Somebody else could be behind the name now.
+      this.noteDifferentCard(contact.value, card);
+    } else {
+
+      // Both sides know each other, so an earlier doubt is settled.
+      this.contactBook.changeContact(contact.value.screenName, (oldContact) => ({ ...oldContact, offeredCard: ABSENT }));
+
+      // Go on where the last visit ended.
+      this.welcomeBack(contact.value);
+    }
+  }
+
+  /**
+   * Remembers the card of a stranger.
+   *
+   * @param accountName The stranger.
+   * @param card The card.
+   * @returns Nothing.
+   */
+  private rememberStranger(accountName: string, card: KeyCard): void {
+
+    // A flood of strangers must not fill the memory.
+    if (this.strangerCards.size >= MAXIMUM_STRANGER_COUNT) {
+
+      // Start over.
+      this.strangerCards.clear();
+    }
+
+    // Keep the card.
+    this.strangerCards.set(accountName, card);
+
+    // Strangers can see the status too, as in the original messenger.
+    this.sendSealed(accountName, card, this.createStatusWhisper());
+  }
+
+  /**
+   * Trusts the first card of a contact.
+   *
+   * @param contact The contact.
+   * @param card The card.
+   * @returns Nothing.
+   */
+  private trustFirstCard(contact: StoredContact, card: KeyCard): void {
+
+    // The card also belongs into the diary.
+    this.contactBook.changeContactInDiary(contact.screenName, (oldContact) => ({ ...oldContact, card: createPresent(card) }));
+
+    // There may be pages from the time before.
+    this.listener.handleNewCard();
+
+    // Messages can have waited for the card.
+    this.welcomeBack({ ...contact, card: createPresent(card) });
+  }
+
+  /**
+   * Notes that somebody shows a different card than before.
+   *
+   * @param contact The contact.
+   * @param card The different card.
+   * @returns Nothing.
+   */
+  private noteDifferentCard(contact: StoredContact, card: KeyCard): void {
+
+    // Tell the person only once for each card.
+    if (!contact.offeredCard.isPresent || !areKeyCardsEqual(contact.offeredCard.value, card)) {
+
+      // The person decides.
+      this.contactBook.changeContact(contact.screenName, (oldContact) => ({ ...oldContact, offeredCard: createPresent(card) }));
+
+      // Explain what to do.
+      this.listener.handleNotice(`${contact.screenName} signed on with a different key. Open their Buddy Info before you write to them.`);
+    }
+  }
+
+  /**
+   * Sends everything that a buddy may have missed.
+   *
+   * @param contact The buddy.
+   * @returns Nothing.
+   */
+  private welcomeBack(contact: StoredContact): void {
+
+    // Send the status.
+    this.sendStatus(contact);
+
+    // Messages without a block may not be readable for the buddy yet.
+    this.sendWaitingMessages(contact);
+  }
+
+  /**
+   * Sends messages that are not on Incordex yet.
+   *
+   * @param contact The buddy.
+   * @returns Nothing.
+   */
+  private sendWaitingMessages(contact: StoredContact): void {
+
+    // The buddy recognizes messages that arrive twice.
+    selectWaitingMessages(contact).forEach((storedMessage) => this.sendWhisper(contact.screenName, { kind: "message", message: storedMessage.message }));
+  }
+
+  /**
+   * Processes a sealed box.
+   *
+   * @param accountName The person who sent it.
+   * @param box The box.
+   * @returns Nothing.
+   */
+  private processSealedWhisper(accountName: string, box: Uint8Array): void {
+
+    // Find the card of the sender.
+    const card = this.findCard(accountName);
+
+    // Without a card, the box stays closed.
+    const content = card.isPresent ? openWhisper(this.deriveKeys(card.value), card.value, box) : ABSENT;
+
+    // Ignore a box that does not open. The message also arrives over Incordex.
+    if (card.isPresent && content.isPresent) {
+
+      // Go on with the content.
+      this.processContent(accountName, card.value, content.value);
+    }
+  }
+
+  /**
+   * Finds the card of a person.
+   *
+   * @param accountName The person.
+   * @returns The card, or an absent value.
+   */
+  private findCard(accountName: string): Optional<KeyCard> {
+
+    // Look into the book first.
+    const contact = this.contactBook.findContact(accountName);
+
+    // Strangers have a list of their own.
+    return contact.isPresent ? contact.value.card : lookUp(this.strangerCards, accountName);
+  }
+
+  /**
+   * Derives the keys of a chat.
+   *
+   * @param card The card of the other side.
+   * @returns The keys.
+   */
+  private deriveKeys(card: KeyCard): LaneKeys {
+
+    // The pages on Incordex use the same keys.
+    return deriveConversationKeys(this.identity, card);
+  }
+
+  /**
+   * Processes the content of a box.
+   *
+   * @param accountName The person who sent it.
+   * @param card The card of the person.
+   * @param content The content.
+   * @returns Nothing.
+   */
+  private processContent(accountName: string, card: KeyCard, content: WhisperContent): void {
+
+    // Each kind has its own consequence.
+    switch (content.kind) {
+      case "message":
+        this.processMessage(accountName, card, content.message);
+        break;
+      case "status":
+        this.processStatus(accountName, content);
+        break;
+      case "warning":
+        this.processWarning(accountName);
+        break;
+    }
+  }
+
+  /**
+   * Processes a message.
+   *
+   * @param accountName The person who wrote it.
+   * @param card The card of the person.
+   * @param message The message.
+   * @returns Nothing.
+   */
+  private processMessage(accountName: string, card: KeyCard, message: ChatMessage): void {
+
+    // The first message turns a stranger into a contact.
+    if (!this.contactBook.findContact(accountName).isPresent) {
+
+      // Keep the card, so that the pages of the stranger can be found.
+      this.contactBook.changeContactInDiary(this.spellName(accountName), (contact) => ({ ...contact, card: createPresent(card) }));
+
+      // There may be more pages.
+      this.listener.handleNewCard();
+    }
+
+    // The person may answer with a warning.
+    this.warningRecord.noteReceivedMessage(accountName);
+
+    // Add the message, unless it was known already.
+    const newMessages = this.contactBook.addMessages(accountName, [{ message, isOwn: false, blockHeight: NO_BLOCK }]);
+
+    // Repeated messages make no sound.
+    if (newMessages.length > EMPTY_LENGTH) {
+
+      // Open the window.
+      this.listener.handleArrival(accountName);
+    }
+  }
+
+  /**
+   * Processes a status.
+   *
+   * @param accountName The person.
+   * @param statusWhisper The status.
+   * @returns Nothing.
+   */
+  private processStatus(accountName: string, statusWhisper: StatusWhisper): void {
+
+    // Look for an earlier status.
+    const earlierWhisper = lookUp(this.statusWhispers, accountName);
+
+    // An old status can arrive late.
+    if (!earlierWhisper.isPresent || earlierWhisper.value.sentAt <= statusWhisper.sentAt) {
+
+      // Keep the newest one.
+      this.statusWhispers.set(accountName, statusWhisper);
+
+      // The buddy list changes.
+      this.listener.handleChange();
+    }
+  }
+
+  /**
+   * Processes a warning.
+   *
+   * @param accountName The person who warns.
+   * @returns Nothing.
+   */
+  private processWarning(accountName: string): void {
+
+    // Unfair warnings do not count.
+    if (this.warningRecord.receiveWarning(accountName)) {
+
+      // Tell the person.
+      this.listener.handleNotice(`${this.spellName(accountName)} has warned you. Your warning level is now ${this.warningRecord.computeLevel()}%.`);
+
+      // Everybody sees the new level.
+      this.broadcastStatus();
+    }
+  }
+
+  /**
+   * Creates a whisper with the own status.
+   *
+   * @returns The whisper.
+   */
+  private createStatusWhisper(): StatusWhisper {
+
+    // The time keeps the order.
+    return { kind: "status", sentAt: Date.now(), status: this.readOwnStatus() };
+  }
+
+  /**
+   * Sends the own status to one contact.
+   *
+   * @param contact The contact.
+   * @returns Nothing.
+   */
+  private sendStatus(contact: StoredContact): void {
+
+    // People who are offline get it when they come back.
+    this.sendWhisper(contact.screenName, this.createStatusWhisper());
+  }
+
+  /**
+   * Sends a whisper to a contact, if that is possible right now.
+   *
+   * @param screenName The contact.
+   * @param content The whisper.
+   * @returns Nothing.
+   */
+  private sendWhisper(screenName: string, content: WhisperContent): void {
+
+    // Look into the book.
+    const contact = this.contactBook.findContact(screenName);
+
+    // A changed key card stops everything until the person has decided.
+    if (contact.isPresent && contact.value.card.isPresent && !contact.value.offeredCard.isPresent && !contact.value.isBlocked && this.isOnline(screenName)) {
+
+      // Seal and send.
+      this.sendSealed(normalizeScreenName(screenName), contact.value.card.value, content);
+    }
+  }
+
+  /**
+   * Seals a whisper and sends it.
+   *
+   * @param accountName The receiver.
+   * @param card The card of the receiver.
+   * @param content The whisper.
+   * @returns Nothing.
+   */
+  private sendSealed(accountName: string, card: KeyCard, content: WhisperContent): void {
+
+    // Only the receiver can open the box.
+    this.sendFrames(accountName, createFrames("sealed", sealWhisper(this.deriveKeys(card), this.identity.keyCard, content)));
+  }
+
+  /**
+   * Sends frames.
+   *
+   * @param accountName The receiver.
+   * @param frames The frames.
+   * @returns Nothing.
+   */
+  private sendFrames(accountName: string, frames: readonly string[]): void {
+
+    // Keep the order.
+    frames.forEach((frame) => this.sendNotice(accountName, frame));
+  }
+}

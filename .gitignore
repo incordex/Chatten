@@ -1,0 +1,8 @@
+node_modules/
+vendor/
+distribution/
+packages/desktop/source-tauri/target/
+packages/desktop/source-tauri/gen/
+packages/desktop/source-tauri/binaries/
+.local-world/
+*.log

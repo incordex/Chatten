@@ -1,0 +1,16 @@
+{
+  "name": "@chatten/identity",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./source/index.ts",
+  "dependencies": {
+    "@incordex/primitives": "workspace:*",
+    "@incordex/cryptography": "workspace:*",
+    "@incordex/transactions": "workspace:*",
+    "@noble/ciphers": "^2.5.0",
+    "@noble/curves": "^2.5.2",
+    "@noble/hashes": "^2.5.1",
+    "@scure/bip39": "^2.5.0"
+  }
+}

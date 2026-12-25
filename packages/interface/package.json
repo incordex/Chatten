@@ -1,0 +1,17 @@
+{
+  "name": "@chatten/interface",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./index.html": "./source/index.html",
+    "./preview.html": "./source/preview.html"
+  },
+  "dependencies": {
+    "@chatten/desk-protocol": "workspace:*",
+    "@chatten/foundation": "workspace:*",
+    "@chatten/messages": "workspace:*",
+    "@incordex/primitives": "workspace:*",
+    "@tauri-apps/api": "^2.13.0"
+  }
+}

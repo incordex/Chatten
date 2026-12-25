@@ -1,0 +1,204 @@
+/**
+ * What the desk tells the windows. Events travel as JSON, so they contain only texts, numbers and truth values.
+ */
+
+// Messages and settings appear in events too.
+import type { ChatMessage } from "@chatten/messages";
+import type { ServerSettings } from "./desk-command.ts";
+
+/** Where the person stands. */
+export type DeskPhase = "signed-off" | "signing-on" | "choosing-key" | "online" | "reconnecting";
+
+/** Whether somebody can be reached. */
+export type Presence = "online" | "away" | "offline";
+
+/** What the desk is doing with Incordex. */
+export type ArchiveState = "searching" | "unreachable" | "needs-postage" | "building-cabinet" | "ready";
+
+/** Where a message stands. Nobody else can read it in any of these places. */
+export type MessageState = "waiting" | "posted" | "permanent";
+
+/** Somebody on the buddy list, or somebody who wrote a message. */
+export interface BuddyView {
+
+  /** The screen name as it was typed. */
+  readonly screenName: string;
+
+  /** The group. It is empty for somebody who is not on the buddy list. */
+  readonly groupName: string;
+
+  /** Whether the buddy can be reached. */
+  readonly presence: Presence;
+
+  /** The away message. */
+  readonly awayText: string;
+
+  /** What the buddy wrote about themselves. */
+  readonly profileText: string;
+
+  /** How often the buddy was warned lately, in percent. */
+  readonly warningLevel: number;
+
+  /** Whether messages from the buddy are dropped. */
+  readonly isBlocked: boolean;
+
+  /** Whether the key card of the buddy is known, which is needed to seal messages. */
+  readonly hasKey: boolean;
+
+  /** Whether the buddy showed a different key card lately. */
+  readonly hasNewKey: boolean;
+
+  /** The number to compare on the phone. It is empty until the key card is known. */
+  readonly safetyNumber: string;
+
+  /** The number of the new key card. It is empty unless there is one. */
+  readonly newSafetyNumber: string;
+}
+
+/** The person at this computer. */
+export interface SelfView {
+
+  /** The screen name. */
+  readonly screenName: string;
+
+  /** The away message, or an empty text. */
+  readonly awayText: string;
+
+  /** What buddies can read about the person. */
+  readonly profileText: string;
+
+  /** How often the person was warned lately, in percent. */
+  readonly warningLevel: number;
+}
+
+/** What is known about Incordex. */
+export interface ArchiveView {
+
+  /** What the desk is doing. */
+  readonly state: ArchiveState;
+
+  /** The height of the last block. */
+  readonly blockHeight: number;
+
+  /** The coins for postage, as text. */
+  readonly balanceText: string;
+
+  /** The address that receives coins. */
+  readonly walletAddress: string;
+
+  /** How many messages are not on Incordex yet. */
+  readonly waitingMessageCount: number;
+}
+
+/** The whole state, except for the messages. */
+export interface DeskSnapshot {
+
+  /** Where the person stands. */
+  readonly phase: DeskPhase;
+
+  /** What went wrong most recently, for the sign-on window. */
+  readonly problem: string;
+
+  /** Whether this computer has a key that the password does not open. */
+  readonly hasLockedKey: boolean;
+
+  /** The person at this computer. */
+  readonly self: SelfView;
+
+  /** Everybody the person knows. */
+  readonly buddies: readonly BuddyView[];
+
+  /** The groups in order. */
+  readonly groupNames: readonly string[];
+
+  /** What is known about Incordex. */
+  readonly archive: ArchiveView;
+
+  /** Where the servers are. */
+  readonly settings: ServerSettings;
+}
+
+/** A message in a window. */
+export interface MessageView {
+
+  /** The message. */
+  readonly message: ChatMessage;
+
+  /** Whether the person at this computer wrote it. */
+  readonly isOwn: boolean;
+
+  /** Where the message stands. */
+  readonly state: MessageState;
+
+  /** The block with the message. It is zero until the message is permanent. */
+  readonly blockHeight: number;
+}
+
+/** Tells the whole state. */
+export interface SnapshotEvent {
+
+  /** Identifies this event. */
+  readonly kind: "snapshot";
+
+  /** The state. */
+  readonly snapshot: DeskSnapshot;
+}
+
+/** Tells all messages of one chat. */
+export interface ConversationEvent {
+
+  /** Identifies this event. */
+  readonly kind: "conversation";
+
+  /** The buddy. */
+  readonly screenName: string;
+
+  /** The messages in order. */
+  readonly messages: readonly MessageView[];
+}
+
+/** Something happened that deserves a sound. */
+export type Chime = "door-open" | "door-close" | "message-in" | "message-out";
+
+/** Plays a sound. */
+export interface ChimeEvent {
+
+  /** Identifies this event. */
+  readonly kind: "chime";
+
+  /** The sound. */
+  readonly chime: Chime;
+}
+
+/** Opens the window of a chat, because somebody wrote. */
+export interface MessageArrivedEvent {
+
+  /** Identifies this event. */
+  readonly kind: "message-arrived";
+
+  /** The buddy who wrote. */
+  readonly screenName: string;
+}
+
+/** Shows the recovery words. */
+export interface RecoveryWordsEvent {
+
+  /** Identifies this event. */
+  readonly kind: "recovery-words";
+
+  /** The twenty-four words. */
+  readonly recoveryWords: string;
+}
+
+/** Tells something that needs no answer. */
+export interface NoticeEvent {
+
+  /** Identifies this event. */
+  readonly kind: "notice";
+
+  /** The text for the person. */
+  readonly text: string;
+}
+
+/** Every possible event. */
+export type DeskEvent = SnapshotEvent | ConversationEvent | ChimeEvent | MessageArrivedEvent | RecoveryWordsEvent | NoticeEvent;

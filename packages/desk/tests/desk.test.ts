@@ -1,0 +1,475 @@
+/**
+ * Tests the whole desk with a real IRC server and a real Incordex node.
+ *
+ * The tests need the Ergo IRC server. Set ERGO_PATH to its program, otherwise they are skipped.
+ */
+
+// The test runner, the world and the desk.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Desk } from "@chatten/desk";
+import type { BuddyView, DeskCommand, DeskEvent, DeskSnapshot, MessageView } from "@chatten/desk-protocol";
+import { PLAIN_STYLE } from "@chatten/messages";
+import { ERGO_PATH, type IncordexWorld, type IrcWorld, LOCAL_HOST, startIncordexWorld, startIrcWorld } from "@chatten/test-world";
+import { findFirst, readElement } from "@incordex/primitives";
+
+/** Every test takes less time than this. */
+const TEST_LIMIT_IN_MILLISECONDS = 60_000;
+
+/** The pause between two looks at the state. */
+const LOOK_PAUSE_IN_MILLISECONDS = 50;
+
+/** The longest wait for one thing. */
+const WAITING_LIMIT_IN_MILLISECONDS = 20_000;
+
+/** The position of the only element. */
+const FIRST_POSITION = 0;
+
+/** The password of everybody in the test. */
+const PASSWORD = "correct-horse-battery-staple";
+
+/** The warning level after one warning. */
+const ONE_WARNING = 10;
+
+/** The height of a message that is not in a block. */
+const NO_BLOCK = 0;
+
+/** The length of a list with one message. */
+const ONE_MESSAGE = 1;
+
+/** Whether the IRC server is installed. */
+const hasIrcServer = ERGO_PATH !== "";
+
+/** The running Incordex node. The first element is the only one. */
+const incordexWorlds: IncordexWorld[] = [];
+
+/** The running IRC server. The first element is the only one. */
+const ircWorlds: IrcWorld[] = [];
+
+/** How many events a failed test shows. */
+const SHOWN_EVENT_COUNT = 5;
+
+/** The length of the long text. */
+const LONG_TEXT_LENGTH = 1_000;
+
+/** A text that needs several lines on IRC. */
+const LONG_TEXT = "ä".repeat(LONG_TEXT_LENGTH);
+
+/** One person with a desk of their own. */
+class Person {
+
+  /** Everything that the windows would see. */
+  readonly events: DeskEvent[] = [];
+
+  /** The files of the person. */
+  readonly directory = mkdtempSync(join(tmpdir(), "chatten-person-"));
+
+  /** The desk. */
+  readonly desk = new Desk(this.directory, (event) => this.events.push(event));
+
+  /** The screen name. */
+  readonly screenName: string;
+
+  /**
+   * Creates a person.
+   *
+   * @param screenName The screen name.
+   */
+  constructor(screenName: string) {
+
+    // Keep the name.
+    this.screenName = screenName;
+  }
+
+  /**
+   * Carries out a command.
+   *
+   * @param command The command.
+   * @returns A promise that resolves when the command is done.
+   */
+  run(command: DeskCommand): Promise<void> {
+
+    // The desk does the work.
+    return this.desk.executeCommand(command);
+  }
+
+  /**
+   * Reads the newest state.
+   *
+   * @returns The state.
+   */
+  readSnapshot(): DeskSnapshot {
+
+    // Search from the end.
+    const snapshotEvent = findFirst(this.events.toReversed(), (event) => event.kind === "snapshot");
+
+    // A test only asks after the first event.
+    if (!snapshotEvent.isPresent || snapshotEvent.value.kind !== "snapshot") {
+
+      // Stop the test.
+      throw new Error("There is no snapshot yet.");
+    }
+
+    // Return the state alone.
+    return snapshotEvent.value.snapshot;
+  }
+
+  /**
+   * Reads the messages of a chat.
+   *
+   * @param buddyName The buddy.
+   * @returns The messages, or an empty list.
+   */
+  readMessages(buddyName: string): readonly MessageView[] {
+
+    // Search from the end.
+    const conversationEvent = findFirst(this.events.toReversed(), (event) => event.kind === "conversation" && event.screenName === buddyName.toLowerCase());
+
+    // Before the first message, there is no event.
+    return conversationEvent.isPresent && conversationEvent.value.kind === "conversation" ? conversationEvent.value.messages : [];
+  }
+
+  /**
+   * Waits until something is true.
+   *
+   * @param description What the test waits for.
+   * @param condition The condition.
+   * @param startTime When the waiting started.
+   * @returns A promise that resolves when the condition holds.
+   */
+  async waitUntil(description: string, condition: () => boolean, startTime: number = Date.now()): Promise<void> {
+
+    // Do not wait forever.
+    if (Date.now() - startTime > WAITING_LIMIT_IN_MILLISECONDS) {
+
+      // Show what the person sees.
+      throw new Error(`${this.screenName} waited too long: ${description}. ${JSON.stringify(this.events.slice(-SHOWN_EVENT_COUNT))}`);
+    }
+
+    // Look again after a pause.
+    if (this.events.length === FIRST_POSITION || !condition()) {
+
+      // Give the others some time.
+      await Bun.sleep(LOOK_PAUSE_IN_MILLISECONDS);
+
+      // Look again.
+      return this.waitUntil(description, condition, startTime);
+    }
+  }
+
+  /**
+   * Signs on and waits for the answer of the server.
+   *
+   * @param isRegistration Whether the screen name is new.
+   * @returns A promise that resolves after the answer.
+   */
+  async signOn(isRegistration: boolean): Promise<void> {
+
+    // Use the servers of the test.
+    await this.run({
+      kind: "change-settings",
+      settings: { ircHost: LOCAL_HOST, ircPort: readElement(ircWorlds, FIRST_POSITION).port, nodeHost: LOCAL_HOST, nodePort: readElement(incordexWorlds, FIRST_POSITION).port },
+    });
+
+    // Ask the doorman.
+    await this.run({ kind: "sign-on", screenName: this.screenName, password: PASSWORD, isRegistration });
+
+    // Wait for the update.
+    await this.waitUntil("signing on starts", () => this.readSnapshot().phase !== "signed-off" || this.readSnapshot().problem !== "");
+
+    // Wait for the answer.
+    await this.waitUntil("signing on ends", () => this.readSnapshot().phase !== "signing-on");
+  }
+
+  /**
+   * Creates a screen name and a key.
+   *
+   * @returns A promise that resolves when the person is online.
+   */
+  async join(): Promise<void> {
+
+    // Create the screen name.
+    await this.signOn(true);
+
+    // This computer has no key yet.
+    expect(this.readSnapshot()).toMatchObject({ phase: "choosing-key", problem: "" });
+
+    // Create the key.
+    await this.run({ kind: "create-key" });
+
+    // Wait until everything is open.
+    await this.waitUntil("being online", () => this.readSnapshot().phase === "online");
+  }
+
+  /**
+   * Reads how a buddy appears.
+   *
+   * @param buddyName The buddy.
+   * @returns The presence, or an empty text for an unknown buddy.
+   */
+  readPresence(buddyName: string): string {
+
+    // Search the list.
+    const buddy = findFirst(this.readSnapshot().buddies, (view) => view.screenName.toLowerCase() === buddyName.toLowerCase());
+
+    // Unknown people have no presence.
+    return buddy.isPresent ? buddy.value.presence : "";
+  }
+
+  /**
+   * Reads the first buddy on the list.
+   *
+   * @returns The buddy.
+   */
+  readFirstBuddy(): BuddyView {
+
+    // The test adds this buddy first.
+    return readElement(this.readSnapshot().buddies, FIRST_POSITION);
+  }
+
+  /**
+   * Tells whether a new message has rung the bell.
+   *
+   * @returns True when a message has arrived.
+   */
+  hasHeardBell(): boolean {
+
+    // Search all events.
+    return this.events.some((event) => event.kind === "message-arrived");
+  }
+
+  /**
+   * Reads the recovery words that the desk has shown.
+   *
+   * @returns The words.
+   */
+  readRecoveryWords(): string {
+
+    // They are shown right after the key was created.
+    const wordsEvent = findFirst(this.events, (event) => event.kind === "recovery-words");
+
+    // The test needs them.
+    return wordsEvent.isPresent && wordsEvent.value.kind === "recovery-words" ? wordsEvent.value.recoveryWords : "";
+  }
+
+  /**
+   * Writes a message.
+   *
+   * @param buddyName The receiver.
+   * @param text The words.
+   * @returns A promise that resolves when the desk has taken the message.
+   */
+  write(buddyName: string, text: string): Promise<void> {
+
+    // The look does not matter here.
+    return this.run({ kind: "send-message", screenName: buddyName, text, style: PLAIN_STYLE });
+  }
+}
+
+/**
+ * Lists the words of messages.
+ *
+ * @param messages The messages.
+ * @returns The words in order.
+ */
+function listTexts(messages: readonly MessageView[]): readonly string[] {
+
+  // Leave out everything else.
+  return messages.map((view) => view.message.text);
+}
+
+/**
+ * Tells whether all messages are permanent.
+ *
+ * @param messages The messages.
+ * @returns True when each one is in a block.
+ */
+function areAllPermanent(messages: readonly MessageView[]): boolean {
+
+  // Check each message.
+  return messages.every((view) => view.state === "permanent" && view.blockHeight > NO_BLOCK);
+}
+
+/**
+ * Reads all files below a directory as one text.
+ *
+ * @param directory The directory.
+ * @returns The content of all files.
+ */
+function readAllFiles(directory: string): string {
+
+  // The native function lists the files of all directories below.
+  return readdirSync(directory, { recursive: true, withFileTypes: true }).map((entry) => (entry.isFile() ? readFileSync(join(entry.parentPath, entry.name), "latin1") : "")).join("");
+}
+
+// Start the servers once for all tests.
+beforeAll(async () => {
+
+  // Without the IRC server, all tests are skipped.
+  if (hasIrcServer) {
+
+    // Start both servers.
+    ircWorlds.push(await startIrcWorld());
+
+    // The node waits for an address before it mines.
+    incordexWorlds.push(await startIncordexWorld());
+  }
+});
+
+// End the servers.
+afterAll(() => {
+
+  // Both kinds of servers close in the same way.
+  [...ircWorlds, ...incordexWorlds].forEach((server) => server.close());
+});
+
+// The IRC server decides who somebody is.
+test.skipIf(!hasIrcServer)("nobody signs on with a wrong password or a taken name", async () => {
+
+  // Create a screen name.
+  const owner = new Person("Doorman1");
+
+  // Sign on for the first time.
+  await owner.join();
+
+  // Somebody else wants the same name.
+  const intruder = new Person("Doorman1");
+
+  // The name is taken.
+  await intruder.signOn(true);
+
+  // The server explains why.
+  expect(intruder.readSnapshot().phase).toBe("signed-off");
+
+  // There is a reason.
+  expect(intruder.readSnapshot().problem).not.toBe("");
+
+  // Guess a password.
+  await intruder.run({ kind: "sign-on", screenName: "Doorman1", password: "guess", isRegistration: false });
+
+  // The server refuses it.
+  await intruder.waitUntil("the refusal", () => intruder.readSnapshot().problem.includes("wrong"));
+
+  // Leave.
+  owner.desk.close();
+}, TEST_LIMIT_IN_MILLISECONDS);
+
+// The main story of Chatten.
+test.skipIf(!hasIrcServer)("two buddies chat live and offline, and the recovery words bring everything back", async () => {
+
+  // Two people meet.
+  const alice = new Person("Alice");
+
+  // The second person.
+  const bob = new Person("Bob");
+
+  // Both create a screen name.
+  await Promise.all([alice.join(), bob.join()]);
+
+  // Alice's wallet receives the rewards of the miner.
+  readElement(incordexWorlds, FIRST_POSITION).mineFor(alice.readSnapshot().archive.walletAddress);
+
+  // Alice adds Bob.
+  await alice.run({ kind: "add-buddy", screenName: "Bob", groupName: "Buddies" });
+
+  // Alice sees Bob.
+  await alice.waitUntil("Bob is online", () => alice.readPresence("Bob") === "online" && alice.readFirstBuddy().hasKey);
+
+  // Alice writes before Bob has added her.
+  await alice.write("Bob", "hey bob :-)");
+
+  // Bob gets the message at once, long before the next block.
+  await bob.waitUntil("the live message", () => listTexts(bob.readMessages("Alice")).includes("hey bob :-)"));
+
+  // Bob adds Alice.
+  await bob.run({ kind: "add-buddy", screenName: "alice", groupName: "Family" });
+
+  // Bob answers with a long text, which needs several lines on IRC.
+  await bob.write("Alice", LONG_TEXT);
+
+  // Alice gets it in one piece.
+  await alice.waitUntil("the long answer", () => listTexts(alice.readMessages("Bob")).includes(LONG_TEXT));
+
+  // The cabinet is built and the message is kept.
+  await alice.waitUntil("a permanent message", () => areAllPermanent(alice.readMessages("Bob").slice(FIRST_POSITION, ONE_MESSAGE)));
+
+  // Bob has no coins, so his message waits.
+  expect(bob.readSnapshot().archive).toMatchObject({ state: "needs-postage", waitingMessageCount: 1 });
+
+  // Alice gives him some.
+  await alice.run({ kind: "send-postage", screenName: "Bob", amountText: "2.5" });
+
+  // Now Bob's message is kept too.
+  await bob.waitUntil("Bob's permanent message", () => bob.readSnapshot().archive.waitingMessageCount === FIRST_POSITION && areAllPermanent(bob.readMessages("Alice")));
+
+  // Bob goes away from the computer.
+  await bob.run({ kind: "set-away", awayText: "brb, dinner" });
+
+  // Alice sees the away message.
+  await alice.waitUntil("the away message", () => alice.readPresence("Bob") === "away" && alice.readFirstBuddy().awayText === "brb, dinner");
+
+  // Alice warns Bob for his long text.
+  await alice.run({ kind: "warn", screenName: "Bob" });
+
+  // The level goes up.
+  await bob.waitUntil("the warning", () => bob.readSnapshot().self.warningLevel === ONE_WARNING);
+
+  // Bob signs off.
+  await bob.run({ kind: "sign-off" });
+
+  // Alice sees him leave.
+  await alice.waitUntil("Bob is offline", () => alice.readPresence("Bob") === "offline");
+
+  // Alice writes to nobody.
+  await alice.write("Bob", "you missed this");
+
+  // Incordex keeps the message.
+  await alice.waitUntil("the offline message is kept", () => listTexts(alice.readMessages("Bob")).includes("you missed this") && areAllPermanent(alice.readMessages("Bob")));
+
+  // Alice leaves too, so nobody could hand the message over.
+  alice.desk.close();
+
+  // Bob comes back.
+  await bob.signOn(false);
+
+  // Bob finds the message on Incordex.
+  await bob.waitUntil("the offline message", () => listTexts(bob.readMessages("Alice")).includes("you missed this"));
+
+  // Bob leaves again.
+  bob.desk.close();
+
+  // Nothing on Bob's computer can be read without the password.
+  expect(readAllFiles(bob.directory)).not.toContain("you missed this");
+
+  // Alice's computer is lost. She only has her words.
+  const newAlice = new Person("Alice");
+
+  // The server knows her.
+  await newAlice.signOn(false);
+
+  // The new computer has no key.
+  expect(newAlice.readSnapshot().phase).toBe("choosing-key");
+
+  // A typing error is noticed.
+  await newAlice.run({ kind: "restore-key", recoveryWords: "abandon ability" });
+
+  // She can try again.
+  expect(newAlice.readSnapshot().phase).toBe("choosing-key");
+
+  // She types the right words.
+  await newAlice.run({ kind: "restore-key", recoveryWords: `  ${alice.readRecoveryWords().toUpperCase()} ` });
+
+  // All messages of both sides come back in order.
+  await newAlice.waitUntil("the old chat", () => listTexts(newAlice.readMessages("Bob")).join("|") === ["hey bob :-)", LONG_TEXT, "you missed this"].join("|"));
+
+  // The buddy list came back too.
+  expect(newAlice.readFirstBuddy()).toMatchObject({ screenName: "Bob", groupName: "Buddies" });
+
+  // Old messages do not ring the bell.
+  expect(newAlice.hasHeardBell()).toBe(false);
+
+  // Leave.
+  newAlice.desk.close();
+}, TEST_LIMIT_IN_MILLISECONDS);

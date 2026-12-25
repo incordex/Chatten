@@ -1,0 +1,8 @@
+{
+  "name": "@chatten/foundation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./source/index.ts",
+  "dependencies": {}
+}

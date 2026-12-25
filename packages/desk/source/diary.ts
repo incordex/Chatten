@@ -1,0 +1,194 @@
+/**
+ * The diary: the buddy list, sealed so that only its owner can read it, and kept on Incordex like the chats.
+ *
+ * With it, the recovery words alone bring back all buddies and all chats on a new computer.
+ */
+
+// The diary is a part of the state of the account.
+import { type AccountState, createContact, type StoredContact } from "@chatten/account-store";
+import type { KeyCard } from "@chatten/identity";
+import { normalizeScreenName } from "@chatten/irc-client";
+import { convertTextToBytes, createPresent, findFirst, type Optional } from "@incordex/primitives";
+
+/** The version of the format. Pages are permanent, so later versions must still understand this one. */
+const DIARY_VERSION = 1;
+
+/** What the diary remembers about a contact. */
+interface DiaryContact {
+
+  /** The screen name. */
+  readonly screenName: string;
+
+  /** The group, or an empty text. */
+  readonly groupName: string;
+
+  /** Whether messages are dropped. */
+  readonly isBlocked: boolean;
+
+  /** The trusted key card. */
+  readonly card: Optional<KeyCard>;
+}
+
+/** The content of one page of the diary. */
+export interface DiaryContent {
+
+  /** The version of the format. */
+  readonly version: number;
+
+  /** What buddies can read about the person. */
+  readonly profileText: string;
+
+  /** Everybody the person knows. */
+  readonly contacts: readonly DiaryContact[];
+}
+
+/**
+ * Takes the lasting facts out of contacts.
+ *
+ * @param contacts The contacts.
+ * @returns The facts for the diary.
+ */
+function createDiaryContacts(contacts: readonly StoredContact[]): readonly DiaryContact[] {
+
+  // The messages have pages of their own.
+  return contacts.map(({ screenName, groupName, isBlocked, card }) => ({ screenName, groupName, isBlocked, card }));
+}
+
+/**
+ * Creates the content of the next page.
+ *
+ * @param state The state of the account.
+ * @returns The content.
+ */
+export function createDiaryContent(state: AccountState): DiaryContent {
+
+  // Each page is complete, so only the newest one matters.
+  return { version: DIARY_VERSION, profileText: state.profileText, contacts: createDiaryContacts(state.contacts) };
+}
+
+/**
+ * Writes a page.
+ *
+ * @param content The content.
+ * @returns The readable bytes, which still have to be sealed.
+ */
+export function encodeDiary(content: DiaryContent): Uint8Array {
+
+  // Only this program reads the page again.
+  return convertTextToBytes(JSON.stringify(content));
+}
+
+/**
+ * Reads a page.
+ *
+ * @param bytes The readable bytes.
+ * @returns The content.
+ */
+export function decodeDiary(bytes: Uint8Array): DiaryContent {
+
+  // Only the owner can seal such a page, so the cast is safe.
+  return JSON.parse(new TextDecoder().decode(bytes)) as DiaryContent;
+}
+
+/**
+ * Finds what the diary says about a contact.
+ *
+ * @param content The page.
+ * @param screenName The screen name.
+ * @returns The facts, or an absent value.
+ */
+function findDiaryContact(content: DiaryContent, screenName: string): Optional<DiaryContact> {
+
+  // Capital letters make no difference.
+  return findFirst(content.contacts, (contact) => normalizeScreenName(contact.screenName) === normalizeScreenName(screenName));
+}
+
+/**
+ * Finds a contact of this computer.
+ *
+ * @param contacts The contacts.
+ * @param screenName The screen name.
+ * @returns The contact, or an absent value.
+ */
+function findStoredContact(contacts: readonly StoredContact[], screenName: string): Optional<StoredContact> {
+
+  // Capital letters make no difference.
+  return findFirst(contacts, (contact) => normalizeScreenName(contact.screenName) === normalizeScreenName(screenName));
+}
+
+/**
+ * Combines one known contact with the page.
+ *
+ * @param contact The contact.
+ * @param diaryContact The facts from the page.
+ * @returns The contact with the facts. A key card of this computer is never replaced.
+ */
+function updateContact(contact: StoredContact, diaryContact: Optional<DiaryContact>): StoredContact {
+
+  // The page may not know the contact.
+  return diaryContact.isPresent
+    ? {
+        ...contact,
+        groupName: diaryContact.value.groupName,
+        isBlocked: diaryContact.value.isBlocked,
+        card: contact.card.isPresent ? contact.card : diaryContact.value.card,
+      }
+    : contact;
+}
+
+/**
+ * Combines all known contacts with the page.
+ *
+ * @param contacts The contacts.
+ * @param content The page.
+ * @returns The contacts with the facts of the page.
+ */
+function updateKnownContacts(contacts: readonly StoredContact[], content: DiaryContent): readonly StoredContact[] {
+
+  // Each contact is looked up in the page.
+  return contacts.map((contact) => updateContact(contact, findDiaryContact(content, contact.screenName)));
+}
+
+/**
+ * Lists the contacts of the page that this computer does not know.
+ *
+ * @param contacts The contacts of this computer.
+ * @param content The page.
+ * @returns The missing contacts.
+ */
+function createMissingContacts(contacts: readonly StoredContact[], content: DiaryContent): readonly StoredContact[] {
+
+  // Their messages come from Incordex as well.
+  return content.contacts.flatMap((diaryContact) =>
+    findStoredContact(contacts, diaryContact.screenName).isPresent
+      ? []
+      : [updateContact(createContact(diaryContact.screenName, diaryContact.groupName), createPresent(diaryContact))],
+  );
+}
+
+/**
+ * Combines the state of this computer with a page.
+ *
+ * @param state The state.
+ * @param content The page.
+ * @returns The combined state.
+ */
+export function applyDiary(state: AccountState, content: DiaryContent): AccountState {
+
+  // The own page has come back, so everything is up to date.
+  if (JSON.stringify(createDiaryContent(state)) === JSON.stringify(content)) {
+
+    // Nothing else changes.
+    return { ...state, isDiaryOutdated: false };
+  }
+
+  // Changes that are not on Incordex yet are newer than the page.
+  const knownContacts = state.isDiaryOutdated ? state.contacts : updateKnownContacts(state.contacts, content);
+
+  // Add everybody who was missing.
+  return {
+    ...state,
+    contacts: [...knownContacts, ...createMissingContacts(knownContacts, content)],
+    profileText: state.isDiaryOutdated ? state.profileText : content.profileText,
+  };
+}

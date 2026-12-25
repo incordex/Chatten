@@ -1,0 +1,11 @@
+{
+  "name": "@chatten/irc-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./source/index.ts",
+  "dependencies": {
+    "@chatten/foundation": "workspace:*",
+    "@incordex/primitives": "workspace:*"
+  }
+}

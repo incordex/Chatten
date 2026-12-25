@@ -1,0 +1,15 @@
+{
+  "name": "@chatten/whisper",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./source/index.ts",
+  "dependencies": {
+    "@chatten/foundation": "workspace:*",
+    "@chatten/identity": "workspace:*",
+    "@chatten/messages": "workspace:*",
+    "@chatten/sealing": "workspace:*",
+    "@incordex/primitives": "workspace:*",
+    "@scure/base": "^2.5.1"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@chatten/archive",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./source/index.ts",
+  "dependencies": {
+    "@chatten/foundation": "workspace:*",
+    "@chatten/identity": "workspace:*",
+    "@incordex/coins": "workspace:*",
+    "@incordex/contract-bytecode": "workspace:*",
+    "@incordex/contract-compiler": "workspace:*",
+    "@incordex/contract-engine": "workspace:*",
+    "@incordex/contract-language": "workspace:*",
+    "@incordex/cryptography": "workspace:*",
+    "@incordex/data-availability": "workspace:*",
+    "@incordex/interface-protocol": "workspace:*",
+    "@incordex/primitives": "workspace:*",
+    "@incordex/transactions": "workspace:*",
+    "@incordex/transport": "workspace:*",
+    "@incordex/wallet": "workspace:*"
+  }
+}

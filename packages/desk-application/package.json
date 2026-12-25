@@ -1,0 +1,12 @@
+{
+  "name": "@chatten/desk-application",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./source/main.ts",
+  "dependencies": {
+    "@chatten/desk": "workspace:*",
+    "@chatten/desk-protocol": "workspace:*",
+    "@chatten/interface": "workspace:*"
+  }
+}

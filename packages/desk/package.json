@@ -1,0 +1,22 @@
+{
+  "name": "@chatten/desk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./source/index.ts",
+  "dependencies": {
+    "@incordex/primitives": "workspace:*",
+    "@chatten/account-store": "workspace:*",
+    "@chatten/archive": "workspace:*",
+    "@chatten/desk-protocol": "workspace:*",
+    "@chatten/identity": "workspace:*",
+    "@chatten/irc-client": "workspace:*",
+    "@chatten/messages": "workspace:*",
+    "@chatten/sealing": "workspace:*",
+    "@chatten/whisper": "workspace:*",
+    "@incordex/wallet": "workspace:*"
+  },
+  "devDependencies": {
+    "@chatten/test-world": "workspace:*"
+  }
+}

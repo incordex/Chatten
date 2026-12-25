@@ -1,0 +1,21 @@
+[package]
+name = "chatten"
+version = "0.1.0"
+description = "An instant messenger in the style of the late nineties."
+edition = "2024"
+
+[[bin]]
+name = "chatten"
+path = "source/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = [] }
+
+# Small programs start faster.
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true

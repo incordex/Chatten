@@ -1,0 +1,14 @@
+{
+  "name": "@chatten/account-store",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./source/index.ts",
+  "dependencies": {
+    "@incordex/primitives": "workspace:*",
+    "@chatten/desk-protocol": "workspace:*",
+    "@chatten/identity": "workspace:*",
+    "@chatten/messages": "workspace:*",
+    "@chatten/sealing": "workspace:*"
+  }
+}
