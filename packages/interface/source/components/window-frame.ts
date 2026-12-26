@@ -3,7 +3,9 @@
  */
 
 // The elements and the window itself.
+import { clickFirst } from "../foundation/element-lists.ts";
 import { createButton, createDrawing, createElement } from "../foundation/elements.ts";
+import { translate } from "../foundation/language.ts";
 import type { WindowHost } from "../foundation/window-host.ts";
 import { KITTEN_DRAWING } from "./drawings.ts";
 
@@ -15,6 +17,9 @@ const MAXIMIZE_DRAWING = `<svg viewBox="0 0 10 10"><rect x="1.500" y="1.500" wid
 
 /** The sign on the button that closes the window. */
 const CLOSE_DRAWING = `<svg viewBox="0 0 10 10"><path d="m1.500 1.500 7 7m0-7-7 7" fill="none" stroke="currentColor" stroke-width="1.100" stroke-linecap="round"/></svg>`;
+
+/** Finds the button that Enter presses, which is the first one below a dialog. */
+const DEFAULT_BUTTON_SELECTOR = "#window-content > .button-row > .text-button:not([hidden])";
 
 /** A frame whose title can change. */
 export interface WindowFrame {
@@ -39,12 +44,36 @@ function createTitleButtons(host: WindowHost, isDialog: boolean): readonly HTMLE
   const sizeButtons = isDialog
     ? []
     : [
-        createButton({ className: "title-button", identifier: "minimize-button", hint: "Minimize" }, host.minimizeWindow, [createDrawing(MINIMIZE_DRAWING, "title-sign")]),
-        createButton({ className: "title-button", identifier: "maximize-button", hint: "Maximize" }, host.toggleSize, [createDrawing(MAXIMIZE_DRAWING, "title-sign")]),
+        createButton({ className: "title-button", identifier: "minimize-button", hint: translate("Minimize") }, host.minimizeWindow, [createDrawing(MINIMIZE_DRAWING, "title-sign")]),
+        createButton({ className: "title-button", identifier: "maximize-button", hint: translate("Maximize") }, host.toggleSize, [createDrawing(MAXIMIZE_DRAWING, "title-sign")]),
       ];
 
   // The close button stands a little apart.
-  return [...sizeButtons, createButton({ className: "title-button close-button", identifier: "close-button", hint: "Close" }, host.closeWindow, [createDrawing(CLOSE_DRAWING, "title-sign")])];
+  return [...sizeButtons, createButton({ className: "title-button close-button", identifier: "close-button", hint: translate("Close") }, host.closeWindow, [createDrawing(CLOSE_DRAWING, "title-sign")])];
+}
+
+/**
+ * Lets Escape close a dialog, and lets Enter press its first button.
+ *
+ * @param host The window.
+ * @param keyboardEvent The key.
+ * @returns Nothing.
+ */
+function handleDialogKey(host: WindowHost, keyboardEvent: KeyboardEvent): void {
+
+  // Leave without a change.
+  if (keyboardEvent.key === "Escape") {
+
+    // Close the window.
+    host.closeWindow();
+  }
+
+  // Enter means something else in a longer text and on a button.
+  if (keyboardEvent.key === "Enter" && !keyboardEvent.isComposing && keyboardEvent.target instanceof HTMLInputElement) {
+
+    // The first button goes on.
+    clickFirst(document.querySelectorAll<HTMLButtonElement>(DEFAULT_BUTTON_SELECTOR));
+  }
 }
 
 /**
@@ -75,6 +104,13 @@ export function createWindowFrame(host: WindowHost, isDialog: boolean): WindowFr
       contentElement,
     ]),
   );
+
+  // The keyboard can finish a dialog.
+  if (isDialog) {
+
+    // Listen to the whole window.
+    document.body.onkeydown = (keyboardEvent) => handleDialogKey(host, keyboardEvent);
+  }
 
   // Hand out what the window needs.
   return {

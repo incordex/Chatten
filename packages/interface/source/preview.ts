@@ -8,6 +8,7 @@ import { findFirst, type Optional } from "@incordex/primitives";
 import { createElement } from "./foundation/elements.ts";
 import { followTheme } from "./foundation/theme.ts";
 import { createWindowAddress, createWindowLabel, WINDOW_SIZES, type WindowRequest } from "./foundation/window-catalog.ts";
+import { choosePlace, keepPlace } from "./foundation/window-places.ts";
 import type { PreviewMessage } from "./foundation/window-host.ts";
 
 /** The place of the first window. */
@@ -131,6 +132,9 @@ function openWindow(request: WindowRequest, isWanted: boolean): void {
   // Read the size.
   const { width, height } = WINDOW_SIZES[request.view];
 
+  // Look for the place of the last time.
+  const place = choosePlace(label);
+
   // Leave the main window visible.
   const offset = FIRST_OFFSET + windowFrames.length * OFFSET_STEP;
 
@@ -141,10 +145,10 @@ function openWindow(request: WindowRequest, isWanted: boolean): void {
   });
 
   // Place the window beside the buddy list.
-  windowFrame.style.left = `${request.view === "main" ? FIRST_OFFSET : MAIN_WINDOW_SPACE + offset}${PIXELS}`;
+  windowFrame.style.left = `${place.isPresent ? place.value.left : request.view === "main" ? FIRST_OFFSET : MAIN_WINDOW_SPACE + offset}${PIXELS}`;
 
   // Place it below the title of the window before.
-  windowFrame.style.top = `${offset}${PIXELS}`;
+  windowFrame.style.top = `${place.isPresent ? place.value.top : offset}${PIXELS}`;
 
   // Put it on the desktop.
   document.body.append(windowFrame);
@@ -193,6 +197,7 @@ function processMessage(windowFrame: HTMLIFrameElement, message: PreviewMessage)
       raiseWindow(windowFrame);
       windowFrame.style.left = `${windowFrame.offsetLeft + message.horizontalDistance}${PIXELS}`;
       windowFrame.style.top = `${windowFrame.offsetTop + message.verticalDistance}${PIXELS}`;
+      keepPlace(windowFrame.name, { left: windowFrame.offsetLeft, top: windowFrame.offsetTop, width: windowFrame.offsetWidth, height: windowFrame.offsetHeight });
       break;
   }
 }

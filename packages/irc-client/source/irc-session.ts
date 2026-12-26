@@ -10,7 +10,7 @@ import { cutIntoPieces } from "@chatten/foundation";
 import { convertTextToBytes, readElement } from "@incordex/primitives";
 import { formatIrcLine, type IrcLine, parseIrcLine } from "./irc-line.ts";
 import { type IrcServerAddress, type LineConnection, openLineConnection } from "./line-connection.ts";
-import { normalizeScreenName } from "./screen-name.ts";
+import { normalizeScreenName } from "@chatten/foundation";
 
 /** What the server must be able to do. Without these, nobody could be sure who writes. */
 const REQUIRED_CAPABILITIES: readonly string[] = ["sasl", "account-tag"];

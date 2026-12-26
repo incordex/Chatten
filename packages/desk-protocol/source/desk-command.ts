@@ -66,6 +66,29 @@ export interface RevealWordsCommand {
 
   /** Identifies this command. */
   readonly kind: "reveal-words";
+
+  /** The password. It is not needed until the person has confirmed new words. */
+  readonly password: string;
+}
+
+/** Tells that the person has written the recovery words down. */
+export interface ConfirmWordsCommand {
+
+  /** Identifies this command. */
+  readonly kind: "confirm-words";
+}
+
+/** Keeps a message that is not finished yet. */
+export interface KeepDraftCommand {
+
+  /** Identifies this command. */
+  readonly kind: "keep-draft";
+
+  /** The receiver. */
+  readonly screenName: string;
+
+  /** The words so far. */
+  readonly text: string;
 }
 
 /** Signs off. */
@@ -187,6 +210,8 @@ export type DeskCommand =
   | CreateKeyCommand
   | RestoreKeyCommand
   | RevealWordsCommand
+  | ConfirmWordsCommand
+  | KeepDraftCommand
   | SignOffCommand
   | ChangeSettingsCommand
   | AddBuddyCommand
@@ -197,3 +222,13 @@ export type DeskCommand =
   | SetPictureCommand
   | TypingCommand
   | SendPostageCommand;
+
+/** A command together with the window that sent it, so that problems appear in the right place. */
+export interface AddressedCommand {
+
+  /** The name of the window. */
+  readonly windowLabel: string;
+
+  /** The command. */
+  readonly command: DeskCommand;
+}

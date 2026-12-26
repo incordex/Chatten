@@ -15,6 +15,9 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - **The interface has no framework.** Every window is one page with plain elements. The address of the page says which window it is.
 - **The desk decides, the windows show.** Windows send commands and draw the state they get. They never talk to IRC or Incordex.
 - **Small switches live in the web view** (theme, typing signs, notifications). Everything else is in the encrypted files of the desk.
+- **Every text goes through `translate`.** Write it in English with names in braces, also in the desk.
+- **Lists use `KeyedList`.** Never draw a whole list again, because marked text and the focus get lost.
+- **Commands carry the name of their window.** The desk sends problems back to it.
 - **The number of a whisper is taken forever:** 1 message, 2 status, 3 warning, 4 typing, 5 picture name, 6 picture request, 7 picture. New work starts at 8.
 - **A program without `ERGO_PATH` looks tested, but is not.** The most important tests are skipped then.
 

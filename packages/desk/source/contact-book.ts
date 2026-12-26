@@ -227,6 +227,18 @@ export class ContactBook {
   }
 
   /**
+   * Notes whether the recovery words are written down.
+   *
+   * @param areWordsConfirmed Whether the person has shown it.
+   * @returns Nothing.
+   */
+  noteWords(areWordsConfirmed: boolean): void {
+
+    // Only this computer needs to know.
+    this.replaceState({ ...this.state, areWordsConfirmed });
+  }
+
+  /**
    * Changes the own picture.
    *
    * @param picture The new picture, or an empty text.

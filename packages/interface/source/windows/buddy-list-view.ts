@@ -4,13 +4,18 @@
 
 // The controls, the drawings and the state.
 import type { ArchiveView, BuddyView, DeskSnapshot } from "@chatten/desk-protocol";
+import { showToast } from "../components/boxes.ts";
+import { attachContextMenu } from "../components/context-menu.ts";
 import { createBanner, createPictureButton } from "../components/controls.ts";
 import { ADD_DRAWING, AWAY_DRAWING, DELETE_DRAWING, FOLD_DRAWING, INFO_DRAWING, MESSAGE_DRAWING, POSTAGE_DRAWING } from "../components/drawings.ts";
+import { createCheckEntry, createEntry, type MenuEntry, separateEntry } from "../components/menu-list.ts";
 import { createMenuBar } from "../components/menu-bar.ts";
 import { createPortrait } from "../components/portrait.ts";
 import { createButton, createDrawing, createElement } from "../foundation/elements.ts";
-import { changeTheme } from "../foundation/theme.ts";
-import type { WindowContext } from "../foundation/window-context.ts";
+import { type KeyedEntry, KeyedList } from "../foundation/keyed-list.ts";
+import { translate } from "../foundation/language.ts";
+import { changeTheme, readThemeChoice } from "../foundation/theme.ts";
+import { findBuddy, type WindowContext } from "../foundation/window-context.ts";
 import type { WindowView } from "../foundation/window-catalog.ts";
 
 /** The group of people who only wrote a message. */
@@ -18,6 +23,12 @@ const RECENT_GROUP = "Recent";
 
 /** The group of everybody who is not online. */
 const OFFLINE_GROUP = "Offline";
+
+/** Groups are the first level of the tree. */
+const GROUP_LEVEL = "1";
+
+/** Buddies are the second level. */
+const BUDDY_LEVEL = "2";
 
 /** Nobody is selected. */
 const NOBODY = "";
@@ -150,6 +161,32 @@ function createGroups(snapshot: DeskSnapshot, tab: BuddyListTab): readonly Buddy
 }
 
 /**
+ * Describes whether a buddy can be reached.
+ *
+ * @param buddy The buddy.
+ * @returns The words.
+ */
+export function describePresence(buddy: BuddyView): string {
+
+  // Blocked buddies always look offline.
+  if (buddy.isBlocked) {
+
+    // Say why.
+    return translate("Blocked");
+  }
+
+  // Each state has its own word.
+  switch (buddy.presence) {
+    case "online":
+      return translate("Online");
+    case "away":
+      return translate("Away");
+    case "offline":
+      return translate("Offline");
+  }
+}
+
+/**
  * Explains a buddy in one text.
  *
  * @param buddy The buddy.
@@ -158,7 +195,7 @@ function createGroups(snapshot: DeskSnapshot, tab: BuddyListTab): readonly Buddy
 function describeBuddy(buddy: BuddyView): string {
 
   // Blocked people get another explanation.
-  const lines = [buddy.screenName, buddy.isBlocked ? "Blocked" : `Status: ${buddy.presence}`, `Warning level: ${buddy.warningLevel}%`, buddy.awayText];
+  const lines = [buddy.screenName, describePresence(buddy), translate("Warning level: {level}%", { level: String(buddy.warningLevel) }), buddy.awayText];
 
   // Leave out a missing away message.
   return lines.join("\n").trim();
@@ -175,15 +212,15 @@ export function describeArchive(archive: ArchiveView): string {
   // Each state has its own words.
   switch (archive.state) {
     case "searching":
-      return "Looking for Incordex...";
+      return translate("Looking for Incordex...");
     case "unreachable":
-      return "Incordex node not reachable";
+      return translate("Incordex node not reachable");
     case "needs-postage":
-      return "Out of postage";
+      return translate("Out of postage");
     case "building-cabinet":
-      return "Building your cabinet...";
+      return translate("Building your cabinet...");
     case "ready":
-      return archive.waitingMessageCount > NOTHING ? `Saving ${archive.waitingMessageCount} to Incordex...` : `All saved · block ${archive.blockHeight}`;
+      return archive.waitingMessageCount > NOTHING ? translate("Saving {count} to Incordex...", { count: String(archive.waitingMessageCount) }) : translate("All saved · block {height}", { height: String(archive.blockHeight) });
   }
 }
 
@@ -204,6 +241,16 @@ function createPresenceSign(buddy: BuddyView): readonly HTMLElement[] {
     case "offline":
       return [];
   }
+}
+
+/**
+ * Leaves a line as it is.
+ *
+ * @returns Nothing.
+ */
+function keepLine(): void {
+
+  // The line shows everything already.
 }
 
 /** Draws the buddy list and remembers what is selected. */
@@ -228,7 +275,10 @@ class BuddyList {
   private snapshot: DeskSnapshot;
 
   /** The list. */
-  private readonly listElement = createElement("div", { className: "buddy-tree", identifier: "buddy-tree", attributes: { role: "tree", "aria-label": "Buddies" } });
+  private readonly listElement = createElement("div", { className: "buddy-tree", identifier: "buddy-tree", attributes: { role: "tree", "aria-label": translate("Buddies") } });
+
+  /** The visible groups and buddies. */
+  private readonly lineList = new KeyedList(this.listElement);
 
   /** The buttons that belong to the page. */
   private readonly toolbarElement = createElement("div", { className: "picture-row buddy-toolbar", identifier: "buddy-toolbar" });
@@ -248,14 +298,14 @@ class BuddyList {
   /** The hint for people whose chats cannot be saved yet. */
   private readonly savingHint = createButton({ className: "saving-hint", identifier: "saving-hint" }, () => this.open("saving", NOBODY), [
     createDrawing(POSTAGE_DRAWING, "hint-picture"),
-    createElement("span", { className: "hint-words", text: "Your chats are not saved yet." }, [createElement("strong", { text: "Get postage" })]),
+    createElement("span", { className: "hint-words", text: translate("Your chats are not saved yet.") }, [createElement("strong", { text: translate("Get postage") })]),
   ]);
 
   /** The first tab. */
-  private readonly onlineTab = createButton({ className: "tab", identifier: "online-tab", text: "Online" }, () => this.selectTab("online"));
+  private readonly onlineTab = createButton({ className: "tab", identifier: "online-tab", text: translate("Online") }, () => this.selectTab("online"));
 
   /** The second tab. */
-  private readonly setupTab = createButton({ className: "tab", identifier: "setup-tab", text: "List Setup" }, () => this.selectTab("setup"));
+  private readonly setupTab = createButton({ className: "tab", identifier: "setup-tab", text: translate("List Setup") }, () => this.selectTab("setup"));
 
   /**
    * Prepares the list.
@@ -287,7 +337,7 @@ class BuddyList {
     return [
       this.createMenu(),
       createBanner(),
-      createButton({ className: "own-line", identifier: "own-line", hint: "Change your picture" }, () => this.open("picture", NOBODY), [
+      createButton({ className: "own-line", identifier: "own-line", hint: translate("Change your picture") }, () => this.open("picture", NOBODY), [
         this.ownPortraitPlace,
         createElement("span", { className: "own-words" }, [this.ownNameElement, this.ownStatusElement]),
       ]),
@@ -295,7 +345,7 @@ class BuddyList {
       createElement("div", { className: "tab-row", identifier: "tab-row" }, [this.onlineTab, this.setupTab]),
       this.listElement,
       this.toolbarElement,
-      createButton({ className: "status-bar", identifier: "archive-bar", hint: "Your chats on Incordex" }, () => this.open(this.snapshot.archive.state === "needs-postage" ? "saving" : "postage", NOBODY), [
+      createButton({ className: "status-bar", identifier: "archive-bar", hint: translate("Your chats on Incordex") }, () => this.open(this.snapshot.archive.state === "needs-postage" ? "saving" : "postage", NOBODY), [
         createDrawing(POSTAGE_DRAWING, "status-picture"),
         this.archiveElement,
       ]),
@@ -323,7 +373,7 @@ class BuddyList {
     const scrollPosition = this.listElement.scrollTop;
 
     // Draw the list again.
-    this.listElement.replaceChildren(...this.createGroupElements(createGroups(snapshot, this.tab)));
+    this.lineList.showEntries(this.describeGroups(createGroups(snapshot, this.tab)));
 
     // Return to the position.
     this.listElement.scrollTop = scrollPosition;
@@ -332,7 +382,7 @@ class BuddyList {
     this.toolbarElement.replaceChildren(...this.createToolbar());
 
     // Describe Incordex.
-    this.archiveElement.textContent = snapshot.phase === "reconnecting" ? "Connection lost. Trying again..." : describeArchive(snapshot.archive);
+    this.archiveElement.textContent = snapshot.phase === "reconnecting" ? translate("Connection lost. Trying again...") : describeArchive(snapshot.archive);
 
     // Offer help with the first coins.
     this.savingHint.hidden = snapshot.archive.state !== "needs-postage";
@@ -361,7 +411,7 @@ class BuddyList {
     const warningText = warningLevel > NOTHING ? ` (${warningLevel}%)` : "";
 
     // The most common status is short.
-    this.ownStatusElement.textContent = `${awayText === NOBODY ? "Online" : `Away: ${awayText}`}${warningText}`;
+    this.ownStatusElement.textContent = `${awayText === NOBODY ? translate("Online") : translate("Away: {text}", { text: awayText })}${warningText}`;
   }
 
   /**
@@ -374,35 +424,35 @@ class BuddyList {
     // The words are the ones that everybody remembers.
     return createMenuBar([
       {
-        label: "My Chatten",
-        entries: [
-          { label: "Away Message...", handleClick: () => this.open("away", NOBODY) },
-          { label: "Buddy Picture...", handleClick: () => this.open("picture", NOBODY) },
-          { label: "Edit Profile...", handleClick: () => this.open("profile", NOBODY) },
-          { label: "Recovery Words...", handleClick: () => this.open("recovery-words", NOBODY) },
-          { label: "Postage...", handleClick: () => this.open("postage", NOBODY) },
-          { label: "Sign Off", handleClick: () => this.context.sendCommand({ kind: "sign-off" }) },
-          { label: "Quit Chatten", handleClick: this.context.quitProgram },
+        label: translate("My Chatten"),
+        createEntries: () => [
+          createEntry(translate("Away Message..."), () => this.open("away", NOBODY)),
+          createEntry(translate("Buddy Picture..."), () => this.open("picture", NOBODY)),
+          createEntry(translate("Edit Profile..."), () => this.open("profile", NOBODY)),
+          createEntry(translate("Recovery Words..."), () => this.open("recovery-words", NOBODY)),
+          createEntry(translate("Postage..."), () => this.open("postage", NOBODY)),
+          createEntry(translate("Sign Off"), () => this.context.sendCommand({ kind: "sign-off" })),
+          createEntry(translate("Quit Chatten"), this.context.quitProgram),
         ],
       },
       {
-        label: "People",
-        entries: [
-          { label: "Send Instant Message", handleClick: () => this.openForSelection("conversation") },
-          { label: "Get Buddy Info", handleClick: () => this.openForSelection("buddy-info") },
-          { label: "Send Postage", handleClick: () => this.openForSelection("postage") },
-          { label: "Add a Buddy...", handleClick: () => this.open("add-buddy", NOBODY) },
+        label: translate("People"),
+        createEntries: () => [
+          createEntry(translate("Send Instant Message"), () => this.openForSelection("conversation")),
+          createEntry(translate("Get Buddy Info"), () => this.openForSelection("buddy-info")),
+          createEntry(translate("Send Postage"), () => this.openForSelection("postage")),
+          createEntry(translate("Add a Buddy..."), () => this.open("add-buddy", NOBODY)),
         ],
       },
       {
-        label: "View",
-        entries: [
-          { label: "Light Theme", handleClick: () => changeTheme("light") },
-          { label: "Dark Theme", handleClick: () => changeTheme("dark") },
-          { label: "Theme of the System", handleClick: () => changeTheme("system") },
+        label: translate("View"),
+        createEntries: () => [
+          createCheckEntry(translate("Light Theme"), readThemeChoice() === "light", () => changeTheme("light")),
+          createCheckEntry(translate("Dark Theme"), readThemeChoice() === "dark", () => changeTheme("dark")),
+          createCheckEntry(translate("Theme of the System"), readThemeChoice() === "system", () => changeTheme("system")),
         ],
       },
-      { label: "Help", entries: [{ label: "About Chatten", handleClick: () => this.showMessage(ABOUT_TEXT) }] },
+      { label: translate("Help"), createEntries: () => [createEntry(translate("About Chatten"), () => this.showMessage(translate(ABOUT_TEXT)))] },
     ]);
   }
 
@@ -418,16 +468,16 @@ class BuddyList {
 
       // Add and delete.
       return [
-        createPictureButton("add-buddy-button", "Add", ADD_DRAWING, () => this.open("add-buddy", NOBODY)),
-        createPictureButton("delete-buddy-button", "Delete", DELETE_DRAWING, () => this.removeSelection()),
+        createPictureButton("add-buddy-button", translate("Add"), ADD_DRAWING, () => this.open("add-buddy", NOBODY)),
+        createPictureButton("delete-buddy-button", translate("Delete"), DELETE_DRAWING, () => this.removeSelection()),
       ];
     }
 
     // The first page is for talking.
     return [
-      createPictureButton("message-button", "IM", MESSAGE_DRAWING, () => this.openForSelection("conversation")),
-      createPictureButton("info-button", "Info", INFO_DRAWING, () => this.openForSelection("buddy-info")),
-      createPictureButton("away-button", this.snapshot.self.awayText === NOBODY ? "Away" : "I'm Back", AWAY_DRAWING, () => this.changeAway()),
+      createPictureButton("message-button", translate("IM"), MESSAGE_DRAWING, () => this.openForSelection("conversation")),
+      createPictureButton("info-button", translate("Info"), INFO_DRAWING, () => this.openForSelection("buddy-info")),
+      createPictureButton("away-button", this.snapshot.self.awayText === NOBODY ? translate("Away") : translate("I'm Back"), AWAY_DRAWING, () => this.changeAway()),
     ];
   }
 
@@ -475,7 +525,7 @@ class BuddyList {
     if (this.selectedName === NOBODY) {
 
       // Explain what to do.
-      this.showMessage("Please select a buddy first.");
+      this.showMessage(translate("Please select a buddy first."));
     } else {
 
       // Open the window.
@@ -484,18 +534,88 @@ class BuddyList {
   }
 
   /**
-   * Takes the selected buddy off the list.
+   * Removes the selected buddy from the buddy list.
    *
    * @returns Nothing.
    */
   private removeSelection(): void {
 
-    // The person may have selected nobody.
-    if (this.selectedName !== NOBODY) {
+    // Look for the buddy.
+    const buddy = findBuddy(this.snapshot, this.selectedName);
 
-      // The chat itself stays.
-      this.context.sendCommand({ kind: "remove-buddy", screenName: this.selectedName });
+    // People from outside of the list cannot be removed from it.
+    if (buddy.isPresent && buddy.value.groupName !== NOBODY) {
+
+      // Remove the buddy.
+      this.removeBuddy(buddy.value);
+    } else {
+
+      // Explain the problem.
+      this.showMessage(translate("Please select a buddy first."));
     }
+  }
+
+  /**
+   * Removes a buddy, and offers the way back.
+   *
+   * @param buddy The buddy.
+   * @returns Nothing.
+   */
+  private removeBuddy(buddy: BuddyView): void {
+
+    // Read what is needed for the way back.
+    const { screenName, groupName } = buddy;
+
+    // Do it at once. The chat stays.
+    this.context.sendCommand({ kind: "remove-buddy", screenName });
+
+    // A wrong click is easy to repair.
+    showToast(translate("{name} is off your list.", { name: screenName }), translate("Undo"), () => this.context.sendCommand({ kind: "add-buddy", screenName, groupName }));
+  }
+
+  /**
+   * Blocks a buddy or ends that, and offers the way back.
+   *
+   * @param buddy The buddy.
+   * @returns Nothing.
+   */
+  private changeBlock(buddy: BuddyView): void {
+
+    // Read what is needed for the way back.
+    const { screenName, isBlocked } = buddy;
+
+    // Do it at once.
+    this.context.sendCommand({ kind: isBlocked ? "unblock" : "block", screenName });
+
+    // A wrong click is easy to repair.
+    showToast(isBlocked ? translate("{name} can write to you again.", { name: screenName }) : translate("You have blocked {name}.", { name: screenName }), translate("Undo"), () =>
+      this.context.sendCommand({ kind: isBlocked ? "block" : "unblock", screenName }),
+    );
+  }
+
+  /**
+   * Lists what one can do with a buddy.
+   *
+   * @param buddy The buddy.
+   * @returns The lines of the menu.
+   */
+  private listBuddyEntries(buddy: BuddyView): readonly MenuEntry[] {
+
+    // Read what decides about the lines.
+    const { screenName, groupName, isBlocked } = buddy;
+
+    // Somebody who is not on the list can come onto it.
+    const isListed = groupName !== NOBODY;
+
+    // The most common line comes first.
+    return [
+      createEntry(translate("Send Instant Message"), () => this.open("conversation", screenName)),
+      createEntry(translate("Get Buddy Info"), () => this.open("buddy-info", screenName)),
+      createEntry(translate("Send Postage..."), () => this.open("postage", screenName)),
+      separateEntry(createEntry(isListed ? translate("Move to Group...") : translate("Add to Buddy List..."), () => this.open("add-buddy", screenName))),
+      ...(isListed ? [createEntry(translate("Remove from List"), () => this.removeBuddy(buddy))] : []),
+      separateEntry(createEntry(isBlocked ? translate("Unblock") : translate("Block"), () => this.changeBlock(buddy))),
+    ];
   }
 
   /**
@@ -563,48 +683,63 @@ class BuddyList {
   }
 
   /**
-   * Draws all groups.
+   * Describes all groups for the list.
    *
    * @param groups The groups.
-   * @returns The elements.
+   * @returns The lines.
    */
-  private createGroupElements(groups: readonly BuddyGroup[]): readonly HTMLElement[] {
+  private describeGroups(groups: readonly BuddyGroup[]): readonly KeyedEntry[] {
 
-    // Keep the order.
-    return groups.map((group) => this.createGroupElement(group));
+    // The members follow their group.
+    return groups.flatMap((group) => [this.describeGroup(group), ...(this.foldedGroups.has(group.name) ? [] : this.describeBuddies(group))]);
   }
 
   /**
-   * Draws one group.
+   * Describes the line of a group.
    *
    * @param group The group.
-   * @returns The element.
+   * @returns The line.
    */
-  private createGroupElement(group: BuddyGroup): HTMLElement {
+  private describeGroup(group: BuddyGroup): KeyedEntry {
 
     // Folded groups show only their name.
     const isFolded = this.foldedGroups.has(group.name);
 
-    // A click on the name folds the group.
-    const groupLabel = createButton({ className: "group-label", attributes: { "aria-expanded": String(!isFolded) } }, () => this.toggleGroup(group.name), [
-      createDrawing(FOLD_DRAWING, "fold-picture"),
-      createElement("span", { text: `${group.name} ${group.countText}` }),
-    ]);
-
-    // Combine the name with the buddies.
-    return createElement("div", { className: "buddy-group", attributes: { role: "group", "data-group": group.name } }, [groupLabel, ...(isFolded ? [] : this.createBuddyElements(group.buddies))]);
+    // The line stays the same until one of these changes.
+    return { key: `group/${group.name}`, version: `${group.countText}/${isFolded}`, createLine: () => this.createGroupLine(group, isFolded), refreshLine: keepLine };
   }
 
   /**
-   * Draws buddies.
+   * Draws the line of a group.
    *
-   * @param buddies The buddies.
-   * @returns The elements.
+   * @param group The group.
+   * @param isFolded Whether its members are hidden.
+   * @returns The line.
    */
-  private createBuddyElements(buddies: readonly BuddyView[]): readonly HTMLElement[] {
+  private createGroupLine(group: BuddyGroup, isFolded: boolean): HTMLElement {
 
-    // Keep the order.
-    return buddies.map((buddy) => this.createBuddyElement(buddy));
+    // One click folds the group.
+    return createButton({ className: "group-label", attributes: { role: "treeitem", "aria-level": GROUP_LEVEL, "aria-expanded": String(!isFolded), "data-group": group.name } }, () => this.toggleGroup(group.name), [
+      createDrawing(FOLD_DRAWING, "fold-picture"),
+      createElement("span", { text: `${translate(group.name)} ${group.countText}` }),
+    ]);
+  }
+
+  /**
+   * Describes the members of a group.
+   *
+   * @param group The group.
+   * @returns The lines.
+   */
+  private describeBuddies(group: BuddyGroup): readonly KeyedEntry[] {
+
+    // Every buddy appears once in the list.
+    return group.buddies.map((buddy) => ({
+      key: `buddy/${buddy.screenName}`,
+      version: JSON.stringify([buddy, group.name]),
+      createLine: () => this.createBuddyElement(buddy),
+      refreshLine: (line) => line.setAttribute("aria-selected", String(buddy.screenName === this.selectedName)),
+    }));
   }
 
   /**
@@ -624,9 +759,9 @@ class BuddyList {
       {
         className: `buddy buddy-${buddy.presence}`,
         hint: describeBuddy(buddy),
-        attributes: { role: "treeitem", tabindex: "0", "data-screen-name": buddy.screenName, "aria-selected": String(buddy.screenName === this.selectedName) },
+        attributes: { role: "treeitem", tabindex: "0", "aria-level": BUDDY_LEVEL, "data-screen-name": buddy.screenName },
       },
-      [portrait, createElement("span", { className: "buddy-words", text: buddy.isBlocked ? `${buddy.screenName} (blocked)` : buddy.screenName })],
+      [portrait, createElement("span", { className: "buddy-words", text: buddy.isBlocked ? translate("{name} (blocked)", { name: buddy.screenName }) : buddy.screenName })],
     );
 
     // One click selects.
@@ -634,6 +769,16 @@ class BuddyList {
 
     // Two clicks open a chat.
     buddyElement.addEventListener("dblclick", () => this.open("conversation", buddy.screenName));
+
+    // The right mouse button offers everything that one can do with a buddy.
+    attachContextMenu(buddyElement, () => {
+
+      // The menu is about this buddy.
+      this.selectBuddy(buddyElement, buddy.screenName);
+
+      // List what is possible.
+      return this.listBuddyEntries(buddy);
+    });
 
     // The keyboard can do the same.
     buddyElement.addEventListener("keydown", (keyboardEvent) => {

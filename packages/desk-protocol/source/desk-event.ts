@@ -75,6 +75,9 @@ export interface SelfView {
 
   /** The name of the own picture, or an empty text. */
   readonly pictureName: string;
+
+  /** Whether the person has shown that the recovery words are written down. */
+  readonly areWordsConfirmed: boolean;
 }
 
 /** What is known about Incordex. */
@@ -161,6 +164,9 @@ export interface ConversationEvent {
 
   /** The messages in order. */
   readonly messages: readonly MessageView[];
+
+  /** The message that the person has not finished yet. */
+  readonly draft: string;
 }
 
 /** Something happened that deserves a sound. */
@@ -195,9 +201,15 @@ export interface RecoveryWordsEvent {
   /** Identifies this event. */
   readonly kind: "recovery-words";
 
-  /** The twenty-four words. */
+  /** The twenty-four words. They are empty when the password was wrong or missing. */
   readonly recoveryWords: string;
+
+  /** Whether the words were created just now, so that the window has to open by itself. */
+  readonly isNewKey: boolean;
 }
+
+/** The words that replace the names in braces inside of a text. */
+export type TextValues = Readonly<Record<string, string>>;
 
 /** Tells something that needs no answer. */
 export interface NoticeEvent {
@@ -205,8 +217,14 @@ export interface NoticeEvent {
   /** Identifies this event. */
   readonly kind: "notice";
 
-  /** The text for the person. */
+  /** The text for the person, in English and with names in braces. The window translates it. */
   readonly text: string;
+
+  /** What belongs into the braces. */
+  readonly values: TextValues;
+
+  /** The window that asked for something, or an empty text when nobody asked. */
+  readonly windowLabel: string;
 }
 
 /** Tells that a buddy types, or has stopped. */

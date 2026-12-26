@@ -5,7 +5,7 @@
 // The native tools for text streams.
 import { createInterface } from "node:readline";
 import { Desk } from "@chatten/desk";
-import type { DeskCommand } from "@chatten/desk-protocol";
+import type { AddressedCommand } from "@chatten/desk-protocol";
 import { readDataDirectory } from "./data-directory.ts";
 
 /** The exit code of a program that ended as planned. */
@@ -24,8 +24,11 @@ const commandReader = createInterface({ input: process.stdin });
 // One line is one command. Only the own windows can write here, so the cast is safe.
 commandReader.on("line", (commandText) => {
 
-  // A mistake in one command must not end the program.
-  desk.executeCommand(JSON.parse(commandText) as DeskCommand).catch((failure: unknown) => console.error(failure));
+  // Only the windows of this program write here, so the cast is safe.
+  const { command, windowLabel } = JSON.parse(commandText) as AddressedCommand;
+
+  // A problem must not end the program.
+  desk.executeCommand(command, windowLabel).catch((failure: unknown) => console.error(failure));
 });
 
 // The input ends when the windows are gone.

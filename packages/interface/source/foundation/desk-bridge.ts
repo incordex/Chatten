@@ -3,7 +3,7 @@
  */
 
 // The commands and the events.
-import type { DeskCommand, DeskEvent } from "@chatten/desk-protocol";
+import type { AddressedCommand, DeskCommand, DeskEvent } from "@chatten/desk-protocol";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -39,12 +39,26 @@ function readEvent(eventText: string): DeskEvent {
 }
 
 /**
+ * Writes a command as one line.
+ *
+ * @param command The command.
+ * @param windowLabel The window that sends it.
+ * @returns The line.
+ */
+function writeCommand(command: DeskCommand, windowLabel: string): string {
+
+  // The desk answers problems to this window.
+  return JSON.stringify({ windowLabel, command } satisfies AddressedCommand);
+}
+
+/**
  * Connects through the native program.
  *
  * @param handleEvent Receives the events.
+ * @param windowLabel The name of this window.
  * @returns The way to the desk, once it is open.
  */
-async function connectNatively(handleEvent: DeskEventHandler): Promise<DeskBridge> {
+async function connectNatively(handleEvent: DeskEventHandler, windowLabel: string): Promise<DeskBridge> {
 
   // Listen before the first command, so that no answer is lost.
   await listen<string>(DESK_EVENT, ({ payload }) => handleEvent(readEvent(payload)));
@@ -54,7 +68,7 @@ async function connectNatively(handleEvent: DeskEventHandler): Promise<DeskBridg
     sendCommand: (command) => {
 
       // A lost desk closes the whole program, so a failure needs no answer here.
-      invoke(SEND_COMMAND, { commandText: JSON.stringify(command) }).catch((failure: unknown) => console.error(failure));
+      invoke(SEND_COMMAND, { commandText: writeCommand(command, windowLabel) }).catch((failure: unknown) => console.error(failure));
     },
   };
 }
@@ -63,9 +77,10 @@ async function connectNatively(handleEvent: DeskEventHandler): Promise<DeskBridg
  * Connects through the preview server.
  *
  * @param handleEvent Receives the events.
+ * @param windowLabel The name of this window.
  * @returns The way to the desk, once it is open.
  */
-function connectToPreview(handleEvent: DeskEventHandler): Promise<DeskBridge> {
+function connectToPreview(handleEvent: DeskEventHandler, windowLabel: string): Promise<DeskBridge> {
 
   // The server that delivered this page also has the desk.
   const socket = new WebSocket(`ws://${location.host}${PREVIEW_PATH}`);
@@ -77,7 +92,7 @@ function connectToPreview(handleEvent: DeskEventHandler): Promise<DeskBridge> {
   return new Promise((resolve) => {
 
     // The connection is open now.
-    socket.addEventListener("open", () => resolve({ sendCommand: (command) => socket.send(JSON.stringify(command)) }));
+    socket.addEventListener("open", () => resolve({ sendCommand: (command) => socket.send(writeCommand(command, windowLabel)) }));
   });
 }
 
@@ -85,10 +100,11 @@ function connectToPreview(handleEvent: DeskEventHandler): Promise<DeskBridge> {
  * Connects a window with the desk.
  *
  * @param handleEvent Receives the events.
+ * @param windowLabel The name of this window.
  * @returns The way to the desk, once it is open.
  */
-export function connectToDesk(handleEvent: DeskEventHandler): Promise<DeskBridge> {
+export function connectToDesk(handleEvent: DeskEventHandler, windowLabel: string): Promise<DeskBridge> {
 
   // The preview runs in an ordinary browser.
-  return isTauri() ? connectNatively(handleEvent) : connectToPreview(handleEvent);
+  return isTauri() ? connectNatively(handleEvent, windowLabel) : connectToPreview(handleEvent, windowLabel);
 }

@@ -7,7 +7,7 @@
 
 // The names, the keys and the whispers.
 import { NO_BLOCK, NO_GROUP, type StoredContact } from "@chatten/account-store";
-import type { Chime } from "@chatten/desk-protocol";
+import type { Chime, TextValues } from "@chatten/desk-protocol";
 import { areKeyCardsEqual, decodeKeyCard, encodeKeyCard, type Identity, type KeyCard } from "@chatten/identity";
 import { normalizeScreenName } from "@chatten/irc-client";
 import { type ChatMessage, decodePicture, encodePicture, NO_PICTURE } from "@chatten/messages";
@@ -63,7 +63,7 @@ export interface CourierListener {
   readonly handleNewCard: () => void;
 
   /** Something needs the attention of the person. */
-  readonly handleNotice: (text: string) => void;
+  readonly handleNotice: (text: string, values: TextValues) => void;
 
   /** A buddy types, or has stopped. */
   readonly handleTyping: (accountName: string, isTyping: boolean) => void;
@@ -639,7 +639,7 @@ export class Courier {
       this.contactBook.changeContact(contact.screenName, (oldContact) => ({ ...oldContact, offeredCard: createPresent(card) }));
 
       // Explain what to do.
-      this.listener.handleNotice(`${contact.screenName} signed on with a different key. Open their Buddy Info before you write to them.`);
+      this.listener.handleNotice("{name} signed on with a different key. Open their Buddy Info before you write to them.", { name: contact.screenName });
     }
   }
 
@@ -837,7 +837,7 @@ export class Courier {
     if (this.warningRecord.receiveWarning(accountName)) {
 
       // Tell the person.
-      this.listener.handleNotice(`${this.spellName(accountName)} has warned you. Your warning level is now ${this.warningRecord.computeLevel()}%.`);
+      this.listener.handleNotice("{name} has warned you. Your warning level is now {level}%.", { name: this.spellName(accountName), level: String(this.warningRecord.computeLevel()) });
 
       // Everybody sees the new level.
       this.broadcastStatus();

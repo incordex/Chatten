@@ -8,7 +8,7 @@
 // The archive, the keys and the messages.
 import { NO_BLOCK, type StoredContact, type StoredMessage } from "@chatten/account-store";
 import { type ArchiveClient, ArchiveFailure, NO_COINS, type PageToKeep, type PostageGift } from "@chatten/archive";
-import type { ArchiveState } from "@chatten/desk-protocol";
+import type { ArchiveState, TextValues } from "@chatten/desk-protocol";
 import type { Identity, KeyCard } from "@chatten/identity";
 import { type ChatMessage, decodeMessagePage, decodePicture, encodeMessagePage, encodePicture, MAXIMUM_MESSAGES_PER_PAGE, NO_PICTURE } from "@chatten/messages";
 import { computeSlot, deriveConversationKeys, deriveDiaryKeys, derivePictureKeys, type LaneKeys, openBox, sealBytes } from "@chatten/sealing";
@@ -72,7 +72,7 @@ export interface PostmanListener {
   readonly handleArrival: (screenName: string) => void;
 
   /** Something needs the attention of the person. */
-  readonly handleNotice: (text: string) => void;
+  readonly handleNotice: (text: string, values: TextValues) => void;
 }
 
 /** A transaction on its way into a block. */
@@ -978,7 +978,7 @@ export class Postman {
       this.waitingGifts = [];
 
       // The person can try a smaller amount.
-      this.listener.handleNotice("There were not enough coins for the postage you wanted to send.");
+      this.listener.handleNotice("There were not enough coins for the postage you wanted to send.", {});
     }
   }
 

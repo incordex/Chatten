@@ -5,11 +5,14 @@
 // The style sheet, the desk and all windows.
 import "./styles/chatten.css";
 import type { DeskEvent } from "@chatten/desk-protocol";
+import { showMessageBox } from "./components/boxes.ts";
+import { prepareContextMenus } from "./components/context-menu.ts";
 import { rememberPictures } from "./components/portrait.ts";
 import { connectToDesk } from "./foundation/desk-bridge.ts";
+import { translate } from "./foundation/language.ts";
 import { createProgramHost } from "./foundation/program-host.ts";
 import { followTheme } from "./foundation/theme.ts";
-import { readWindowRequest, type WindowView } from "./foundation/window-catalog.ts";
+import { createWindowLabel, readWindowRequest, type WindowView } from "./foundation/window-catalog.ts";
 import type { OpenWindow, WindowContext } from "./foundation/window-context.ts";
 import { createWindowHost } from "./foundation/window-host.ts";
 import { openConversationWindow } from "./windows/conversation-window.ts";
@@ -19,12 +22,18 @@ import {
   openBuddyInfoWindow,
   openPostageWindow,
   openProfileWindow,
-  openRecoveryWordsWindow,
-  openSetupWindow,
 } from "./windows/dialog-windows.ts";
 import { openMainWindow } from "./windows/main-window.ts";
 import { openPictureWindow } from "./windows/picture-window.ts";
+import { openRecoveryWordsWindow } from "./windows/recovery-words-window.ts";
 import { openSavingWindow } from "./windows/saving-window.ts";
+import { openSetupWindow } from "./windows/setup-window.ts";
+
+/** The name in notifications. */
+const PROGRAM_NAME = "Chatten";
+
+/** The window of news for which nobody asked. */
+const NO_WINDOW = "";
 
 /** How each window opens. */
 const WINDOW_OPENERS: Readonly<Record<WindowView, (context: WindowContext) => OpenWindow>> = {
@@ -57,8 +66,17 @@ async function openThisWindow(): Promise<void> {
   // The first window waits for the right colors.
   windowHost.revealWindow();
 
+  // Only useful menus appear under the right mouse button.
+  prepareContextMenus();
+
   // Read which window this is.
-  const { view, screenName } = readWindowRequest();
+  const request = readWindowRequest();
+
+  // Its name tells the desk where problems belong.
+  const windowLabel = createWindowLabel(request);
+
+  // Know how to work with the whole program.
+  const programHost = createProgramHost();
 
   // Collect the receivers of events. The window comes after the connection.
   const openWindows: OpenWindow[] = [];
@@ -90,15 +108,32 @@ async function openThisWindow(): Promise<void> {
       rememberPictures(event.pictures);
     }
 
+    // Problems appear where they happened.
+    if (event.kind === "notice" && event.windowLabel === windowLabel) {
+
+      // Say it in this window.
+      showMessageBox(translate(event.text, event.values));
+    }
+
+    // Nobody asked for news from the background.
+    if (event.kind === "notice" && event.windowLabel === NO_WINDOW && request.view === "main") {
+
+      // Say it in the first window.
+      showMessageBox(translate(event.text, event.values));
+
+      // That window can be hidden in the tray.
+      programHost.notifyPerson(PROGRAM_NAME, translate(event.text, event.values));
+    }
+
     // The window decides what the event means.
     passToWindow(event);
   }
 
   // Connect first, because a window can ask for something right away.
-  const bridge = await connectToDesk(passEvent);
+  const bridge = await connectToDesk(passEvent, windowLabel);
 
   // Open the window.
-  openWindows.push(WINDOW_OPENERS[view]({ ...bridge, ...windowHost, ...createProgramHost(), screenName }));
+  openWindows.push(WINDOW_OPENERS[request.view]({ ...bridge, ...windowHost, ...programHost, screenName: request.screenName }));
 
   // Ask for the state.
   bridge.sendCommand({ kind: "refresh" });

@@ -5,7 +5,7 @@
 // The parts of an account.
 import { type AccountFiles, NO_BLOCK, NO_GROUP } from "@chatten/account-store";
 import { ArchiveClient, NodeConnection, parseCoins } from "@chatten/archive";
-import type { Chime, SelfView, ServerSettings } from "@chatten/desk-protocol";
+import type { Chime, SelfView, ServerSettings, TextValues } from "@chatten/desk-protocol";
 import { deriveIdentity, encodeRecoveryWords, type Identity } from "@chatten/identity";
 import { normalizeScreenName } from "@chatten/irc-client";
 import { createChatMessage, decodePicture, isBuddyPicture, MAXIMUM_TEXT_LENGTH, NO_PICTURE, type TextStyle } from "@chatten/messages";
@@ -50,7 +50,7 @@ export interface AccountHost {
   readonly handleArrival: (screenName: string) => void;
 
   /** Something needs the attention of the person. */
-  readonly handleNotice: (text: string) => void;
+  readonly handleNotice: (text: string, values: TextValues) => void;
 
   /** A buddy types, or has stopped. */
   readonly handleTyping: (accountName: string, isTyping: boolean) => void;
@@ -142,7 +142,7 @@ export class OpenAccount {
     const { awayText, profileText, warningLevel } = this.courier.readOwnStatus();
 
     // Add the name.
-    return { screenName: this.screenName, awayText, profileText, warningLevel, pictureName: computePictureName(this.contactBook.readState().picture) };
+    return { screenName: this.screenName, awayText, profileText, warningLevel, pictureName: computePictureName(this.contactBook.readState().picture), areWordsConfirmed: this.contactBook.readState().areWordsConfirmed };
   }
 
   /**
@@ -241,6 +241,19 @@ export class OpenAccount {
   }
 
   /**
+   * Keeps a message that is not finished yet.
+   *
+   * @param screenName The buddy.
+   * @param text The words so far.
+   * @returns Nothing.
+   */
+  keepDraft(screenName: string, text: string): void {
+
+    // The file with the draft is sealed like everything else.
+    this.contactBook.changeContact(screenName, (contact) => ({ ...contact, draft: text }));
+  }
+
+  /**
    * Sends a message.
    *
    * @param screenName The receiver.
@@ -315,7 +328,7 @@ export class OpenAccount {
     } else {
 
       // Explain what is wrong.
-      this.host.handleNotice("This picture cannot be used. Please try another one.");
+      this.host.handleNotice("This picture cannot be used. Please try another one.", {});
     }
   }
 
@@ -329,7 +342,8 @@ export class OpenAccount {
 
     // Each warning needs a message of the other side.
     this.host.handleNotice(
-      this.courier.sendWarning(screenName) ? `You have warned ${screenName}.` : `You can warn ${screenName} only once for each message, and only while they are online.`,
+      this.courier.sendWarning(screenName) ? "You have warned {name}." : "You can warn {name} only once for each message, and only while they are online.",
+      { name: screenName },
     );
   }
 
@@ -349,7 +363,7 @@ export class OpenAccount {
     const isPossible = contact.isPresent && contact.value.card.isPresent && this.postman.sendGift({ receiverOwner: contact.value.card.value.walletOwner, amount: parseCoins(amountText) });
 
     // Tell the person.
-    this.host.handleNotice(isPossible ? `Your postage for ${screenName} leaves with the next block.` : "This does not work. Check the amount, and whether you have ever met this buddy online.");
+    this.host.handleNotice(isPossible ? "Your postage for {name} leaves with the next block." : "This does not work. Check the amount, and whether you have ever met this buddy online.", { name: screenName });
   }
 
   /**

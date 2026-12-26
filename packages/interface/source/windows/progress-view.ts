@@ -3,6 +3,7 @@
  */
 
 // The controls.
+import { translate } from "../foundation/language.ts";
 import type { DeskSnapshot } from "@chatten/desk-protocol";
 import { createBanner, createParagraph, createTextButton } from "../components/controls.ts";
 import { createElement } from "../foundation/elements.ts";
@@ -25,7 +26,7 @@ const LOCKED_KEY_TEXT = "Your password is right, but it does not open the key on
 function createStepLines(): readonly HTMLElement[] {
 
   // All steps are shown at once, because they take only a moment.
-  return PROGRESS_STEPS.map((step, position) => createElement("li", { className: "progress-step", text: step, attributes: { "data-step": String(position) } }));
+  return PROGRESS_STEPS.map((step, position) => createElement("li", { className: "progress-step", text: translate(step), attributes: { "data-step": String(position) } }));
 }
 
 /**
@@ -45,7 +46,7 @@ export function createProgressView(context: WindowContext, snapshot: DeskSnapsho
       createElement("div", { className: "progress-track", identifier: "progress-track" }, [createElement("span", { className: "progress-runner" })]),
       createElement("ol", { className: "progress-steps", identifier: "progress-steps" }, createStepLines()),
     ]),
-    createElement("div", { className: "centered" }, [createTextButton("cancel-button", "Cancel", () => context.sendCommand({ kind: "sign-off" }))]),
+    createElement("div", { className: "centered" }, [createTextButton("cancel-button", translate("Cancel"), () => context.sendCommand({ kind: "sign-off" }))]),
   ];
 }
 
@@ -62,25 +63,25 @@ export function createKeyChoiceView(context: WindowContext, snapshot: DeskSnapsh
   const wordsArea = createElement("textarea", {
     className: "text-area",
     identifier: "recovery-words",
-    attributes: { name: "recovery-words", rows: "5", spellcheck: "false", placeholder: "Your 24 recovery words", "aria-label": "Recovery words" },
+    attributes: { name: "recovery-words", rows: "5", spellcheck: "false", placeholder: translate("Your 24 recovery words"), "aria-label": translate("Recovery words") },
   });
 
   // Combine both ways.
   return [
     createBanner(),
     createElement("div", { className: "key-choice", identifier: "key-choice" }, [
-      createParagraph(snapshot.hasLockedKey ? LOCKED_KEY_TEXT : NEW_COMPUTER_TEXT),
+      createParagraph(snapshot.hasLockedKey ? translate(LOCKED_KEY_TEXT) : translate(NEW_COMPUTER_TEXT)),
       createElement("section", { className: "group-box", identifier: "restore-group" }, [
-        createElement("h2", { className: "group-title", text: "I have used Chatten before" }),
+        createElement("h2", { className: "group-title", text: translate("I have used Chatten before") }),
         wordsArea,
-        createElement("p", { className: "problem", identifier: "problem", text: snapshot.problem, attributes: { role: "alert" } }),
-        createTextButton("restore-button", "Bring back my chats", () => context.sendCommand({ kind: "restore-key", recoveryWords: wordsArea.value })),
+        createElement("p", { className: "problem", identifier: "problem", text: translate(snapshot.problem), attributes: { role: "alert" } }),
+        createTextButton("restore-button", translate("Bring back my chats"), () => context.sendCommand({ kind: "restore-key", recoveryWords: wordsArea.value })),
       ]),
       createElement("section", { className: "group-box", identifier: "create-group" }, [
-        createElement("h2", { className: "group-title", text: "I am new here" }),
-        createTextButton("create-key-button", "Make me a new key", () => context.sendCommand({ kind: "create-key" })),
+        createElement("h2", { className: "group-title", text: translate("I am new here") }),
+        createTextButton("create-key-button", translate("Make me a new key"), () => context.sendCommand({ kind: "create-key" })),
       ]),
     ]),
-    createElement("div", { className: "centered" }, [createTextButton("cancel-button", "Cancel", () => context.sendCommand({ kind: "sign-off" }))]),
+    createElement("div", { className: "centered" }, [createTextButton("cancel-button", translate("Cancel"), () => context.sendCommand({ kind: "sign-off" }))]),
   ];
 }

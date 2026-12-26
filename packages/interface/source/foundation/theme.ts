@@ -15,7 +15,7 @@ const CHOICE_KEY = "chatten-theme";
 const NO_CHOICE = "";
 
 /** Asks the system for its theme. */
-const DARK_SYSTEM_QUERY = matchMedia("(prefers-color-scheme: dark)");
+const DARK_SYSTEM_QUERY = "(prefers-color-scheme: dark)";
 
 /** The color of a window before its page is drawn. These are the face colors of the style sheet, so that nothing flashes. */
 const FACE_COLORS: Readonly<Record<Theme, string>> = { light: "#eceff4", dark: "#171c27" };
@@ -48,7 +48,7 @@ function computeTheme(): Theme {
   if (choice === "system") {
 
     // Follow the system.
-    return DARK_SYSTEM_QUERY.matches ? "dark" : "light";
+    return matchMedia(DARK_SYSTEM_QUERY).matches ? "dark" : "light";
   }
 
   // Follow the person.
@@ -103,7 +103,7 @@ export function followTheme(): void {
   showTheme();
 
   // The system can change between day and night.
-  DARK_SYSTEM_QUERY.addEventListener("change", showTheme);
+  matchMedia(DARK_SYSTEM_QUERY).addEventListener("change", showTheme);
 
   // Another window can change the choice.
   addEventListener("storage", showTheme);
