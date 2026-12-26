@@ -29,13 +29,14 @@
   --banner-far: #3f7bf3;
   --online: #27a45a;
   --text-color-0: #000000;
-  --text-color-1: #ff0000;
+  --text-color-1: #d90000;
   --text-color-2: #0000ff;
   --text-color-3: #008000;
   --text-color-4: #800080;
-  --text-color-5: #ff8000;
+  --text-color-5: #b85600;
+  --toast-link: #9fc0ff;
   --text-color-6: #008080;
-  --text-color-7: #808080;
+  --text-color-7: #6b6b6b;
   --round: 6px;
   --small-round: 4px;
   --edge: inset 0 0 0 1px var(--line);
@@ -80,6 +81,7 @@
   --text-color-3: #58c97a;
   --text-color-4: #d78bf0;
   --text-color-5: #ffa552;
+  --toast-link: #1d55c4;
   --text-color-6: #45cbc6;
   --text-color-7: #a0a7b4;
   --button-edge: inset 0 0 0 1px var(--line-strong);
@@ -523,3 +525,53 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 :root[data-theme="dark"] .preview-desktop { background: linear-gradient(160deg, #0a2f3a, #131b3a); }
 
 .preview-window { border: 0; border-radius: 9px; box-shadow: 0 10px 34px rgb(8 20 50 / 38%); position: absolute; }
+
+/* Menus under the mouse, and lines at the bottom. */
+
+.context-menu { max-height: calc(100% - 8px); overflow: auto; position: fixed; top: 0; z-index: 30; }
+
+.context-menu:not([style]) { left: 0; }
+
+.menu-entry-separated { box-shadow: 0 -4px 0 -3px var(--line); margin-top: 7px; position: relative; }
+
+.menu-entry[aria-checked="true"]::after { content: "\2713"; float: right; margin-left: 14px; }
+
+.toast { align-items: center; background: var(--dark); border-radius: var(--round); bottom: 12px; box-shadow: var(--floating); color: var(--light); display: flex; gap: 10px; left: 50%; max-width: calc(100% - 16px); padding: 8px 8px 8px 13px; position: fixed; transform: translateX(-50%); width: max-content; z-index: 20; }
+
+.toast-text { padding: 3px 5px 3px 0; }
+
+.toast .text-button { background: transparent; box-shadow: none; color: var(--toast-link); font-weight: 600; min-width: 0; padding: 3px 8px; }
+
+.toast .text-button:hover { background: rgb(128 128 128 / 25%); }
+
+.length-line { color: var(--quiet); flex: none; font-size: 11px; margin-top: -2px; padding: 0 4px; text-align: right; }
+
+/* The settings. */
+
+.section-layout { display: flex; flex: 1; gap: 12px; min-height: 0; }
+
+.section-tabs { display: flex; flex: 0 0 112px; flex-direction: column; gap: 2px; }
+
+.section-tab { background: none; border: 0; border-radius: var(--round); padding: 7px 10px; text-align: left; }
+
+.section-tab:hover { background: var(--hover); }
+
+.section-tab[aria-selected="true"] { background: var(--selection); color: #ffffff; font-weight: 600; }
+
+.section-tab:focus-visible { box-shadow: var(--focus); outline: 0; }
+
+.section-page { display: flex; flex: 1; flex-direction: column; gap: 10px; min-width: 0; overflow: auto; padding: 3px; }
+
+.section-buttons { display: flex; justify-content: flex-end; }
+
+/* The form for a new name. */
+
+.register-form { display: flex; flex-direction: column; gap: 9px; padding: 8px 6px 4px; }
+
+.check-row { align-items: center; display: flex; gap: 7px; }
+
+.check-box { accent-color: var(--selection); margin: 0; }
+
+/* The recovery words on paper. */
+
+@media print { .title-bar, .button-row { display: none; } .word-list { box-shadow: none; } }

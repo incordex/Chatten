@@ -5,9 +5,11 @@
 // The controls and the state.
 import type { ArchiveView, BuddyView, DeskSnapshot } from "@chatten/desk-protocol";
 import { PLAIN_STYLE } from "@chatten/messages";
-import { createButtonRow, createCopyButton, createParagraph, createTextButton, showMessageBox } from "../components/controls.ts";
+import { showMessageBox } from "../components/boxes.ts";
+import { createButtonRow, createCopyButton, createParagraph, createTextButton } from "../components/controls.ts";
 import { createWindowFrame } from "../components/window-frame.ts";
 import { createElement } from "../foundation/elements.ts";
+import { translate } from "../foundation/language.ts";
 import type { OpenWindow, WindowContext } from "../foundation/window-context.ts";
 
 /** Explains why saving costs something. */
@@ -62,13 +64,13 @@ function countFinishedSteps(archive: ArchiveView): number {
 function describeSteps(archive: ArchiveView): readonly string[] {
 
   // A few coins can still be too few.
-  const coinText = archive.state === "needs-postage" && archive.balanceText !== "0" ? `Get coins. You have ${archive.balanceText}, which is not enough.` : "Get coins";
+  const coinText = archive.state === "needs-postage" && archive.balanceText !== "0" ? translate("Get coins. You have {balance}, which is not enough.", { balance: archive.balanceText }) : translate("Get coins");
 
   // Name what is waiting.
-  const messageText = archive.waitingMessageCount > NOTHING ? `Save your messages. ${archive.waitingMessageCount} waiting.` : "Save your messages";
+  const messageText = archive.waitingMessageCount > NOTHING ? translate("Save your messages. {count} waiting.", { count: String(archive.waitingMessageCount) }) : translate("Save your messages");
 
   // The cabinet is needed only once.
-  return [coinText, "Open your cabinet on Incordex", messageText];
+  return [coinText, translate("Open your cabinet on Incordex"), messageText];
 }
 
 /**
@@ -150,29 +152,29 @@ export function openSavingWindow(context: WindowContext): OpenWindow {
   const frame = createWindowFrame(context, true);
 
   // Name the window.
-  frame.changeTitle("Save Your Chats");
+  frame.changeTitle(translate("Save Your Chats"));
 
   // The explanation changes at the end.
-  const reasonElement = createParagraph(REASON_TEXT);
+  const reasonElement = createParagraph(translate(REASON_TEXT));
 
   // The steps change with every block.
-  const stepList = createElement("ol", { className: "saving-steps", identifier: "saving-steps", attributes: { "aria-label": "What is left to do" } });
+  const stepList = createElement("ol", { className: "saving-steps", identifier: "saving-steps", attributes: { "aria-label": translate("What is left to do") } });
 
   // The buddies come and go.
-  const helperSelect = createElement("select", { className: "text-field", identifier: "helper-choice", attributes: { name: "helper-choice", "aria-label": "Buddy" } });
+  const helperSelect = createElement("select", { className: "text-field", identifier: "helper-choice", attributes: { name: "helper-choice", "aria-label": translate("Buddy") } });
 
   // Asks the chosen buddy.
-  const askButton = createTextButton("ask-button", "Ask", () => {
+  const askButton = createTextButton("ask-button", translate("Ask"), () => {
 
     // The request is an ordinary message.
-    context.sendCommand({ kind: "send-message", screenName: helperSelect.value, text: REQUEST_TEXT, style: PLAIN_STYLE });
+    context.sendCommand({ kind: "send-message", screenName: helperSelect.value, text: translate(REQUEST_TEXT), style: PLAIN_STYLE });
 
     // Show the chat with the request.
     context.openWindow({ view: "conversation", screenName: helperSelect.value });
   });
 
   // Explains an empty list.
-  const nobodyElement = createElement("p", { className: "small-text", identifier: "nobody-text", text: "None of your buddies is online right now." });
+  const nobodyElement = createElement("p", { className: "small-text", identifier: "nobody-text", text: translate("None of your buddies is online right now.") });
 
   // The address stays the same.
   const addressElement = createElement("output", { className: "address", identifier: "wallet-address" });
@@ -180,13 +182,13 @@ export function openSavingWindow(context: WindowContext): OpenWindow {
   // Both ways to coins disappear together.
   const waysElement = createElement("div", { className: "saving-ways", identifier: "saving-ways" }, [
     createElement("section", { className: "group-box", identifier: "ask-group" }, [
-      createElement("h2", { className: "group-title", text: "Ask a buddy" }),
+      createElement("h2", { className: "group-title", text: translate("Ask a buddy") }),
       createElement("div", { className: "field-row", identifier: "ask-row" }, [helperSelect, askButton]),
       nobodyElement,
     ]),
     createElement("section", { className: "group-box", identifier: "mine-group" }, [
-      createElement("h2", { className: "group-title", text: "Earn your own" }),
-      createElement("p", { className: "small-text", text: MINING_TEXT }),
+      createElement("h2", { className: "group-title", text: translate("Earn your own") }),
+      createElement("p", { className: "small-text", text: translate(MINING_TEXT) }),
       addressElement,
     ]),
   ]);
@@ -195,7 +197,7 @@ export function openSavingWindow(context: WindowContext): OpenWindow {
   const copyButton = createCopyButton(addressElement, showMessageBox);
 
   // Put everything into the window.
-  frame.replaceContent([reasonElement, stepList, waysElement, createButtonRow([copyButton, createTextButton("close-saving-button", "Close", context.closeWindow)])]);
+  frame.replaceContent([reasonElement, stepList, waysElement, createButtonRow([copyButton, createTextButton("close-saving-button", translate("Close"), context.closeWindow)])]);
 
   /**
    * Shows who can be asked.
@@ -246,7 +248,7 @@ export function openSavingWindow(context: WindowContext): OpenWindow {
       const isReady = archive.state === "ready";
 
       // Explain the reason, or the success.
-      reasonElement.textContent = isReady ? READY_TEXT : REASON_TEXT;
+      reasonElement.textContent = isReady ? translate(READY_TEXT) : translate(REASON_TEXT);
 
       // Show the steps.
       stepList.replaceChildren(...createStepLines(archive));

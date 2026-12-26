@@ -4,7 +4,11 @@
 
 // The elements and the drawings.
 import { createButton, createDrawing, createElement } from "../foundation/elements.ts";
+import { translate } from "../foundation/language.ts";
 import { KITTEN_DRAWING, NAME_DRAWING } from "./drawings.ts";
+
+/** How long a button says that it has worked. */
+const MOMENT_IN_MILLISECONDS = 1_600;
 
 /** What a text field has. */
 export interface FieldOptions {
@@ -91,7 +95,7 @@ export function createLabelledField(options: FieldOptions): LabelledField {
 export function createBanner(): HTMLElement {
 
   // The drawings are one picture for people who cannot see them.
-  return createElement("div", { className: "banner", identifier: "banner", attributes: { role: "img", "aria-label": "Chatten" } }, [
+  return createElement("div", { className: "banner", identifier: "banner", attributes: { role: "img", "aria-label": translate("Chatten") } }, [
     createDrawing(KITTEN_DRAWING, "banner-kitten"),
     createDrawing(NAME_DRAWING, "banner-name"),
   ]);
@@ -122,74 +126,48 @@ export function createButtonRow(buttons: readonly HTMLElement[]): HTMLElement {
 }
 
 /**
- * Creates the button that copies an address.
+ * Creates a button that copies an address.
  *
- * @param addressElement The element with the address.
- * @param showMessage Shows a problem.
+ * @param addressElement The address.
+ * @param showProblem Tells the person when the system does not allow it.
  * @returns The button.
  */
-export function createCopyButton(addressElement: HTMLOutputElement, showMessage: (text: string) => void): HTMLButtonElement {
+export function createCopyButton(addressElement: HTMLOutputElement, showProblem: (text: string) => void): HTMLButtonElement {
 
-  // The address is read after the click.
-  return createTextButton("copy-button", "Copy Address", () => {
+  // The word changes for a moment after the click.
+  const label = translate("Copy Address");
 
-    // The system can refuse.
-    navigator.clipboard.writeText(addressElement.value).catch(() => showMessage("The address could not be copied. Please select it and copy it yourself."));
-  });
-}
+  // Not every system allows windows to copy by themselves.
+  const copyButton = createTextButton("copy-button", label, () => {
 
-/**
- * Does nothing after a message, which is what most messages need.
- *
- * @returns Nothing.
- */
-function doNothing(): void {
-
-  // The message said everything.
-}
-
-/**
- * Shows a message in the middle of the window.
- *
- * @param text The message.
- * @param handleClose Is called after the person has read the message.
- * @returns Nothing.
- */
-export function showMessageBox(text: string, handleClose: () => void = doNothing): void {
-
-  // The native dialog keeps the keyboard inside.
-  const messageBox = createElement("dialog", { className: "message-box", identifier: "message-box" }, [createParagraph(text)]);
-
-  // One button is enough.
-  messageBox.append(createButtonRow([createTextButton("message-box-button", "OK", () => messageBox.close())]));
-
-  // Clean up afterwards.
-  messageBox.addEventListener("close", () => {
-
-    // The message is read.
-    messageBox.remove();
-
-    // Go on with what was waiting for it.
-    handleClose();
+    // The address is also selectable by hand.
+    navigator.clipboard
+      .writeText(addressElement.value)
+      .then(() => showForMoment(copyButton, translate("Copied"), label))
+      .catch(() => showProblem(translate("The address could not be copied. Please select it and copy it yourself.")));
   });
 
-  // Only the newest message matters.
-  removeMessageBoxes();
-
-  // Put the box into the window.
-  document.body.append(messageBox);
-
-  // Show it above everything else.
-  messageBox.showModal();
+  // Return the finished button.
+  return copyButton;
 }
 
 /**
- * Removes earlier messages.
+ * Shows another word on a button for a moment.
  *
+ * @param button The button.
+ * @param momentaryLabel The word for the moment.
+ * @param label The word afterwards.
  * @returns Nothing.
  */
-function removeMessageBoxes(): void {
+function showForMoment(button: HTMLButtonElement, momentaryLabel: string, label: string): void {
 
-  // There is at most one.
-  document.querySelectorAll("dialog.message-box").forEach((messageBox) => messageBox.remove());
+  // The person sees that it worked.
+  button.textContent = momentaryLabel;
+
+  // The next address can be copied again.
+  setTimeout(() => {
+
+    // Go back.
+    button.textContent = label;
+  }, MOMENT_IN_MILLISECONDS);
 }

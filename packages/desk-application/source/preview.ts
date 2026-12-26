@@ -6,7 +6,7 @@
 
 // The desk and the pages.
 import { Desk } from "@chatten/desk";
-import type { DeskCommand } from "@chatten/desk-protocol";
+import type { AddressedCommand } from "@chatten/desk-protocol";
 import windowPage from "@chatten/interface/index.html";
 import desktopPage from "@chatten/interface/preview.html";
 import { readDataDirectory } from "./data-directory.ts";
@@ -64,7 +64,10 @@ const server = Bun.serve({
     message: (_socket, commandText) => {
 
       // Only the own page can write here, so the cast is safe.
-      desk.executeCommand(JSON.parse(String(commandText)) as DeskCommand).catch((failure: unknown) => console.error(failure));
+      const { command, windowLabel } = JSON.parse(String(commandText)) as AddressedCommand;
+
+      // A problem must not end the program.
+      desk.executeCommand(command, windowLabel).catch((failure: unknown) => console.error(failure));
     },
   },
 });

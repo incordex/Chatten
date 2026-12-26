@@ -216,6 +216,35 @@ class Person {
   }
 
   /**
+   * Reads the unfinished message to a buddy.
+   *
+   * @param buddyName The buddy.
+   * @returns The words so far.
+   */
+  readDraft(buddyName: string): string {
+
+    // The newest event counts.
+    const conversationEvent = findFirst(this.events.toReversed(), (event) => event.kind === "conversation" && event.screenName === buddyName.toLowerCase());
+
+    // Without an event, there is no draft.
+    return conversationEvent.isPresent && conversationEvent.value.kind === "conversation" ? conversationEvent.value.draft : "";
+  }
+
+  /**
+   * Reads the recovery words that were shown most recently.
+   *
+   * @returns The words, or an empty text after a wrong password.
+   */
+  readLastWords(): string {
+
+    // The newest event counts.
+    const wordsEvent = findFirst(this.events.toReversed(), (event) => event.kind === "recovery-words");
+
+    // Without an event, there are no words.
+    return wordsEvent.isPresent && wordsEvent.value.kind === "recovery-words" ? wordsEvent.value.recoveryWords : "";
+  }
+
+  /**
    * Reads how a buddy appears.
    *
    * @param buddyName The buddy.
@@ -422,6 +451,33 @@ test.skipIf(!hasIrcServer)("two buddies chat live and offline, and the recovery 
 
   // Alice sees Bob.
   await alice.waitUntil("Bob is online", () => alice.readPresence("Bob") === "online" && alice.readFirstBuddy().hasKey);
+
+  // A half-written message waits for the next window.
+  await alice.run({ kind: "keep-draft", screenName: "Bob", text: "dear bob, I" });
+
+  // The window reads it together with the chat.
+  await alice.waitUntil("the draft", () => alice.readDraft("Bob") === "dear bob, I");
+
+  // New words are visible without the password until they are confirmed.
+  await alice.run({ kind: "confirm-words" });
+
+  // From now on, a wrong password shows nothing.
+  await alice.run({ kind: "reveal-words", password: "guess" });
+
+  // The window would ask again.
+  expect(alice.readLastWords()).toBe("");
+
+  // The owner knows the password.
+  await alice.run({ kind: "reveal-words", password: PASSWORD });
+
+  // The words are the same as in the beginning.
+  expect(alice.readLastWords()).toBe(alice.readRecoveryWords());
+
+  // A problem goes to the window that has caused it.
+  await alice.desk.executeCommand({ kind: "add-buddy", screenName: "no name", groupName: "Buddies" }, "add-buddy");
+
+  // Other windows stay quiet.
+  expect(alice.events).toContainEqual({ kind: "notice", text: '"{name}" is not a screen name.', values: { name: "no name" }, windowLabel: "add-buddy" });
 
   // Alice writes before Bob has added her.
   await alice.write("Bob", "hey bob :-)");

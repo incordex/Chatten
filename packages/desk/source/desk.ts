@@ -5,7 +5,7 @@
 // The parts of the desk.
 import { AccountFiles, readSettings, writeSettings } from "@chatten/account-store";
 import { formatCoins } from "@chatten/archive";
-import type { ArchiveView, DeskCommand, DeskEvent, DeskPhase, DeskSnapshot, PersonCommand, SelfView, ServerSettings, SignOnCommand } from "@chatten/desk-protocol";
+import type { ArchiveView, DeskCommand, DeskEvent, DeskPhase, DeskSnapshot, PersonCommand, SelfView, ServerSettings, SignOnCommand, TextValues } from "@chatten/desk-protocol";
 import { createSeed, decodeRecoveryWords } from "@chatten/identity";
 import { IrcSession, isScreenName, normalizeScreenName } from "@chatten/irc-client";
 import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
@@ -25,11 +25,17 @@ const SPACE_PATTERN = /\s/u;
 /** Nothing went wrong. */
 const NO_PROBLEM = "";
 
+/** The window of a notice for which nobody asked. */
+const NO_WINDOW = "";
+
+/** The words, when they stay hidden. */
+const HIDDEN_WORDS = "";
+
 /** The number of elements in an empty list. */
 const EMPTY_LENGTH = 0;
 
 /** The person before the sign-on. */
-const NOBODY: SelfView = { screenName: "", awayText: "", profileText: "", warningLevel: 0, pictureName: NO_PICTURE_NAME };
+const NOBODY: SelfView = { screenName: "", awayText: "", profileText: "", warningLevel: 0, pictureName: NO_PICTURE_NAME, areWordsConfirmed: true };
 
 /** What is known about Incordex before the sign-on. */
 const UNKNOWN_ARCHIVE: ArchiveView = { state: "searching", blockHeight: 0, balanceText: "0", walletAddress: "", waitingMessageCount: 0 };
@@ -80,6 +86,9 @@ export class Desk {
   /** The timer of the next attempt to connect. */
   private readonly reconnectTimers = new Set<NodeJS.Timeout>();
 
+  /** The window whose command is being carried out. */
+  private askingWindow = NO_WINDOW;
+
   /** The last snapshot as text, so that windows are not bothered with repetitions. */
   private lastSnapshotText = "";
 
@@ -108,9 +117,10 @@ export class Desk {
    * Carries out a command.
    *
    * @param command The command.
+   * @param windowLabel The window that sent the command.
    * @returns A promise that resolves when the command is done.
    */
-  async executeCommand(command: DeskCommand): Promise<void> {
+  async executeCommand(command: DeskCommand, windowLabel: string = NO_WINDOW): Promise<void> {
 
     // Some commands work without an account.
     switch (command.kind) {
@@ -134,7 +144,9 @@ export class Desk {
         this.changeSettings(command.settings);
         break;
       default:
+        this.askingWindow = windowLabel;
         this.executeAccountCommand(command);
+        this.askingWindow = NO_WINDOW;
         break;
     }
 
@@ -177,7 +189,13 @@ export class Desk {
     // Each command has its own method.
     switch (command.kind) {
       case "reveal-words":
-        this.emitEvent({ kind: "recovery-words", recoveryWords: account.recoveryWords });
+        this.revealWords(account, command.password);
+        break;
+      case "confirm-words":
+        account.contactBook.noteWords(true);
+        break;
+      case "keep-draft":
+        this.withValidName(command.screenName, () => account.keepDraft(command.screenName, command.text));
         break;
       case "set-away":
         this.withSession((session) => session.announceAway(account.changeAwayText(command.awayText)));
@@ -240,6 +258,38 @@ export class Desk {
   }
 
   /**
+   * Tells something to the person, in the window where it belongs.
+   *
+   * @param text The text with names in braces.
+   * @param values What belongs into the braces.
+   * @returns Nothing.
+   */
+  private emitNotice(text: string, values: TextValues): void {
+
+    // Work in the background belongs to no window.
+    this.emitEvent({ kind: "notice", text, values, windowLabel: this.askingWindow });
+  }
+
+  /**
+   * Shows the recovery words to the owner only.
+   *
+   * @param account The open account.
+   * @param password The password as typed.
+   * @returns Nothing.
+   */
+  private revealWords(account: OpenAccount, password: string): void {
+
+    // Whoever sits at the computer for a moment does not know the password.
+    const isOwner = this.visit.isPresent && this.visit.value.credentials.password === password;
+
+    // New words stay visible until they are confirmed.
+    const isAllowed = isOwner || !account.describeSelf().areWordsConfirmed;
+
+    // The window asks again after a mistake.
+    this.emitEvent({ kind: "recovery-words", recoveryWords: isAllowed ? account.recoveryWords : HIDDEN_WORDS, isNewKey: false });
+  }
+
+  /**
    * Does something only when a screen name makes sense.
    *
    * @param screenName The screen name.
@@ -259,7 +309,7 @@ export class Desk {
     } else {
 
       // Explain the problem.
-      this.emitEvent({ kind: "notice", text: isOwnName ? "That is you!" : `"${screenName}" is not a screen name.` });
+      this.emitNotice(isOwnName ? "That is you!" : '"{name}" is not a screen name.', { name: screenName });
     }
   }
 
@@ -482,7 +532,7 @@ export class Desk {
     account.watchEverybody();
 
     // Start to exchange pages. A mistake in the program must be visible.
-    account.postman.work().catch((failure: unknown) => this.emitEvent({ kind: "notice", text: `Saving to Incordex has stopped. ${String(failure)}` }));
+    account.postman.work().catch((failure: unknown) => this.emitNotice("Saving to Incordex has stopped. {problem}", { problem: String(failure) }));
   }
 
   /**
@@ -500,7 +550,7 @@ export class Desk {
       handleConversationChange: (screenName) => this.markConversation(screenName),
       handleChime: (chime) => this.emitEvent({ kind: "chime", chime }),
       handleArrival: (screenName) => this.announceArrival(screenName),
-      handleNotice: (text) => this.emitEvent({ kind: "notice", text }),
+      handleNotice: (text, values) => this.emitNotice(text, values),
       handleTyping: (accountName, isTyping) => this.emitEvent({ kind: "typing", screenName: accountName, isTyping }),
     };
   }
@@ -549,7 +599,14 @@ export class Desk {
     await this.keepSeed(createSeed());
 
     // The words are the only way back, so show them at once.
-    this.withAccount((account) => this.emitEvent({ kind: "recovery-words", recoveryWords: account.recoveryWords }));
+    this.withAccount((account) => {
+
+      // Remind the person until the words are confirmed.
+      account.contactBook.noteWords(false);
+
+      // Open the window with the words.
+      this.emitEvent({ kind: "recovery-words", recoveryWords: account.recoveryWords, isNewKey: true });
+    });
   }
 
   /**
@@ -804,7 +861,7 @@ export class Desk {
     if (contact.isPresent) {
 
       // Send all messages, which is simple and still fast.
-      this.emitEvent({ kind: "conversation", screenName, messages: createMessageViews(contact.value, account.postman.readView().postedIdentifiers) });
+      this.emitEvent({ kind: "conversation", screenName, messages: createMessageViews(contact.value, account.postman.readView().postedIdentifiers), draft: contact.value.draft });
     }
   }
 

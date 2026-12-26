@@ -6,4 +6,6 @@
 export * from "./irc-line.ts";
 export * from "./line-connection.ts";
 export * from "./irc-session.ts";
-export * from "./screen-name.ts";
+
+// Names belong to everybody, but most callers look for them here.
+export { isScreenName, normalizeScreenName } from "@chatten/foundation";

@@ -53,6 +53,9 @@ export interface StoredContact {
   /** The messages in order. */
   readonly messages: readonly StoredMessage[];
 
+  /** A message to the buddy that is not finished yet. */
+  readonly draft: string;
+
   /** The picture that the buddy showed most recently, or an empty text. */
   readonly picture: string;
 
@@ -78,6 +81,9 @@ export interface AccountState {
   /** Whether the buddy list has changes that are not on Incordex yet. */
   readonly isDiaryOutdated: boolean;
 
+  /** Whether the person has shown that the recovery words are written down. Accounts from older versions count as confirmed. */
+  readonly areWordsConfirmed: boolean;
+
   /** The own picture, or an empty text. */
   readonly picture: string;
 
@@ -97,6 +103,7 @@ export const EMPTY_ACCOUNT_STATE: AccountState = {
   picture: NO_PICTURE,
   picturePageCount: FIRST_PAGE,
   isPictureOutdated: false,
+  areWordsConfirmed: true,
 };
 
 /**
@@ -109,7 +116,7 @@ export const EMPTY_ACCOUNT_STATE: AccountState = {
 export function createContact(screenName: string, groupName: string): StoredContact {
 
   // The lanes start at their first page.
-  return { screenName, groupName, isBlocked: false, card: ABSENT, offeredCard: ABSENT, messages: [], picture: NO_PICTURE, ownPageCount: FIRST_PAGE, buddyPageCount: FIRST_PAGE };
+  return { screenName, groupName, isBlocked: false, card: ABSENT, offeredCard: ABSENT, messages: [], draft: "", picture: NO_PICTURE, ownPageCount: FIRST_PAGE, buddyPageCount: FIRST_PAGE };
 }
 
 /**

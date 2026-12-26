@@ -4,15 +4,21 @@
 
 // The controls, the drawings and the state.
 import type { BuddyView, DeskEvent, DeskSnapshot, MessageState, MessageView } from "@chatten/desk-protocol";
-import { MAXIMUM_TEXT_LENGTH, PLAIN_STYLE, TEXT_COLORS, type TextStyle } from "@chatten/messages";
+import { MAXIMUM_TEXT_LENGTH, PLAIN_STYLE, splitLongText, TEXT_COLORS, type TextStyle } from "@chatten/messages";
 import { ABSENT, type Optional, readElement } from "@incordex/primitives";
+import { askFirst, showToast } from "../components/boxes.ts";
+import { attachContextMenu } from "../components/context-menu.ts";
 import { createPictureButton } from "../components/controls.ts";
 import { ADD_DRAWING, BLOCK_DRAWING, INFO_DRAWING, SEND_DRAWING, WARN_DRAWING } from "../components/drawings.ts";
+import { createCheckEntry, createEntry, type MenuEntry, separateEntry } from "../components/menu-list.ts";
 import { createMenuBar } from "../components/menu-bar.ts";
 import { createPortrait } from "../components/portrait.ts";
 import { createSmiley, createTextWithSmileys, SMILEY_SIGNS } from "../components/smileys.ts";
 import { createWindowFrame, type WindowFrame } from "../components/window-frame.ts";
+import { clearTimers, takeFirst } from "../foundation/element-lists.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
+import { KeyedList, type KeyedEntry } from "../foundation/keyed-list.ts";
+import { translate } from "../foundation/language.ts";
 import { SIGN_LIFETIME_IN_MILLISECONDS, TypingNotifier } from "../foundation/typing-notifier.ts";
 import { findBuddy, type OpenWindow, type WindowContext } from "../foundation/window-context.ts";
 
@@ -28,6 +34,15 @@ const ONE_POSITION = 1;
 /** The window follows new messages when it is at most this far from the end, in pixels. */
 const FOLLOWING_DISTANCE = 40;
 
+/** The unfinished message is kept after this pause. */
+const DRAFT_PAUSE_IN_MILLISECONDS = 500;
+
+/** The counter appears when this many characters are typed. */
+const COUNTER_START = 900;
+
+/** Nobody types more than this. */
+const LONGEST_TEXT = 16_384;
+
 /** Shows the time as in the original messenger. */
 const TIME_FORMAT = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" });
 
@@ -38,7 +53,7 @@ const DAY_FORMAT = new Intl.DateTimeFormat("en-US", { weekday: "long", year: "nu
 const STATE_HINTS: Readonly<Record<MessageState, string>> = {
   waiting: "Sealed. Waiting for a place on Incordex.",
   posted: "Sealed. On its way into the next block.",
-  permanent: "Sealed and saved forever",
+  permanent: "Sealed and saved forever in Incordex block {height}.",
 };
 
 /** The dots behind the sign that somebody types. */
@@ -82,6 +97,60 @@ function applyStyle(element: HTMLElement, style: TextStyle): void {
 }
 
 /**
+ * Leaves a line as it is.
+ *
+ * @returns Nothing.
+ */
+function keepLine(): void {
+
+  // A day never changes.
+}
+
+/**
+ * Copies a text.
+ *
+ * @param text The text.
+ * @returns Nothing.
+ */
+function copyText(text: string): void {
+
+  // Tell the person how it went.
+  navigator.clipboard
+    .writeText(text)
+    .then(() => showToast(translate("Copied")))
+    .catch(() => showToast(translate("The system does not allow copying. Please mark the text and use the keyboard.")));
+}
+
+/**
+ * Shows where a message is.
+ *
+ * @param line The line of the message.
+ * @param view The message.
+ * @returns Nothing.
+ */
+function showPlace(line: HTMLElement, view: MessageView): void {
+
+  // Name the block of a permanent message.
+  const stateHint = view.state === "permanent" ? translate(STATE_HINTS.permanent, { height: String(view.blockHeight) }) : translate(STATE_HINTS[view.state]);
+
+  // Each line has one sign.
+  const placeElement = takeFirst(line.querySelectorAll<HTMLElement>(".place"));
+
+  // Show the state.
+  if (placeElement.isPresent) {
+
+    // The style sheet draws it.
+    placeElement.value.className = `place place-${view.state}`;
+
+    // Explain it under the mouse.
+    placeElement.value.title = stateHint;
+
+    // Explain it to screen readers.
+    placeElement.value.setAttribute("aria-label", stateHint);
+  }
+}
+
+/**
  * Names the day of a message.
  *
  * @param view The message.
@@ -114,7 +183,7 @@ class ConversationWindow implements OpenWindow {
   private readonly frame: WindowFrame;
 
   /** The messages. */
-  private readonly transcript = createElement("div", { className: "transcript", identifier: "transcript", attributes: { role: "log", "aria-label": "Messages", tabindex: "0" } });
+  private readonly transcript = createElement("div", { className: "transcript", identifier: "transcript", attributes: { role: "log", "aria-label": translate("Messages"), tabindex: "0" } });
 
   /** The line about the buddy. */
   private readonly buddyLine = createElement("div", { className: "buddy-line", identifier: "buddy-line", attributes: { role: "status" } });
@@ -138,7 +207,7 @@ class ConversationWindow implements OpenWindow {
   private readonly inputArea = createElement("textarea", {
     className: "message-input",
     identifier: "message-input",
-    attributes: { name: "message-input", "aria-label": "Your message", maxlength: String(MAXIMUM_TEXT_LENGTH) },
+    attributes: { name: "message-input", "aria-label": translate("Your message"), maxlength: String(LONGEST_TEXT) },
   });
 
   /** The line about Incordex. */
@@ -152,6 +221,18 @@ class ConversationWindow implements OpenWindow {
 
   /** The look of the next message. */
   private style: TextStyle = PLAIN_STYLE;
+
+  /** The visible messages and days. */
+  private readonly lineList = new KeyedList(this.transcript);
+
+  /** Tells how long the unfinished message is. */
+  private readonly lengthElement = createElement("div", { className: "length-line", identifier: "length-line", attributes: { role: "status" } });
+
+  /** The timers that keep the unfinished message. */
+  private readonly draftTimers = new Set<number>();
+
+  /** Whether the unfinished message of the last time is in the field. */
+  private isDraftShown = false;
 
   /** The buddy, once the state is known. */
   private buddy: Optional<BuddyView> = ABSENT;
@@ -179,19 +260,19 @@ class ConversationWindow implements OpenWindow {
     this.frame = createWindowFrame(context, false);
 
     // Name the window.
-    this.frame.changeTitle(`${context.screenName} - Instant Message`);
+    this.frame.changeTitle(translate("{name} - Instant Message", { name: context.screenName }));
 
     // Fill the list of faces.
-    this.smileyList.append(createElement("summary", { className: "format-button", hint: "Insert a smiley" }, [createSmiley(readElement(SMILEY_SIGNS, NOTHING))]), createElement("div", { className: "smiley-grid" }, this.createSmileyButtons()));
+    this.smileyList.append(createElement("summary", { className: "format-button", hint: translate("Insert a smiley") }, [createSmiley(readElement(SMILEY_SIGNS, NOTHING))]), createElement("div", { className: "smiley-grid" }, this.createSmileyButtons()));
 
     // The buddy may see that the person types.
     this.typingNotifier = new TypingNotifier((isTyping) => context.sendCommand({ kind: "typing", screenName: context.screenName, isTyping }));
 
     // Every change of the text counts, also with the mouse.
-    this.inputArea.addEventListener("input", () => this.typingNotifier.noteText(this.inputArea.value));
+    this.inputArea.addEventListener("input", () => this.noteTyping());
 
     // A closed window takes the sign back.
-    addEventListener("pagehide", () => this.typingNotifier.withdrawSign());
+    addEventListener("pagehide", () => this.leaveDraft());
 
     // The enter key sends.
     this.inputArea.addEventListener("keydown", (keyboardEvent) => this.handleKey(keyboardEvent));
@@ -203,6 +284,7 @@ class ConversationWindow implements OpenWindow {
       this.transcript,
       this.createFormatBar(),
       this.inputArea,
+      this.lengthElement,
       this.toolbar,
       this.statusLine,
     ]);
@@ -212,6 +294,9 @@ class ConversationWindow implements OpenWindow {
 
     // Start to write at once.
     this.inputArea.focus();
+
+    // Short messages need no counter.
+    this.showLength();
   }
 
   /**
@@ -233,6 +318,9 @@ class ConversationWindow implements OpenWindow {
     if (event.kind === "conversation" && event.screenName === this.context.screenName.toLowerCase()) {
 
       // Show the messages.
+      this.showDraft(event.draft);
+
+      // Show the lines.
       this.showMessages(event.messages);
     }
 
@@ -279,7 +367,7 @@ class ConversationWindow implements OpenWindow {
     if (this.buddy.isPresent) {
 
       // Use the spelling of the buddy list.
-      this.frame.changeTitle(`${this.buddy.value.screenName} - Instant Message`);
+      this.frame.changeTitle(translate("{name} - Instant Message", { name: this.buddy.value.screenName }));
 
       // Describe the buddy.
       this.showBuddy(this.buddy.value);
@@ -317,7 +405,7 @@ class ConversationWindow implements OpenWindow {
     if (this.isBuddyTyping) {
 
       // The dots move.
-      this.buddyLine.replaceChildren(createElement("span", { className: "typing-sign", text: `${buddy.screenName} is typing` }, createTypingDots()));
+      this.buddyLine.replaceChildren(createElement("span", { className: "typing-sign", text: translate("{name} is typing", { name: buddy.screenName }) }, createTypingDots()));
     } else {
 
       // Describe the presence.
@@ -380,24 +468,24 @@ class ConversationWindow implements OpenWindow {
     if (buddy.hasNewKey) {
 
       // Nothing is sent until the person has decided.
-      return 'A different key! Click "Get Info" to check it. Until then, your messages wait here.';
+      return translate('A different key! Click "Get Info" to check it. Until then, your messages wait here.');
     }
 
     // Without a key card, nothing can be sealed.
     if (!buddy.hasKey) {
 
       // The messages wait on this computer.
-      return "You have not met online yet. Your messages wait here until you do.";
+      return translate("You have not met online yet. Your messages wait here until you do.");
     }
 
     // Each kind of presence has its own words.
     switch (buddy.presence) {
       case "online":
-        return "Online";
+        return translate("Online");
       case "away":
-        return `Away: ${buddy.awayText}`;
+        return translate("Away: {text}", { text: buddy.awayText });
       case "offline":
-        return buddy.isBlocked ? "Blocked" : "Offline. Your messages will be waiting on Incordex.";
+        return buddy.isBlocked ? translate("Blocked") : translate("Offline. Your messages will be waiting on Incordex.");
     }
   }
 
@@ -427,13 +515,13 @@ class ConversationWindow implements OpenWindow {
 
     // Draw the buttons in the order of the original messenger.
     this.toolbar.replaceChildren(
-      createPictureButton("warn-button", "Warn", WARN_DRAWING, () => this.context.sendCommand({ kind: "warn", screenName })),
-      createPictureButton("block-button", buddy.isBlocked ? "Unblock" : "Block", BLOCK_DRAWING, () => this.context.sendCommand({ kind: buddy.isBlocked ? "unblock" : "block", screenName })),
+      createPictureButton("warn-button", translate("Warn"), WARN_DRAWING, () => this.warnBuddy()),
+      createPictureButton("block-button", buddy.isBlocked ? translate("Unblock") : translate("Block"), BLOCK_DRAWING, () => this.changeBlock(buddy.isBlocked)),
       createElement("span", { className: "toolbar-line" }),
-      ...(buddy.groupName === NO_TEXT ? [createPictureButton("add-buddy-button", "Add Buddy", ADD_DRAWING, () => this.context.openWindow({ view: "add-buddy", screenName }))] : []),
-      createPictureButton("info-button", "Get Info", INFO_DRAWING, () => this.context.openWindow({ view: "buddy-info", screenName })),
+      ...(buddy.groupName === NO_TEXT ? [createPictureButton("add-buddy-button", translate("Add Buddy"), ADD_DRAWING, () => this.context.openWindow({ view: "add-buddy", screenName }))] : []),
+      createPictureButton("info-button", translate("Get Info"), INFO_DRAWING, () => this.context.openWindow({ view: "buddy-info", screenName })),
       createElement("span", { className: "toolbar-space" }),
-      createPictureButton("send-button", "Send", SEND_DRAWING, () => this.sendMessage()),
+      createPictureButton("send-button", translate("Send"), SEND_DRAWING, () => this.sendMessage()),
     );
   }
 
@@ -463,7 +551,7 @@ class ConversationWindow implements OpenWindow {
     const isFollowing = this.transcript.scrollHeight - this.transcript.scrollTop - this.transcript.clientHeight < FOLLOWING_DISTANCE;
 
     // Draw everything, which is fast enough for this number of messages.
-    this.transcript.replaceChildren(...this.createLines());
+    this.lineList.showEntries(this.createLines());
 
     // Show the newest message.
     if (isFollowing) {
@@ -487,7 +575,7 @@ class ConversationWindow implements OpenWindow {
     const permanentCount = this.countPermanentMessages();
 
     // An empty chat needs an explanation.
-    return this.messages.length === NOTHING ? "Only the two of you can read this chat." : `Only the two of you can read this chat. ${permanentCount} of ${this.messages.length} messages saved forever.`;
+    return this.messages.length === NOTHING ? translate("Only the two of you can read this chat.") : translate("Only the two of you can read this chat. {saved} of {count} messages saved forever.", { saved: String(permanentCount), count: String(this.messages.length) });
   }
 
   /**
@@ -506,10 +594,10 @@ class ConversationWindow implements OpenWindow {
    *
    * @returns The lines.
    */
-  private createLines(): readonly HTMLElement[] {
+  private createLines(): readonly KeyedEntry[] {
 
     // A new day gets a line of its own.
-    return this.messages.flatMap((view, position) => [...this.createDayLine(view, position), this.createLine(view)]);
+    return this.messages.flatMap((view, position) => [...this.createDayLine(view, position), this.describeLine(view)]);
   }
 
   /**
@@ -519,7 +607,7 @@ class ConversationWindow implements OpenWindow {
    * @param position The position of the message.
    * @returns A list with the line, or an empty list.
    */
-  private createDayLine(view: MessageView, position: number): readonly HTMLElement[] {
+  private createDayLine(view: MessageView, position: number): readonly KeyedEntry[] {
 
     // Name the day.
     const day = describeDay(view);
@@ -528,19 +616,32 @@ class ConversationWindow implements OpenWindow {
     const isNewDay = position === NOTHING || describeDay(readElement(this.messages, position - ONE_POSITION)) !== day;
 
     // Most messages need no line.
-    return isNewDay ? [createElement("div", { className: "day-line", text: day, attributes: { "data-day": day } })] : [];
+    return isNewDay ? [{ key: day, version: day, createLine: () => createElement("div", { className: "day-line", text: day, attributes: { "data-day": day } }), refreshLine: keepLine }] : [];
   }
 
   /**
-   * Draws one message.
+   * Describes a message for the list. Its sign changes without a new line, so that marked text stays marked.
    *
    * @param view The message.
    * @returns The line.
    */
-  private createLine(view: MessageView): HTMLElement {
+  private describeLine(view: MessageView): KeyedEntry {
 
     // Use the spelling of the buddy list.
-    const buddyName = this.buddy.isPresent ? this.buddy.value.screenName : this.context.screenName;
+    const writerName = view.isOwn ? this.ownName : this.buddy.isPresent ? this.buddy.value.screenName : this.context.screenName;
+
+    // The words never change afterwards.
+    return { key: view.message.identifier, version: writerName, createLine: () => this.createLine(view, writerName), refreshLine: (line) => showPlace(line, view) };
+  }
+
+  /**
+   * Draws a message.
+   *
+   * @param view The message.
+   * @param writerName The name in front of the words.
+   * @returns The line.
+   */
+  private createLine(view: MessageView, writerName: string): HTMLElement {
 
     // The words have the look that the writer chose.
     const words = createElement("span", { className: "message-words" }, createTextWithSmileys(view.message.text));
@@ -548,18 +649,171 @@ class ConversationWindow implements OpenWindow {
     // Apply the look.
     applyStyle(words, view.message.style);
 
-    // Name the block of a permanent message.
-    const stateHint = view.state === "permanent" ? `${STATE_HINTS.permanent} in Incordex block ${view.blockHeight}.` : STATE_HINTS[view.state];
-
     // The small block shows where the message is.
-    return createElement("div", { className: "message", attributes: { "data-message-id": view.message.identifier } }, [
-      createElement("span", { className: `place place-${view.state}`, hint: stateHint, attributes: { role: "img", "aria-label": stateHint } }),
-      createElement("span", { className: view.isOwn ? "own-name" : "buddy-name", text: view.isOwn ? this.ownName : buddyName }, [
+    const line = createElement("div", { className: "message", attributes: { "data-message-id": view.message.identifier } }, [
+      createElement("span", { className: "place", attributes: { role: "img" } }),
+      createElement("span", { className: view.isOwn ? "own-name" : "buddy-name", text: writerName }, [
         createElement("span", { className: "message-time", text: ` (${TIME_FORMAT.format(view.message.sentAt)})` }),
         document.createTextNode(": "),
       ]),
       words,
     ]);
+
+    // The right mouse button offers what one can do with a message.
+    attachContextMenu(line, () => this.listMessageEntries(view));
+
+    // Return the finished line.
+    return line;
+  }
+
+  /**
+   * Lists what one can do with a message.
+   *
+   * @param view The message.
+   * @returns The lines of the menu.
+   */
+  private listMessageEntries(view: MessageView): readonly MenuEntry[] {
+
+    // Marked text is more important than the whole message.
+    const markedText = String(getSelection() ?? NO_TEXT);
+
+    // Offer the marked text only when there is some.
+    return [
+      ...(markedText === NO_TEXT ? [] : [createEntry(translate("Copy Marked Text"), () => copyText(markedText))]),
+      createEntry(translate("Copy Message"), () => copyText(view.message.text)),
+      separateEntry(createEntry(translate("Get Buddy Info"), () => this.context.openWindow({ view: "buddy-info", screenName: this.context.screenName }))),
+    ];
+  }
+
+  /**
+   * Asks before the buddy is warned, because nobody can take a warning back.
+   *
+   * @returns Nothing.
+   */
+  private warnBuddy(): void {
+
+    // Read the name.
+    const { screenName } = this.context;
+
+    // Everybody sees the level.
+    askFirst(translate("Warn {name}? All buddies of {name} see the higher warning level, and nobody can take it back.", { name: screenName }), translate("Warn"), () =>
+      this.context.sendCommand({ kind: "warn", screenName }),
+    );
+  }
+
+  /**
+   * Blocks the buddy or ends that, and offers the way back.
+   *
+   * @param isBlocked Whether the buddy is blocked now.
+   * @returns Nothing.
+   */
+  private changeBlock(isBlocked: boolean): void {
+
+    // Read the name.
+    const { screenName } = this.context;
+
+    // Do it at once.
+    this.context.sendCommand({ kind: isBlocked ? "unblock" : "block", screenName });
+
+    // A wrong click is easy to repair.
+    showToast(isBlocked ? translate("{name} can write to you again.", { name: screenName }) : translate("You have blocked {name}.", { name: screenName }), translate("Undo"), () =>
+      this.context.sendCommand({ kind: isBlocked ? "block" : "unblock", screenName }),
+    );
+  }
+
+  /**
+   * Shows a message that was not finished the last time.
+   *
+   * @param draft The words so far.
+   * @returns Nothing.
+   */
+  private showDraft(draft: string): void {
+
+    // Only a window that has just opened needs it.
+    if (!this.isDraftShown) {
+
+      // Later events repeat what this window has sent.
+      this.isDraftShown = true;
+
+      // The person can be faster than the desk.
+      this.inputArea.value = this.inputArea.value === NO_TEXT ? draft : this.inputArea.value;
+
+      // Long drafts need a counter.
+      this.showLength();
+    }
+  }
+
+  /**
+   * Reacts to every change of the unfinished message.
+   *
+   * @returns Nothing.
+   */
+  private noteTyping(): void {
+
+    // The buddy may see it.
+    this.typingNotifier.noteText(this.inputArea.value);
+
+    // Long texts become several messages.
+    this.showLength();
+
+    // Wait until the person pauses.
+    clearTimers(this.draftTimers);
+
+    // Keep the words.
+    this.draftTimers.add(window.setTimeout(() => this.keepDraft(), DRAFT_PAUSE_IN_MILLISECONDS));
+  }
+
+  /**
+   * Keeps the unfinished message.
+   *
+   * @returns Nothing.
+   */
+  private keepDraft(): void {
+
+    // The timers have done their work.
+    clearTimers(this.draftTimers);
+
+    // The desk seals it like everything else.
+    this.context.sendCommand({ kind: "keep-draft", screenName: this.context.screenName, text: this.inputArea.value });
+  }
+
+  /**
+   * Does the last things before the window closes.
+   *
+   * @returns Nothing.
+   */
+  private leaveDraft(): void {
+
+    // The buddy does not have to wait for more words.
+    this.typingNotifier.withdrawSign();
+
+    // The last words may not be kept yet.
+    if (this.draftTimers.size > NOTHING) {
+
+      // Keep them.
+      this.keepDraft();
+    }
+  }
+
+  /**
+   * Shows how many messages a long text becomes.
+   *
+   * @returns Nothing.
+   */
+  private showLength(): void {
+
+    // Read the text.
+    const { length } = this.inputArea.value;
+
+    // Most messages are short.
+    this.lengthElement.hidden = length < COUNTER_START;
+
+    // Count the parts.
+    const partCount = splitLongText(this.inputArea.value).length;
+
+    // Explain what happens.
+    this.lengthElement.textContent =
+      partCount > ONE_POSITION ? translate("Goes out as {count} messages", { count: String(partCount) }) : translate("{count} characters left in this message", { count: String(MAXIMUM_TEXT_LENGTH - length) });
   }
 
   /**
@@ -574,14 +828,14 @@ class ConversationWindow implements OpenWindow {
 
     // The words are the ones that everybody remembers.
     return createMenuBar([
-      { label: "File", entries: [{ label: "Close", handleClick: this.context.closeWindow }] },
-      { label: "View", entries: [{ label: "Show or Hide Times", handleClick: () => this.toggleTimes() }] },
+      { label: translate("File"), createEntries: () => [createEntry(translate("Close"), this.context.closeWindow)] },
+      { label: translate("View"), createEntries: () => [createCheckEntry(translate("Times"), !this.transcript.classList.contains("without-times"), () => this.toggleTimes())] },
       {
-        label: "People",
-        entries: [
-          { label: "Get Buddy Info", handleClick: () => this.context.openWindow({ view: "buddy-info", screenName }) },
-          { label: "Add to Buddy List...", handleClick: () => this.context.openWindow({ view: "add-buddy", screenName }) },
-          { label: "Send Postage...", handleClick: () => this.context.openWindow({ view: "postage", screenName }) },
+        label: translate("People"),
+        createEntries: () => [
+          createEntry(translate("Get Buddy Info"), () => this.context.openWindow({ view: "buddy-info", screenName })),
+          createEntry(translate("Add to Buddy List..."), () => this.context.openWindow({ view: "add-buddy", screenName })),
+          createEntry(translate("Send Postage..."), () => this.context.openWindow({ view: "postage", screenName })),
         ],
       },
     ]);
@@ -606,7 +860,7 @@ class ConversationWindow implements OpenWindow {
   private createFormatBar(): HTMLElement {
 
     // The native control shows the colors in a list.
-    const colorSelect = createElement("select", { className: "color-select", identifier: "color-select", hint: "Text color", attributes: { name: "color-select", "aria-label": "Text color" } }, this.createColorOptions());
+    const colorSelect = createElement("select", { className: "color-select", identifier: "color-select", hint: translate("Text color"), attributes: { name: "color-select", "aria-label": translate("Text color") } }, this.createColorOptions());
 
     // Use the chosen color.
     colorSelect.addEventListener("change", () => {
@@ -621,9 +875,9 @@ class ConversationWindow implements OpenWindow {
     // The three switches come first.
     return createElement("div", { className: "format-bar", identifier: "format-bar" }, [
       colorSelect,
-      this.createStyleButton("isBold", "B", "Bold"),
-      this.createStyleButton("isItalic", "I", "Italic"),
-      this.createStyleButton("isUnderlined", "U", "Underlined"),
+      this.createStyleButton("isBold", "bold", "B", translate("Bold")),
+      this.createStyleButton("isItalic", "italic", "I", translate("Italic")),
+      this.createStyleButton("isUnderlined", "underlined", "U", translate("Underlined")),
       this.smileyList,
     ]);
   }
@@ -643,14 +897,15 @@ class ConversationWindow implements OpenWindow {
    * Creates a switch for the look.
    *
    * @param styleSwitch What to switch.
+   * @param styleName The name for the style sheet.
    * @param letter The letter on the button.
    * @param hint The explanation.
    * @returns The button.
    */
-  private createStyleButton(styleSwitch: StyleSwitch, letter: string, hint: string): HTMLButtonElement {
+  private createStyleButton(styleSwitch: StyleSwitch, styleName: string, letter: string, hint: string): HTMLButtonElement {
 
     // The button stays down while the switch is on.
-    const styleButton = createButton({ className: `format-button format-${hint.toLowerCase()}`, identifier: `${hint.toLowerCase()}-button`, text: letter, hint, attributes: { "aria-pressed": "false" } }, () => {
+    const styleButton = createButton({ className: `format-button format-${styleName}`, identifier: `${styleName}-button`, text: letter, hint, attributes: { "aria-pressed": "false" } }, () => {
 
       // Turn the switch.
       this.changeStyle({ [styleSwitch]: !this.style[styleSwitch] });
@@ -730,23 +985,41 @@ class ConversationWindow implements OpenWindow {
   }
 
   /**
+   * Sends the parts of a text.
+   *
+   * @param texts The parts in order.
+   * @returns Nothing.
+   */
+  private sendTexts(texts: readonly string[]): void {
+
+    // Every part is a message of its own.
+    texts.forEach((text) => this.context.sendCommand({ kind: "send-message", screenName: this.context.screenName, text, style: this.style }));
+  }
+
+  /**
    * Sends the message.
    *
    * @returns Nothing.
    */
   private sendMessage(): void {
 
-    // Spaces alone say nothing.
-    const text = this.inputArea.value.trim();
+    // Long texts become several messages. Spaces alone say nothing.
+    const texts = splitLongText(this.inputArea.value);
 
     // Ignore an empty message.
-    if (text !== NO_TEXT) {
+    if (texts.length > NOTHING) {
 
       // Seal, send and save.
-      this.context.sendCommand({ kind: "send-message", screenName: this.context.screenName, text, style: this.style });
+      this.sendTexts(texts);
 
       // Make room for the next message.
       this.inputArea.value = NO_TEXT;
+
+      // Nothing is left to keep.
+      this.keepDraft();
+
+      // The counter starts again.
+      this.showLength();
 
       // The message ends the sign.
       this.typingNotifier.noteSending();
