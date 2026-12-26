@@ -76,6 +76,12 @@ const LONG_TEXT_LENGTH = 1_000;
 /** A text that needs several lines on IRC. */
 const LONG_TEXT = "ä".repeat(LONG_TEXT_LENGTH);
 
+/** A file that needs two parts. */
+const LARGE_FILE_BYTE_LENGTH = 600_000;
+
+/** Fills the large file. */
+const LARGE_FILE_FILLING = 7;
+
 /** One person with a desk of their own. */
 class Person {
 
@@ -298,6 +304,53 @@ class Person {
 
     // Leave out all other events.
     return this.events.flatMap((event) => (event.kind === "pictures" ? event.pictures : []));
+  }
+
+  /**
+   * Asks for a photo until it has arrived.
+   *
+   * @param buddyName The chat.
+   * @param identifier The message with the photo.
+   * @returns A promise that resolves when the window can draw it.
+   */
+  async waitForPhoto(buddyName: string, identifier: string): Promise<void> {
+
+    // Forget older answers.
+    const firstEvent = this.events.length;
+
+    // Ask for it, as the window does.
+    await this.run({ kind: "load-photo", screenName: buddyName, identifier });
+
+    // Wait for the answer.
+    await this.waitUntil("an answer about the photo", () => this.readPhotoAnswer(firstEvent) !== "");
+
+    // A block takes some time.
+    if (this.readPhotoAnswer(firstEvent) === "late") {
+
+      // Do not ask all the time.
+      await Bun.sleep(LOOK_PAUSE_IN_MILLISECONDS);
+
+      // Ask again.
+      return this.waitForPhoto(buddyName, identifier);
+    }
+
+    // The window draws it now.
+    expect(this.readPhotoAnswer(firstEvent)).toBe("shown");
+  }
+
+  /**
+   * Reads the answer to a question about a photo.
+   *
+   * @param firstEvent The position of the first event that counts.
+   * @returns The outcome, or an empty text.
+   */
+  private readPhotoAnswer(firstEvent: number): string {
+
+    // Look only at new events.
+    const answer = findFirst(this.events.slice(firstEvent), (event) => event.kind === "photo-loaded");
+
+    // The answer may be on its way.
+    return answer.isPresent && answer.value.kind === "photo-loaded" ? answer.value.outcome : "";
   }
 
   /**
@@ -647,4 +700,62 @@ test.skipIf(!hasIrcServer)("two buddies chat live and offline, and the recovery 
 
   // Leave.
   newAlice.desk.close();
+}, TEST_LIMIT_IN_MILLISECONDS);
+
+// Photos and files lie on Incordex, and the message only carries their key.
+test.skipIf(!hasIrcServer)("a photo and a large file arrive through Incordex, and nobody else can read them", async () => {
+
+  // The sender.
+  const sender = new Person("PhotoFan");
+
+  // The receiver.
+  const receiver = new Person("Admirer");
+
+  // Both create a screen name.
+  await Promise.all([sender.join(), receiver.join()]);
+
+  // The sender needs coins.
+  readElement(incordexWorlds, FIRST_POSITION).mineFor(sender.readSnapshot().archive.walletAddress);
+
+  // Both know each other.
+  await Promise.all([sender.run({ kind: "add-buddy", screenName: "Admirer", groupName: "Buddies" }), receiver.run({ kind: "add-buddy", screenName: "PhotoFan", groupName: "Buddies" })]);
+
+  // The cabinet has to be there before the price is known.
+  await sender.waitUntil("a cabinet", () => sender.readSnapshot().archive.state === "ready" && sender.readFirstBuddy().hasKey);
+
+  // The window asks for the price.
+  await sender.run({ kind: "price-file", byteLength: LARGE_FILE_BYTE_LENGTH });
+
+  // It is known, and there are enough coins.
+  await sender.waitUntil("the price", () => sender.events.some((event) => event.kind === "file-priced" && event.isAffordable && event.priceText !== ""));
+
+  // Send a photo with words.
+  await sender.run({ kind: "send-file", screenName: "Admirer", text: "look at this", style: PLAIN_STYLE, reference: "", fileName: "../cat.jpg", content: ALICE_PICTURE });
+
+  // The words arrive at once.
+  await receiver.waitUntil("the message", () => listTexts(receiver.readMessages("PhotoFan")).includes("look at this"));
+
+  // Read the message.
+  const { message } = readElement(receiver.readMessages("PhotoFan"), FIRST_POSITION);
+
+  // The name is safe.
+  expect(message).toMatchObject({ kind: "file" });
+
+  // Nobody can choose a directory on another computer.
+  expect(message.details).toContain('"name":"_cat.jpg"');
+
+  // The photo follows with the next blocks.
+  await receiver.waitForPhoto("PhotoFan", message.identifier);
+
+  // Send a file with two parts.
+  await sender.run({ kind: "send-file", screenName: "Admirer", text: "", style: PLAIN_STYLE, reference: "", fileName: "notes.bin", content: encodePicture(new Uint8Array(LARGE_FILE_BYTE_LENGTH).fill(LARGE_FILE_FILLING)) });
+
+  // Both parts have to be in the cabinet.
+  await sender.waitUntil("everything is saved", () => sender.readMessages("Admirer").length === TWO_MESSAGES && areAllPermanent(sender.readMessages("Admirer")));
+
+  // Leave.
+  sender.desk.close();
+
+  // The receiver leaves too.
+  receiver.desk.close();
 }, TEST_LIMIT_IN_MILLISECONDS);

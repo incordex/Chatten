@@ -32,6 +32,12 @@ import type { NodeConnection } from "./node-connection.ts";
 /** The value of the beacon coin. One unit is the smallest possible coin. */
 const BEACON_AMOUNT = 1n;
 
+/** The number of hexadecimal digits in the name of a drawer. */
+const SLOT_TEXT_LENGTH = 64;
+
+/** A drawer that nobody uses. It only serves for finding out a price. */
+const ANY_SLOT = "0".repeat(SLOT_TEXT_LENGTH);
+
 /** The cabinet is the first and only contract call of its transaction. */
 const CABINET_CALL_INDEX = 0;
 
@@ -480,6 +486,26 @@ export class ArchiveClient {
 
     // The questions can run at the same time.
     return Promise.all(payloadFactories.map((createPayload) => this.priceCall(createPayload, status)));
+  }
+
+  /**
+   * Finds out what it costs to keep something forever.
+   *
+   * @param cabinetAddress The cabinet of the person.
+   * @param byteLength The number of bytes.
+   * @param partCount The number of drawers that they need.
+   * @returns A promise of the price in units.
+   */
+  async estimatePostage(cabinetAddress: string, byteLength: number, partCount: number): Promise<bigint> {
+
+    // Read the prices.
+    const status = await this.readStatus();
+
+    // Try to fill a drawer that nobody uses. The simulation changes nothing.
+    const { gasFee } = await this.priceCall(createFilling(cabinetAddress, ANY_SLOT, ANY_SLOT), status);
+
+    // The bytes and the work are paid separately.
+    return BigInt(byteLength) * status.storageFeePerByte + BigInt(partCount) * (gasFee + MINER_TIP);
   }
 
   /**

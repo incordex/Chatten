@@ -18,6 +18,8 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - **Every text goes through `translate`.** Write it in English with names in braces, also in the desk.
 - **Lists use `KeyedList`.** Never draw a whole list again, because marked text and the focus get lost.
 - **Two formats for messages.** Plain words use whisper 1 and page version 1, which every version can read. Answers, reactions and everything else with special parts use whisper 8 and page version 2. The numbers of the kinds of messages are in `chat-message.ts` and are taken forever.
+- **Files have their own lanes.** `file-keeper.ts` finds them, the postman brings one part with each transaction, and `waitingFiles` in the state remembers how far they are. A sealed copy lies in `files/` beside the state.
+- **Facts about files come from other people.** Only `readFileFacts` may read them. It checks sizes and cleans names, and `isPromisedPhoto` checks the bytes before a window draws them.
 - **Reactions are messages too.** They are sealed, saved and paid like words. The newest reaction of a person counts, and an empty one takes it back.
 - **Strangers learn nothing.** Before `isAccepted` is set, the desk sends no receipts, typing signs or pictures.
 - **Old saved lists have fewer facts.** `diary.ts` fills in what is missing. Every new fact needs a value there.

@@ -5,12 +5,19 @@
 // The native tools for files, and the chat.
 import { existsSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import type { StoredContact, StoredMessage } from "@chatten/account-store";
 import type { SaveChatCommand } from "@chatten/desk-protocol";
+import { summarizeMessage } from "@chatten/messages";
 
 /** Where people look for files from programs. */
 const DOWNLOAD_DIRECTORY = "Downloads";
+
+/** The number of names that were taken before the search. */
+const FIRST_ATTEMPT = 0;
+
+/** The distance to the next name. */
+const ONE_STEP = 1;
 
 /** Only the owner may read the file. */
 const PRIVATE_FILE_MODE = 0o600;
@@ -59,7 +66,7 @@ interface FileLine {
 function describeLine(storedMessage: StoredMessage, ownName: string, buddyName: string): FileLine {
 
   // The clock of this computer decides about the time.
-  return { writerName: storedMessage.isOwn ? ownName : buddyName, time: new Date(storedMessage.message.sentAt).toLocaleString(), text: storedMessage.message.text, isOwn: storedMessage.isOwn };
+  return { writerName: storedMessage.isOwn ? ownName : buddyName, time: new Date(storedMessage.message.sentAt).toLocaleString(), text: summarizeMessage(storedMessage.message), isOwn: storedMessage.isOwn };
 }
 
 /**
@@ -132,6 +139,59 @@ export function createChatText(ownName: string, contact: StoredContact, format: 
 }
 
 /**
+ * Finds the directory for files from programs.
+ *
+ * @returns The path.
+ */
+function findDownloads(): string {
+
+  // Most systems have this directory.
+  const downloadPath = join(homedir(), DOWNLOAD_DIRECTORY);
+
+  // Everybody has a home.
+  return existsSync(downloadPath) ? downloadPath : homedir();
+}
+
+/**
+ * Finds a name that no other file has.
+ *
+ * @param directoryPath The directory.
+ * @param fileName The wanted name, which is safe.
+ * @param attempt The number of names that were taken.
+ * @returns The path of the new file.
+ */
+function findFreePath(directoryPath: string, fileName: string, attempt: number): string {
+
+  // Take the name apart, because the end tells what kind of file it is.
+  const { name, ext } = parse(fileName);
+
+  // The first attempt has no number.
+  const filePath = join(directoryPath, attempt === FIRST_ATTEMPT ? fileName : `${name} (${attempt})${ext}`);
+
+  // Never replace a file of the person.
+  return existsSync(filePath) ? findFreePath(directoryPath, fileName, attempt + ONE_STEP) : filePath;
+}
+
+/**
+ * Writes a photo or a file from a chat into the downloads.
+ *
+ * @param fileName The name, which is safe.
+ * @param fileBytes The bytes.
+ * @returns The path of the file.
+ */
+export function writeReceivedFile(fileName: string, fileBytes: Uint8Array): string {
+
+  // Look for a free name.
+  const filePath = findFreePath(findDownloads(), fileName, FIRST_ATTEMPT);
+
+  // The file is never opened by Chatten.
+  writeFileSync(filePath, fileBytes, { mode: PRIVATE_FILE_MODE });
+
+  // The person wants to find it.
+  return filePath;
+}
+
+/**
  * Writes a chat into a file.
  *
  * @param ownName The owner of the file.
@@ -141,14 +201,11 @@ export function createChatText(ownName: string, contact: StoredContact, format: 
  */
 export function writeChatFile(ownName: string, contact: StoredContact, format: SaveChatCommand["format"]): string {
 
-  // Most systems have this directory.
-  const downloadPath = join(homedir(), DOWNLOAD_DIRECTORY);
-
   // The time makes the name unique.
   const fileName = `Chatten ${contact.screenName} ${new Date().toISOString().replaceAll(TIME_SIGNS, "-")}.${format === "text" ? "txt" : "html"}`;
 
   // Choose the directory.
-  const filePath = join(existsSync(downloadPath) ? downloadPath : homedir(), fileName);
+  const filePath = join(findDownloads(), fileName);
 
   // Write everything at once.
   writeFileSync(filePath, createChatText(ownName, contact, format), { mode: PRIVATE_FILE_MODE });

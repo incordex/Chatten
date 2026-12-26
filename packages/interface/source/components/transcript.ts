@@ -3,7 +3,8 @@
  */
 
 // The protocol, the elements and the times.
-import type { MessageState, MessageView, ReactionView } from "@chatten/desk-protocol";
+import type { MessageState, MessageView, PhotoLoadedEvent, ReactionView } from "@chatten/desk-protocol";
+import { summarizeMessage } from "@chatten/messages";
 import { ABSENT, createPresent, findFirst, type Optional, readElement } from "@incordex/primitives";
 import { removeElements, takeFirst } from "../foundation/element-lists.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
@@ -12,6 +13,7 @@ import { translate } from "../foundation/language.ts";
 import { followPreferences, messageLayout, type Wallpaper } from "../foundation/preferences.ts";
 import { describeDay, describeExactTime, describeTime, nameDay } from "../foundation/times.ts";
 import { attachContextMenu } from "./context-menu.ts";
+import { type FileActions, FileShelf } from "./file-message.ts";
 import type { MenuEntry } from "./menu-list.ts";
 import { createMessageText } from "./message-text.ts";
 import { createPortrait } from "./portrait.ts";
@@ -54,12 +56,18 @@ export interface TranscriptActions {
   /** Asks for all messages of the past. */
   readonly showHistory: () => void;
 
+  /** What photos and files can ask for. */
+  readonly files: FileActions;
+
   /** The person has seen all messages. */
   readonly noteReading: () => void;
 }
 
 /** No text. */
 const NO_TEXT = "";
+
+/** The kinds of messages that this version can show. */
+const KNOWN_KINDS: ReadonlySet<string> = new Set(["text", "file"]);
 
 /** The number of elements in an empty list. */
 const NOTHING = 0;
@@ -234,6 +242,9 @@ export class Transcript {
   /** What the messages can ask for. */
   private readonly actions: TranscriptActions;
 
+  /** Shows photos and files. */
+  private readonly fileShelf: FileShelf;
+
   /** The messages that are shown. */
   private messages: readonly MessageView[] = [];
 
@@ -267,6 +278,9 @@ export class Transcript {
 
     // Keep the actions.
     this.actions = actions;
+
+    // Photos and files have their own rules.
+    this.fileShelf = new FileShelf(this.lines, actions.files);
 
     // The button floats above the lines.
     this.newestButton = createButton({ className: "newest-button", identifier: "newest-button" }, () => this.showNewest());
@@ -330,6 +344,18 @@ export class Transcript {
 
     // Perhaps everything is read now.
     this.notePlace();
+  }
+
+  /**
+   * Receives a photo.
+   *
+   * @param event The answer of the desk.
+   * @returns Nothing.
+   */
+  showPhoto(event: PhotoLoadedEvent): void {
+
+    // The shelf finds the frame.
+    this.fileShelf.showPhoto(event);
   }
 
   /**
@@ -509,7 +535,7 @@ export class Transcript {
 
     // It can be older than everything here.
     return quotedView.isPresent
-      ? `${this.nameWriter(quotedView.value)}: ${quotedView.value.message.text.slice(NOTHING, QUOTE_LENGTH)}`
+      ? `${this.nameWriter(quotedView.value)}: ${summarizeMessage(quotedView.value.message).slice(NOTHING, QUOTE_LENGTH)}`
       : translate("An earlier message");
   }
 
@@ -885,7 +911,17 @@ export class Transcript {
   private createWords(view: MessageView): readonly Node[] {
 
     // A newer version can send things that this one does not know.
-    return view.message.kind === "unknown" ? [document.createTextNode(translate("This message needs a newer version of Chatten."))] : createMessageText(view.message.text, this.actions.openLink);
+    const fileContent = view.message.kind === "file" ? this.fileShelf.createContent(view) : [];
+
+    // The same counts for a file with facts that make no sense.
+    if (!KNOWN_KINDS.has(view.message.kind) || (view.message.kind === "file" && fileContent.length === NOTHING)) {
+
+      // Say so instead of showing nothing.
+      return [document.createTextNode(translate("This message needs a newer version of Chatten."))];
+    }
+
+    // Words can come with a photo.
+    return [...fileContent, ...createMessageText(view.message.text, this.actions.openLink)];
   }
 
   /**

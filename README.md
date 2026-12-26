@@ -31,6 +31,8 @@ A buddy who is offline finds your messages in your cabinet at the next sign-on.
 
 **Pictures and typing.** Everybody can choose a small round picture. Buddies get it sealed over IRC, and only your own copy is saved on Incordex. While you type, your buddy sees it. Nothing of that is kept, and Setup turns it off.
 
+**Photos and files.** Choose, drop or paste them. Chatten shows the price first, and then keeps them sealed on Incordex like everything else. Photos lose the place where they were taken.
+
 **Always there.** Closing the buddy list leaves Chatten in the tray, and a notification tells you who wrote. Chatten can start with the computer and stay signed on. The password lies in the safe store of your system then.
 
 ## Try it
@@ -102,5 +104,5 @@ This runs the types, the coding rules and the tests. The tests of the whole prog
 - **The first contact is trusted.** Compare the safety number in "Buddy Info" on the phone to be sure that nobody sits in between. Chatten warns you when the key of a buddy changes.
 - **The IRC server knows who talks to whom and when.** It does not know what is said.
 - **The node sees which wallet pays.** Use your own node.
-- **Two people per chat.** There are no chat rooms and no file transfers.
+- **Two people per chat.** There are no chat rooms yet.
 - **One computer at a time.** Signing on twice with the same name is not supported yet.

@@ -4,12 +4,13 @@
 
 // The controls, the drawings and the state.
 import type { ArchiveState, BuddyView, DeskEvent, DeskSnapshot, MessageView } from "@chatten/desk-protocol";
-import { MAXIMUM_TEXT_LENGTH, splitLongText, type TextStyle } from "@chatten/messages";
+import { type FileFacts, MAXIMUM_TEXT_LENGTH, splitLongText, summarizeMessage, type TextStyle } from "@chatten/messages";
 import { ABSENT, createPresent, type Optional, readElement } from "@incordex/primitives";
 import { askFirst, showMessageBox, showToast } from "../components/boxes.ts";
 import { createPictureButton, createTextButton } from "../components/controls.ts";
-import { ADD_DRAWING, BLOCK_DRAWING, INFO_DRAWING, SEND_DRAWING, WARN_DRAWING } from "../components/drawings.ts";
+import { ADD_DRAWING, BLOCK_DRAWING, INFO_DRAWING, PHOTO_DRAWING, SEND_DRAWING, WARN_DRAWING } from "../components/drawings.ts";
 import { createEmojiPicker, createEmojiRow, readRecentEmoji, rememberEmoji } from "../components/emoji-picker.ts";
+import { carriesFiles, FileOffer, listChosenFiles, listTransferredFiles } from "../components/file-offer.ts";
 import { createCheckEntry, createEntry, type MenuEntry, separateEntry } from "../components/menu-list.ts";
 import { createMenuBar } from "../components/menu-bar.ts";
 import { createPortrait } from "../components/portrait.ts";
@@ -22,8 +23,9 @@ import { STATE_HINTS, Transcript, type TranscriptActions } from "../components/t
 import { createWallpaperFields } from "../components/wallpaper-fields.ts";
 import { createWindowFrame, type WindowFrame } from "../components/window-frame.ts";
 import { clearTimers } from "../foundation/element-lists.ts";
-import { createButton, createElement } from "../foundation/elements.ts";
+import { createButton, createDrawing, createElement } from "../foundation/elements.ts";
 import { nameBuddy } from "../foundation/buddy-names.ts";
+import type { PreparedFile } from "../foundation/file-reader.ts";
 import { translate } from "../foundation/language.ts";
 import { describeLastSeen } from "../foundation/times.ts";
 import { findWallpaper, isSwitchedOn } from "../foundation/preferences.ts";
@@ -53,6 +55,9 @@ const LONGEST_TEXT = 16_384;
 
 /** The dots behind the sign that somebody types. */
 const TYPING_DOTS: readonly string[] = ["first", "second", "third"];
+
+/** Marks the messages while a file hovers over them. */
+const DROP_CLASS = "is-drop-place";
 
 /** The switches for the look of a message. */
 type StyleSwitch = "isBold" | "isItalic" | "isUnderlined";
@@ -160,6 +165,13 @@ class ChatView implements ChatPage {
   /** The line above the text field while the person answers a message. */
   private readonly replyBar = createElement("div", { className: "reply-bar", identifier: "reply-bar" });
 
+  /** The photo or the file that is not sent yet. */
+  private readonly fileOffer = new FileOffer({
+    askPrice: (byteLength) => this.context.sendCommand({ kind: "price-file", byteLength }),
+    showPostage: () => this.context.openWindow({ view: "saving", screenName: NO_TEXT }),
+    handleChange: () => this.inputArea.focus(),
+  });
+
   /** The messages. */
   private readonly transcript: Transcript;
 
@@ -253,6 +265,9 @@ class ChatView implements ChatPage {
     // Every chat has a background of its own.
     this.transcript.showWallpaper(findWallpaper(context.screenName).read());
 
+    // Photos and files can come from everywhere.
+    this.acceptFiles();
+
     // The enter key sends.
     this.inputArea.addEventListener("keydown", (keyboardEvent) => this.handleKey(keyboardEvent));
 
@@ -265,6 +280,7 @@ class ChatView implements ChatPage {
       this.transcript.element,
       this.createFormatBar(),
       this.replyBar,
+      this.fileOffer.element,
       this.inputArea,
       this.lengthElement,
       this.toolbar,
@@ -329,6 +345,20 @@ class ChatView implements ChatPage {
     }
 
     // The buddy starts or stops to type.
+    if (event.kind === "photo-loaded") {
+
+      // The frame waits for it.
+      this.transcript.showPhoto(event);
+    }
+
+    // The bar shows the price before anything is sent.
+    if (event.kind === "file-priced") {
+
+      // Only one file waits here.
+      this.fileOffer.showPrice(event);
+    }
+
+    // The buddy writes, or has stopped.
     if (event.kind === "typing" && event.screenName === this.context.screenName.toLowerCase()) {
 
       // Show or hide the sign.
@@ -460,8 +490,37 @@ class ChatView implements ChatPage {
       offerReactions: (view, anchor) => this.offerReactions(view, anchor),
       react: (view, emoji) => this.context.sendCommand({ kind: "react", screenName, reference: view.message.identifier, emoji }),
       showHistory: () => this.context.sendCommand({ kind: "show-history", screenName }),
+      files: {
+        loadPhoto: (identifier) => this.context.sendCommand({ kind: "load-photo", screenName, identifier }),
+        saveFile: (identifier, facts) => this.saveFile(identifier, facts),
+        areWelcome: () => this.buddy.isPresent && !this.buddy.value.isRequest,
+      },
       noteReading: () => this.context.sendCommand({ kind: "mark-read", screenName, isBuddyTold: isSwitchedOn("readSigns") }),
     };
+  }
+
+  /**
+   * Saves a file in the downloads.
+   *
+   * @param identifier The message with the file.
+   * @param facts What the message says about the file.
+   * @returns Nothing.
+   */
+  private saveFile(identifier: string, facts: FileFacts): void {
+
+    // The command is the same in both cases.
+    const save = (): void => this.context.sendCommand({ kind: "save-file", screenName: this.context.screenName, identifier });
+
+    // A photo that is visible cannot do any harm.
+    if (facts.isPhoto) {
+
+      // Save it at once.
+      save();
+    } else {
+
+      // Files can be programs.
+      askFirst(translate("Save {name} in your downloads? Open it only if you trust {buddy}.", { name: facts.name, buddy: this.context.screenName }), translate("Save"), save);
+    }
   }
 
   /**
@@ -811,7 +870,7 @@ class ChatView implements ChatPage {
       ...(markedText === NO_TEXT ? [] : [createEntry(translate("Copy Marked Text"), () => copyText(markedText))]),
       createEntry(translate("Reply"), () => this.startReply(view)),
       createEntry(translate("React..."), () => this.offerReactions(view, this.inputArea)),
-      separateEntry(createEntry(translate("Copy Message"), () => copyText(view.message.text))),
+      separateEntry(createEntry(translate("Copy Message"), () => copyText(summarizeMessage(view.message)))),
       createEntry(translate("Message Details..."), () => showMessageDetails(view)),
       separateEntry(createEntry(translate("Get Buddy Info"), () => this.context.openWindow({ view: "buddy-info", screenName: this.context.screenName }))),
     ];
@@ -1057,7 +1116,92 @@ class ChatView implements ChatPage {
       this.createStyleButton("isUnderlined", "underlined", "U", translate("Underlined")),
       smileyButton,
       emojiButton,
+      ...this.createFileControls(),
     ]);
+  }
+
+  /**
+   * Creates the button for photos and files.
+   *
+   * @returns The button and its hidden field.
+   */
+  private createFileControls(): readonly HTMLElement[] {
+
+    // The browser opens the window of the system.
+    const fileField = createElement("input", { className: "hidden-field", identifier: "chat-file", attributes: { name: "chat-file", type: "file", "aria-label": translate("Photo or file"), tabindex: "-1" } });
+
+    // Something was chosen.
+    fileField.addEventListener("change", () => {
+
+      // Show it with its price.
+      this.fileOffer.offer(listChosenFiles(fileField));
+
+      // The same file can be chosen again.
+      fileField.value = NO_TEXT;
+    });
+
+    // The button looks like the others.
+    return [createButton({ className: "format-button", identifier: "file-button", hint: translate("Send a photo or a file") }, () => fileField.click(), [createDrawing(PHOTO_DRAWING, "format-drawing")]), fileField];
+  }
+
+  /**
+   * Lets people drop and paste photos and files.
+   *
+   * @returns Nothing.
+   */
+  private acceptFiles(): void {
+
+    // A pasted photo is a file too.
+    this.inputArea.addEventListener("paste", (clipboardEvent) => this.takeFiles(clipboardEvent));
+
+    // Without this, the web view would open the file.
+    document.addEventListener("dragover", (dragEvent) => {
+
+      // Show that something can be dropped here.
+      dragEvent.preventDefault();
+
+      // Only files are welcome, and only in the chat that is visible.
+      this.transcript.element.classList.toggle(DROP_CLASS, carriesFiles(dragEvent));
+    });
+
+    // The mouse has left the window.
+    document.addEventListener("dragleave", () => this.transcript.element.classList.remove(DROP_CLASS));
+
+    // Something was dropped.
+    document.addEventListener("drop", (dragEvent) => {
+
+      // The sign is not needed any more.
+      this.transcript.element.classList.remove(DROP_CLASS);
+
+      // Other tabs hear this too.
+      if (this.inputArea.isConnected) {
+
+        // Take the files.
+        this.takeFiles(dragEvent);
+      }
+    });
+  }
+
+  /**
+   * Takes the files of something that was dropped or pasted.
+   *
+   * @param nativeEvent The event.
+   * @returns Nothing.
+   */
+  private takeFiles(nativeEvent: ClipboardEvent | DragEvent): void {
+
+    // A text has no files.
+    const files = listTransferredFiles(nativeEvent);
+
+    // Texts go their usual way.
+    if (files.length > NOTHING) {
+
+      // The web view must not open the file.
+      nativeEvent.preventDefault();
+
+      // Show the first one.
+      this.fileOffer.offer(files);
+    }
   }
 
   /**
@@ -1186,6 +1330,36 @@ class ChatView implements ChatPage {
   }
 
   /**
+   * Sends a photo or a file.
+   *
+   * @param file The file.
+   * @param texts The words. Everything that does not fit follows in messages of its own.
+   * @returns Nothing.
+   */
+  private sendFile(file: PreparedFile, texts: readonly string[]): void {
+
+    // Most photos come with a few words or none.
+    const [caption = NO_TEXT, ...otherTexts] = texts;
+
+    // The desk seals it.
+    this.context.sendCommand({
+      kind: "send-file",
+      screenName: this.context.screenName,
+      text: caption,
+      style: this.style,
+      reference: this.repliedView.isPresent ? this.repliedView.value.message.identifier : NO_TEXT,
+      fileName: file.fileName,
+      content: file.content,
+    });
+
+    // The answer is given.
+    this.repliedView = ABSENT;
+
+    // Send the rest.
+    this.sendTexts(otherTexts);
+  }
+
+  /**
    * Sends the message.
    *
    * @returns Nothing.
@@ -1195,11 +1369,29 @@ class ChatView implements ChatPage {
     // Long texts become several messages. Spaces alone say nothing.
     const texts = splitLongText(this.inputArea.value);
 
+    // A photo or a file can wait above the words.
+    const file = this.fileOffer.take();
+
+    // The bar explains why a file cannot leave.
+    if (this.fileOffer.hasFile()) {
+
+      // Keep the words with it.
+      return;
+    }
+
     // Ignore an empty message.
-    if (texts.length > NOTHING) {
+    if (texts.length > NOTHING || file.isPresent) {
 
       // Seal, send and save.
-      this.sendTexts(texts);
+      if (file.isPresent) {
+
+        // The first words belong to the file.
+        this.sendFile(file.value, texts);
+      } else {
+
+        // There are only words.
+        this.sendTexts(texts);
+      }
 
       // The answer is given.
       this.endReply();

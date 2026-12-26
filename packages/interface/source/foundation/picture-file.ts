@@ -68,7 +68,7 @@ function drawMiddle(pen: CanvasRenderingContext2D, photo: ImageBitmap): void {
  * @param canvas The canvas.
  * @returns A list with one pen. It is empty when the web view cannot draw.
  */
-function listPens(canvas: HTMLCanvasElement): readonly CanvasRenderingContext2D[] {
+export function listPens(canvas: HTMLCanvasElement): readonly CanvasRenderingContext2D[] {
 
   // Every web view has a pen for a new canvas.
   return [canvas.getContext("2d")].filter((pen) => pen instanceof CanvasRenderingContext2D);

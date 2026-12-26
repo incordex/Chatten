@@ -3,7 +3,7 @@
  */
 
 // The state, the views and the safety numbers.
-import { NO_BLOCK, type StoredContact, type StoredMessage } from "@chatten/account-store";
+import { NO_BLOCK, type StoredContact, type StoredMessage, type WaitingFile } from "@chatten/account-store";
 import type { BuddyView, ConversationEvent, MessageState, MessageView, Presence, ReactionView, ReceiptState } from "@chatten/desk-protocol";
 import { computeSafetyNumber, type KeyCard } from "@chatten/identity";
 import { findFirst, type Optional } from "@incordex/primitives";
@@ -126,9 +126,18 @@ export function countWaitingMessages(contacts: readonly StoredContact[]): number
  *
  * @param storedMessage The message.
  * @param postedIdentifiers The messages on their way.
+ * @param unfinishedIdentifiers The messages with files that are not completely on Incordex.
  * @returns The place.
  */
-function describeMessageState(storedMessage: StoredMessage, postedIdentifiers: ReadonlySet<string>): MessageState {
+function describeMessageState(storedMessage: StoredMessage, postedIdentifiers: ReadonlySet<string>, unfinishedIdentifiers: ReadonlySet<string>): MessageState {
+
+  // A photo counts only when all of it is there.
+  if (storedMessage.blockHeight !== NO_BLOCK && unfinishedIdentifiers.has(storedMessage.message.identifier)) {
+
+    // The words are there already.
+    return "posted";
+  }
+
 
   // A block is the final place.
   if (storedMessage.blockHeight !== NO_BLOCK) {
@@ -222,10 +231,11 @@ function describeReceipt(storedMessage: StoredMessage, position: number, deliver
  *
  * @param contact The buddy.
  * @param postedIdentifiers The messages on their way.
+ * @param unfinishedIdentifiers The messages with files that are not completely on Incordex.
  * @param isHistoryWanted Whether the window wants all messages.
  * @returns The views in order, and whether there are more messages in the past.
  */
-export function createMessageViews(contact: StoredContact, postedIdentifiers: ReadonlySet<string>, isHistoryWanted: boolean): Pick<ConversationEvent, "messages" | "hasEarlierMessages"> {
+export function createMessageViews(contact: StoredContact, postedIdentifiers: ReadonlySet<string>, unfinishedIdentifiers: ReadonlySet<string>, isHistoryWanted: boolean): Pick<ConversationEvent, "messages" | "hasEarlierMessages"> {
 
   // Reactions belong to other messages.
   const lines = selectLines(contact.messages);
@@ -234,7 +244,7 @@ export function createMessageViews(contact: StoredContact, postedIdentifiers: Re
   const shownLines = isHistoryWanted ? lines : lines.slice(-MAXIMUM_SHOWN_MESSAGES);
 
   // Look up everything that all lines need.
-  return { messages: describeLines(contact, shownLines, postedIdentifiers), hasEarlierMessages: shownLines.length < lines.length };
+  return { messages: describeLines(contact, shownLines, postedIdentifiers, unfinishedIdentifiers), hasEarlierMessages: shownLines.length < lines.length };
 }
 
 /**
@@ -243,9 +253,10 @@ export function createMessageViews(contact: StoredContact, postedIdentifiers: Re
  * @param contact The buddy.
  * @param lines The lines.
  * @param postedIdentifiers The messages on their way.
+ * @param unfinishedIdentifiers The messages with files that are not completely on Incordex.
  * @returns The views in order.
  */
-function describeLines(contact: StoredContact, lines: readonly StoredMessage[], postedIdentifiers: ReadonlySet<string>): readonly MessageView[] {
+function describeLines(contact: StoredContact, lines: readonly StoredMessage[], postedIdentifiers: ReadonlySet<string>, unfinishedIdentifiers: ReadonlySet<string>): readonly MessageView[] {
 
   // Read the reactions once.
   const reactions = selectReactions(contact.messages);
@@ -275,7 +286,7 @@ function describeLines(contact: StoredContact, lines: readonly StoredMessage[], 
     return {
       message: storedMessage.message,
       isOwn: storedMessage.isOwn,
-      state: describeMessageState(storedMessage, postedIdentifiers),
+      state: describeMessageState(storedMessage, postedIdentifiers, unfinishedIdentifiers),
       blockHeight: storedMessage.blockHeight,
       receipt: describeReceipt(storedMessage, position, deliveredPosition, readPosition),
       reactions: [...selectReaction(reactions, identifier, true), ...selectReaction(reactions, identifier, false)],
@@ -313,4 +324,16 @@ function readLastTime(contact: StoredContact): number {
 
   // A new buddy has no messages.
   return newestMessage.isPresent ? newestMessage.value.message.sentAt : NOTHING;
+}
+
+/**
+ * Lists the messages whose files are not completely on Incordex.
+ *
+ * @param waitingFiles The files on their way.
+ * @returns The identifiers of the messages.
+ */
+export function listWaitingIdentifiers(waitingFiles: readonly WaitingFile[]): ReadonlySet<string> {
+
+  // A set is quick to search.
+  return new Set(waitingFiles.map((waitingFile) => waitingFile.identifier));
 }

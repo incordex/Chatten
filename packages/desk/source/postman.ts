@@ -6,13 +6,13 @@
  */
 
 // The archive, the keys and the messages.
-import { NO_BLOCK, type StoredContact, type StoredMessage } from "@chatten/account-store";
+import { NO_BLOCK, type StoredContact, type StoredMessage, type WaitingFile } from "@chatten/account-store";
 import { type ArchiveClient, ArchiveFailure, NO_COINS, type PageToKeep, type PostageGift } from "@chatten/archive";
 import type { ArchiveState, TextValues } from "@chatten/desk-protocol";
 import type { Identity, KeyCard } from "@chatten/identity";
-import { type ChatMessage, decodeMessagePage, decodePicture, encodeMessagePage, encodePicture, MAXIMUM_MESSAGES_PER_PAGE, NO_PICTURE } from "@chatten/messages";
-import { computeSlot, deriveConversationKeys, deriveDiaryKeys, derivePictureKeys, type LaneKeys, openBox, sealBytes } from "@chatten/sealing";
-import { ABSENT, createPresent, DecodingError, lookUp, type Optional } from "@incordex/primitives";
+import { type ChatMessage, decodeMessagePage, decodePicture, encodeMessagePage, encodePicture, MAXIMUM_MESSAGES_PER_PAGE, NO_PICTURE, selectFilePart } from "@chatten/messages";
+import { computeSlot, deriveConversationKeys, deriveDiaryKeys, deriveFileKeys, derivePictureKeys, type LaneKeys, openBox, sealBytes } from "@chatten/sealing";
+import { ABSENT, convertHexadecimalToBytes, createPresent, DecodingError, findFirst, lookUp, type Optional } from "@incordex/primitives";
 import type { ContactBook } from "./contact-book.ts";
 import { decodeDiary, encodeDiary } from "./diary.ts";
 
@@ -29,7 +29,7 @@ const MAXIMUM_UNKNOWN_ROUNDS = 5;
 const MAXIMUM_PAGES_PER_TRANSACTION = 8;
 
 /** Separates pages from everything else that is sealed with the same key. */
-const PAGE_PURPOSE = "chatten/page/";
+export const PAGE_PURPOSE = "chatten/page/";
 
 /** The start of a list. */
 const FIRST_POSITION = 0;
@@ -73,6 +73,9 @@ export interface PostmanListener {
 
   /** Something needs the attention of the person. */
   readonly handleNotice: (text: string, values: TextValues) => void;
+
+  /** Reads the bytes of an own file. They are absent when the copy on this computer is gone. */
+  readonly readOwnFile: (waitingFile: WaitingFile) => Optional<Uint8Array>;
 }
 
 /** A transaction on its way into a block. */
@@ -558,6 +561,9 @@ export class Postman {
 
       // Read the own pictures.
       await this.readPictures(ownCabinet.value, trustedHeight);
+
+      // Look which photos have arrived.
+      await this.readWaitingFiles(ownCabinet.value, trustedHeight);
     }
 
     // Read the chats with everybody.
@@ -634,6 +640,102 @@ export class Postman {
       },
       this.contactBook.readState().picturePageCount,
     );
+  }
+
+  /**
+   * Looks which parts of the own files have arrived.
+   *
+   * @param cabinetAddress The own cabinet.
+   * @param trustedHeight The newest block that can be trusted.
+   * @returns A promise that resolves when all waiting files are checked.
+   */
+  private async readWaitingFiles(cabinetAddress: string, trustedHeight: number): Promise<void> {
+
+    // Only the oldest file is on its way, but a copy of this program may have sent more.
+    await Promise.all(this.contactBook.readState().waitingFiles.map((waitingFile) => this.readWaitingFile(waitingFile, cabinetAddress, trustedHeight)));
+  }
+
+  /**
+   * Looks which parts of one file have arrived.
+   *
+   * @param waitingFile The file.
+   * @param cabinetAddress The own cabinet.
+   * @param trustedHeight The newest block that can be trusted.
+   * @returns A promise that resolves when the file is checked.
+   */
+  private readWaitingFile(waitingFile: WaitingFile, cabinetAddress: string, trustedHeight: number): Promise<void> {
+
+    // Every file has a lane of its own.
+    return this.readLane(
+      {
+        cabinetAddress,
+        keys: deriveFileKeys(convertHexadecimalToBytes(waitingFile.secret)),
+        authorKey: this.identity.keyCard.agreementKey,
+        trustedHeight,
+        deliverPage: (_content, _blockHeight, nextPageIndex) => {
+
+          // One more part is safe.
+          this.contactBook.noteFileParts(waitingFile.identifier, nextPageIndex);
+
+          // The windows show whether all parts are.
+          this.reportWaitingConversations();
+        },
+      },
+      waitingFile.keptPartCount,
+    );
+  }
+
+  /**
+   * Finds out what a file would cost.
+   *
+   * @param byteLength The size of the file.
+   * @param partCount The number of its parts.
+   * @returns A promise of the price in units, or of an absent value when there is no cabinet yet.
+   */
+  async priceFile(byteLength: number, partCount: number): Promise<Optional<bigint>> {
+
+    // The price depends on the own cabinet.
+    const ownCabinet = await this.findCabinet(this.identity.keyCard);
+
+    // Without a cabinet, nothing can be kept.
+    return ownCabinet.isPresent ? createPresent(await this.client.estimatePostage(ownCabinet.value, byteLength, partCount)) : ABSENT;
+  }
+
+  /**
+   * Prepares the next part of the oldest waiting file.
+   *
+   * @returns A list with the part, or an empty list.
+   */
+  private prepareFilePart(): readonly PreparedPage[] {
+
+    // One part fills half of a block, so the others wait.
+    const waitingFile = findFirst(this.contactBook.readState().waitingFiles, () => true);
+
+    // Most of the time, nothing is waiting.
+    if (!waitingFile.isPresent) {
+
+      // Send nothing.
+      return [];
+    }
+
+    // Read the copy on this computer.
+    const fileBytes = this.listener.readOwnFile(waitingFile.value);
+
+    // Somebody may have deleted the copy.
+    if (!fileBytes.isPresent) {
+
+      // Nobody can send it any more, so the next file gets its turn.
+      this.contactBook.dropWaitingFile(waitingFile.value.identifier);
+
+      // Send nothing this time.
+      return [];
+    }
+
+    // Take the file out of the optional.
+    const { secret, keptPartCount } = waitingFile.value;
+
+    // Seal the part for its drawer.
+    return [{ ...preparePage(deriveFileKeys(convertHexadecimalToBytes(secret)), this.identity.keyCard.agreementKey, keptPartCount, selectFilePart(fileBytes.value, keptPartCount)), messageIdentifiers: [] }];
   }
 
   /**
@@ -863,7 +965,10 @@ export class Postman {
     }
 
     // Collect the pages.
-    const pages = [...this.prepareDiaryPage(), ...this.preparePicturePage(), ...this.prepareConversationPages()].slice(FIRST_POSITION, MAXIMUM_PAGES_PER_TRANSACTION);
+    const smallPages = [...this.prepareDiaryPage(), ...this.preparePicturePage(), ...this.prepareConversationPages()].slice(FIRST_POSITION, MAXIMUM_PAGES_PER_TRANSACTION);
+
+    // Words never wait for a photo.
+    const pages = [...smallPages, ...this.prepareFilePart()];
 
     // Take the gifts out of the bag.
     const gifts = this.waitingGifts;

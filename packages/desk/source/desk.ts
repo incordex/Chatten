@@ -4,18 +4,19 @@
 
 // The parts of the desk.
 import { AccountFiles, readSettings, writeSettings } from "@chatten/account-store";
-import { formatCoins, testNode } from "@chatten/archive";
-import type { ArchiveView, DeskCommand, DeskEvent, DeskPhase, DeskSnapshot, PersonCommand, SaveChatCommand, SelfView, ServerSettings, SignOnCommand, TextValues } from "@chatten/desk-protocol";
+import { ArchiveFailure, formatCoins, testNode } from "@chatten/archive";
+import type { ArchiveView, DeskCommand, DeskEvent, DeskPhase, DeskSnapshot, PersonCommand, SaveChatCommand, SelfView, ServerSettings, SignOnCommand, TextValues, UseFileCommand } from "@chatten/desk-protocol";
 import { createProblem, NO_PROBLEM, type Problem } from "@chatten/foundation";
 import { createSeed, decodeRecoveryWords } from "@chatten/identity";
 import { IrcSession, isScreenName, normalizeScreenName, testIrcServer } from "@chatten/irc-client";
+import { countFileParts, createPictureAddress, encodePicture, isPromisedPhoto, NO_PICTURE } from "@chatten/messages";
 import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
 import { openLink } from "./browser.ts";
-import { writeChatFile } from "./chat-file.ts";
+import { writeChatFile, writeReceivedFile } from "./chat-file.ts";
 import { arrangeGroups, deleteGroup, listGroupNames, renameGroup } from "./groups.ts";
 import { type AccountHost, OpenAccount } from "./open-account.ts";
 import { createPictureViews, NO_PICTURE_NAME } from "./picture-name.ts";
-import { countWaitingMessages, createBuddyViews, createMessageViews } from "./views.ts";
+import { countWaitingMessages, createBuddyViews, createMessageViews, listWaitingIdentifiers } from "./views.ts";
 
 /** Changes are shown together after this pause. */
 const UPDATE_PAUSE_IN_MILLISECONDS = 30;
@@ -31,6 +32,9 @@ const NO_WINDOW = "";
 
 /** The words, when they stay hidden. */
 const HIDDEN_WORDS = "";
+
+/** Nobody knows the price. */
+const NO_PRICE = "";
 
 /** The number of elements in an empty list. */
 const EMPTY_LENGTH = 0;
@@ -49,6 +53,33 @@ interface Visit {
 
   /** The files of the screen name. */
   readonly files: AccountFiles;
+}
+
+/**
+ * Asks Incordex something that can wait.
+ *
+ * @param question The question.
+ * @returns A promise of the answer. It is absent when the node does not answer.
+ */
+async function ignoreArchiveFailure<Answer>(question: () => Promise<Optional<Answer>>): Promise<Optional<Answer>> {
+
+  // The node can be away.
+  try {
+
+    // Ask it.
+    return await question();
+  } catch (failure) {
+
+    // Everything else is a mistake in the program.
+    if (!(failure instanceof ArchiveFailure)) {
+
+      // Do not hide it.
+      throw failure;
+    }
+
+    // The status line tells about the node already.
+    return ABSENT;
+  }
 }
 
 /** Everything behind the windows. */
@@ -249,6 +280,18 @@ export class Desk {
       case "save-chat":
         this.saveChat(account, command);
         break;
+      case "price-file":
+        this.runSlowly(this.priceFile(account, command.byteLength));
+        break;
+      case "send-file":
+        this.withValidName(command.screenName, () => account.sendFile(command.screenName, command));
+        break;
+      case "load-photo":
+        this.runSlowly(this.loadPhoto(account, command));
+        break;
+      case "save-file":
+        this.runSlowly(this.saveFile(account, command));
+        break;
       case "open-link":
         openLink(command.address);
         break;
@@ -300,6 +343,87 @@ export class Desk {
         this.outdatedConversations.add(normalizeScreenName(command.screenName));
         break;
     }
+  }
+
+  /**
+   * Lets something run beside everything else.
+   *
+   * @param work The work.
+   * @returns Nothing.
+   */
+  private runSlowly(work: Promise<void>): void {
+
+    // The work reports everything that can happen, so this is a mistake in the program.
+    work.catch((failure: unknown) => console.error(failure));
+  }
+
+  /**
+   * Tells what a file would cost.
+   *
+   * @param account The open account.
+   * @param byteLength The size of the file.
+   * @returns A promise that resolves when the window knows the price.
+   */
+  private async priceFile(account: OpenAccount, byteLength: number): Promise<void> {
+
+    // Without a node, nobody knows the price.
+    const price = await ignoreArchiveFailure(() => account.postman.priceFile(byteLength, countFileParts(byteLength)));
+
+    // The window shows it before anything is sent.
+    this.emitEvent({ kind: "file-priced", byteLength, priceText: price.isPresent ? formatCoins(price.value) : NO_PRICE, isAffordable: price.isPresent && price.value < account.postman.readView().balance });
+  }
+
+  /**
+   * Loads a photo for a window.
+   *
+   * @param account The open account.
+   * @param command The message with the photo.
+   * @returns A promise that resolves when the window has an answer.
+   */
+  private async loadPhoto(account: OpenAccount, command: UseFileCommand): Promise<void> {
+
+    // Take the command apart.
+    const { screenName, identifier } = command;
+
+    // Look on this computer first, and on Incordex afterwards.
+    const file = await ignoreArchiveFailure(() => account.findFile(screenName, identifier));
+
+    // Never draw something else than the message has promised.
+    const isShowable = file.isPresent && isPromisedPhoto(file.value.fileBytes, file.value.facts);
+
+    // A late photo is asked for again.
+    this.emitEvent({
+      kind: "photo-loaded",
+      identifier,
+      outcome: isShowable ? "shown" : file.isPresent ? "refused" : "late",
+      pictureAddress: isShowable ? createPictureAddress(encodePicture(file.value.fileBytes)) : NO_PICTURE,
+    });
+  }
+
+  /**
+   * Saves a file from a chat in the downloads.
+   *
+   * @param account The open account.
+   * @param command The message with the file.
+   * @returns A promise that resolves when the person knows the result.
+   */
+  private async saveFile(account: OpenAccount, command: UseFileCommand): Promise<void> {
+
+    // Take the command apart.
+    const { screenName, identifier } = command;
+
+    // Another command may come from another window in the meantime.
+    const { askingWindow } = this;
+
+    // Look for the file.
+    const file = await ignoreArchiveFailure(() => account.findFile(screenName, identifier));
+
+    // Say where the file is, or why there is none.
+    this.emitEvent(
+      file.isPresent
+        ? { kind: "notice", text: "Saved: {path}", values: { path: writeReceivedFile(file.value.facts.name, file.value.fileBytes) }, windowLabel: askingWindow }
+        : { kind: "notice", text: "This file is still on its way to Incordex. Please try again in a moment.", values: {}, windowLabel: askingWindow },
+    );
   }
 
   /**
@@ -967,7 +1091,7 @@ export class Desk {
     if (contact.isPresent) {
 
       // Send all messages, which is simple and still fast.
-      this.emitEvent({ kind: "conversation", screenName, ...createMessageViews(contact.value, account.postman.readView().postedIdentifiers, this.fullHistories.has(screenName)), draft: contact.value.draft });
+      this.emitEvent({ kind: "conversation", screenName, ...createMessageViews(contact.value, account.postman.readView().postedIdentifiers, listWaitingIdentifiers(account.contactBook.readState().waitingFiles), this.fullHistories.has(screenName)), draft: contact.value.draft });
     }
   }
 
