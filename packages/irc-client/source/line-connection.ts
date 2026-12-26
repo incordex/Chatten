@@ -41,6 +41,9 @@ export interface LineHandler {
   /** The connection is open. */
   readonly handleOpen: () => void;
 
+  /** Somebody answers at the address. An encrypted connection is not ready yet. */
+  readonly handleReached: () => void;
+
   /** A line has arrived. */
   readonly handleLine: (lineText: string) => void;
 
@@ -157,6 +160,9 @@ export function openLineConnection(address: IrcServerAddress, handler: LineHandl
 
   // Start connecting.
   const socket = openSocket(address, handler.handleOpen);
+
+  // The server counts the connection from this moment.
+  socket.once("connect", handler.handleReached);
 
   // Let the native decoder put split characters together.
   socket.setEncoding("utf8");

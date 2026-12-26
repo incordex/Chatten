@@ -6,6 +6,10 @@
 export * from "./irc-line.ts";
 export * from "./line-connection.ts";
 export * from "./irc-session.ts";
+export * from "./connection-end.ts";
+export * from "./connection-rhythm.ts";
+export * from "./attempt-planner.ts";
+export * from "./connection-keeper.ts";
 export * from "./server-test.ts";
 
 // Names belong to everybody, but most callers look for them here.

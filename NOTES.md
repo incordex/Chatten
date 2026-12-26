@@ -7,13 +7,14 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - Everything in `changelog/` is on `main`.
 - Runs on Linux. The Windows program is built, but nobody has run it on Windows yet. macOS was never tried.
 - There is no public Incordex network and no public IRC server for Chatten. Both have to run on your own computers.
-- A short problem of the network can sign people off for good on IRC servers other than Ergo. `plans/staying-connected.md` is the plan against it, and it is not built yet.
+- Nobody is signed off by a problem of the network or the server. Six more stages of `plans/staying-connected.md` are open: many lines at once can still throw somebody out of InspIRCd, and a connection that dies without a word is noticed after up to 2 minutes.
 - Nobody has audited the encryption.
 
 ## Good to know
 
 - **Programs are not published.** They contain compiled code of Incordex, which is private.
 - **The interface has no framework.** Every window is one page with plain elements. The address of the page says which window it is.
+- **`ConnectionKeeper` holds a visit, `IrcSession` is one connection.** A session ends with a reason, and the reason decides when the keeper tries again. Before the first sign-on a refusal ends the visit, afterwards never.
 - **The desk decides, the windows show.** Windows send commands and draw the state they get. They never talk to IRC or Incordex.
 - **Small switches live in the web view** (theme, language, message layout, typing and read signs, notifications, quiet mode, sorting, folded groups, color, style, size, wallpapers, tabs, the look of the next message, emoji used last). Everything else is in the encrypted files of the desk.
 - **Every text goes through `translate`.** Write it in English with names in braces, also in the desk, and add it to the three files in `interface/source/languages/`. `languages.test.ts` reads the code and names every text that is missing.

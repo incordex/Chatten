@@ -68,7 +68,7 @@ The owner asked for every improvement that the interface needs, and chose to bui
 | Colors and styles | One accent color in the style sheet, mixed into all others. Styles change the grays of the light theme |
 | Sizes | The zoom of the web view. Windows grow with it, but never beyond the screen |
 | Tabs | The window `chats` holds one page for each chat. `open-chats.ts` keeps which ones are open |
-| Staying signed on | `passwords.rs` keeps the password in the store of the system. After a lost server, the window tries again every 15 seconds |
+| Staying signed on | `passwords.rs` keeps the password in the store of the system. After a lost server, the desk tries again, see [staying connected](staying-connected.md) |
 | Start with the computer | The autostart plugin of Tauri, with `--in-the-tray` |
 | Problems | `Problem` in `foundation` has a text, what helps, and details |
 | First start | Servers with a test of both, then name and password. The key is made without a question |
