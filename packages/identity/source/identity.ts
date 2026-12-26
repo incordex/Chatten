@@ -8,7 +8,7 @@
 import { x25519 } from "@noble/curves/ed25519.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { schnorrSignatureScheme } from "@incordex/cryptography";
+import { spendingSignatureScheme } from "@incordex/cryptography";
 import { convertBytesToHexadecimal, convertTextToBytes } from "@incordex/primitives";
 import { computePublicKeyHash } from "@incordex/transactions";
 import type { KeyCard } from "./key-card.ts";
@@ -69,7 +69,7 @@ function deriveKey(seed: Uint8Array, purpose: string): Uint8Array {
 function computeOwner(secretKey: Uint8Array): string {
 
   // Incordex identifies owners by the hash of their public key.
-  return convertBytesToHexadecimal(computePublicKeyHash(schnorrSignatureScheme.derivePublicKey(secretKey)));
+  return convertBytesToHexadecimal(computePublicKeyHash(spendingSignatureScheme.derivePublicKey(secretKey)));
 }
 
 /**

@@ -14,6 +14,7 @@
     "@incordex/contract-language": "workspace:*",
     "@incordex/cryptography": "workspace:*",
     "@incordex/data-availability": "workspace:*",
+    "@incordex/fee-prices": "workspace:*",
     "@incordex/interface-protocol": "workspace:*",
     "@incordex/primitives": "workspace:*",
     "@incordex/transactions": "workspace:*",

@@ -9,7 +9,7 @@ import { CABINET_BYTECODE } from "../source/cabinet-bytecode.ts";
 import { compileCabinet } from "../tools/compile-cabinet.ts";
 
 /** One coin and a half in the smallest unit. */
-const COIN_AND_HALF = 150_000_000n;
+const COIN_AND_HALF = 1_500_000_000n;
 
 /** The smallest amount. */
 const ONE_UNIT = 1n;
@@ -35,5 +35,5 @@ test("amounts survive being shown and typed", () => {
 test("nonsense is no amount", () => {
 
   // None of these may turn into a payment.
-  expect(["", "-1", "1e3", "abc", "0.000000001"].every((amountText) => parseCoins(amountText) === NO_COINS)).toBe(true);
+  expect(["", "-1", "1e3", "abc", "0.0000000001"].every((amountText) => parseCoins(amountText) === NO_COINS)).toBe(true);
 });

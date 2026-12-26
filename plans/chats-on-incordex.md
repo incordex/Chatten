@@ -35,4 +35,4 @@ Tests with a real node: messages for somebody offline, a lost computer, missing 
 
 ## Open
 
-- Replace the own node connection with the client library of Incordex, once it is released.
+- Replace the own node connection with the client library of Incordex. The library sends one contract call with each transaction, and the postman needs several, so it does not fit yet.
