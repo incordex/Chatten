@@ -5,12 +5,13 @@
 // The parts of an account.
 import { type AccountFiles, NO_BLOCK, NO_GROUP } from "@chatten/account-store";
 import { ArchiveClient, NodeConnection, parseCoins } from "@chatten/archive";
-import type { Chime, SelfView, ServerSettings, TextValues } from "@chatten/desk-protocol";
+import type { BuddyChange, Chime, SelfView, ServerSettings, TextValues } from "@chatten/desk-protocol";
 import { deriveIdentity, encodeRecoveryWords, type Identity } from "@chatten/identity";
 import { normalizeScreenName } from "@chatten/irc-client";
 import { type ChatMessage, createChatMessage, decodePicture, isBuddyPicture, MAXIMUM_TEXT_LENGTH, NO_PICTURE, ORDINARY_PARTS, PLAIN_STYLE, type TextStyle } from "@chatten/messages";
 import { MAXIMUM_STATUS_TEXT_LENGTH } from "@chatten/whisper";
 import { ABSENT } from "@incordex/primitives";
+import { cleanGroupName, type GroupChange, listGroupNames } from "./groups.ts";
 import { ContactBook } from "./contact-book.ts";
 import { Courier, type NoticeSender } from "./courier.ts";
 import { computePictureName } from "./picture-name.ts";
@@ -24,6 +25,9 @@ const FIRST_PAGE = 0;
 
 /** The start of a text. */
 const FIRST_POSITION = 0;
+
+/** The longest nickname. */
+const MAXIMUM_NICKNAME_LENGTH = 40;
 
 /** The longest emoji, such as a family, has fewer characters than this. */
 const MAXIMUM_EMOJI_LENGTH = 32;
@@ -48,6 +52,9 @@ export interface AccountHost {
 
   /** Something deserves a sound. */
   readonly handleChime: (chime: Chime) => void;
+
+  /** Somebody has come for whom the person waits. */
+  readonly handleAwaited: (screenName: string) => void;
 
   /** Somebody wrote. */
   readonly handleArrival: (screenName: string) => void;
@@ -147,8 +154,11 @@ export class OpenAccount {
     // The courier knows what others see.
     const { awayText, profileText, warningLevel } = this.courier.readOwnStatus();
 
+    // The rest is part of the lasting state.
+    const { picture, awayMessages, areWordsConfirmed } = this.contactBook.readState();
+
     // Add the name.
-    return { screenName: this.screenName, awayText, profileText, warningLevel, pictureName: computePictureName(this.contactBook.readState().picture), areWordsConfirmed: this.contactBook.readState().areWordsConfirmed };
+    return { screenName: this.screenName, awayText, profileText, warningLevel, pictureName: computePictureName(picture), awayMessages, areWordsConfirmed };
   }
 
   /**
@@ -172,10 +182,50 @@ export class OpenAccount {
   addBuddy(screenName: string, groupName: string): void {
 
     // Change the group, and keep everything else.
-    this.contactBook.changeContactInDiary(screenName, (contact) => ({ ...contact, groupName }));
+    this.contactBook.changeContactInDiary(screenName, (contact) => ({ ...contact, groupName: cleanGroupName(groupName) }));
+
+    // A new group stays, also when everybody leaves it later.
+    this.contactBook.changeLists({ groupNames: listGroupNames(this.contactBook.readState()) });
+
+    // Whoever is on the list is no stranger.
+    this.courier.acceptPerson(screenName);
 
     // Find out whether the buddy is online.
     this.meet(screenName);
+  }
+
+  /**
+   * Changes what the person knows about a buddy. The buddy never learns it.
+   *
+   * @param screenName The screen name.
+   * @param change The changed parts.
+   * @returns Nothing.
+   */
+  changeBuddy(screenName: string, change: Partial<BuddyChange>): void {
+
+    // Long notes would make every page of the diary expensive.
+    const { nickname, note } = { nickname: "", note: "", ...change };
+
+    // Leave out what the person has not changed.
+    const shortTexts = {
+      ...("nickname" in change ? { nickname: nickname.trim().slice(FIRST_POSITION, MAXIMUM_NICKNAME_LENGTH) } : {}),
+      ...("note" in change ? { note: note.slice(FIRST_POSITION, MAXIMUM_STATUS_TEXT_LENGTH) } : {}),
+    };
+
+    // Other computers of the person learn it.
+    this.contactBook.changeContactInDiary(screenName, (contact) => ({ ...contact, ...change, ...shortTexts }));
+  }
+
+  /**
+   * Changes the groups of the buddy list.
+   *
+   * @param change The changed parts.
+   * @returns Nothing.
+   */
+  changeGroups(change: GroupChange): void {
+
+    // The order is the same on all computers of the person.
+    this.contactBook.changeLists(change);
   }
 
   /**
@@ -303,6 +353,9 @@ export class OpenAccount {
     // Keep it first. The postman finds it there.
     this.contactBook.addMessages(screenName, [{ message, isOwn: true, blockHeight: NO_BLOCK }]);
 
+    // An answer to a stranger accepts the chat.
+    this.courier.acceptPerson(screenName);
+
     // The buddy gets it at once, if possible.
     this.courier.sendMessage(screenName, message);
   }
@@ -406,6 +459,9 @@ export class OpenAccount {
 
     // Stop working with Incordex.
     this.postman.stop();
+
+    // The next start shows when buddies were here.
+    this.courier.noteEverybodySeen();
 
     // The next account must not send the pictures of this one.
     this.courier.stopPictures();

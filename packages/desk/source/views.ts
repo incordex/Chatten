@@ -3,7 +3,7 @@
  */
 
 // The state, the views and the safety numbers.
-import { NO_BLOCK, NO_GROUP, STANDARD_GROUP_NAMES, type StoredContact, type StoredMessage } from "@chatten/account-store";
+import { NO_BLOCK, type StoredContact, type StoredMessage } from "@chatten/account-store";
 import type { BuddyView, ConversationEvent, MessageState, MessageView, Presence, ReactionView, ReceiptState } from "@chatten/desk-protocol";
 import { computeSafetyNumber, type KeyCard } from "@chatten/identity";
 import { findFirst, type Optional } from "@incordex/primitives";
@@ -78,6 +78,13 @@ function createBuddyView(contact: StoredContact, courier: Courier, ownCard: KeyC
     profileText: status.profileText,
     warningLevel: status.warningLevel,
     pictureName: computePictureName(contact.picture),
+    nickname: contact.nickname,
+    note: contact.note,
+    isFavorite: contact.isFavorite,
+    isMuted: contact.isMuted,
+    isAwaited: contact.isAwaited,
+    isRequest: !contact.isAccepted && !contact.isBlocked,
+    lastSeenAt: contact.lastSeenAt,
     unreadCount: contact.unreadIdentifiers.length,
     lastMessageAt: readLastTime(contact),
     isBlocked: contact.isBlocked,
@@ -100,30 +107,6 @@ export function createBuddyViews(contacts: readonly StoredContact[], courier: Co
 
   // Each contact is described alone.
   return contacts.map((contact) => createBuddyView(contact, courier, ownCard));
-}
-
-/**
- * Lists the groups that contacts belong to.
- *
- * @param contacts The contacts.
- * @returns The names of the groups. They can repeat.
- */
-function listContactGroups(contacts: readonly StoredContact[]): readonly string[] {
-
-  // People without a group are not on the buddy list.
-  return contacts.flatMap((contact) => (contact.groupName === NO_GROUP ? [] : [contact.groupName]));
-}
-
-/**
- * Lists all groups.
- *
- * @param contacts The contacts.
- * @returns The standard groups followed by all others, each of them once.
- */
-export function listGroupNames(contacts: readonly StoredContact[]): readonly string[] {
-
-  // A set keeps the order and drops repeated names.
-  return Array.from(new Set([...STANDARD_GROUP_NAMES, ...listContactGroups(contacts)]));
 }
 
 /**

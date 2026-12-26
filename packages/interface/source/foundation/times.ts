@@ -97,3 +97,16 @@ export function describeDay(moment: number, presentMoment: number = Date.now()):
   // The year matters only when it is another one.
   return new Date(moment).getFullYear() === new Date(presentMoment).getFullYear() ? NEAR_DAY_FORMAT.format(moment) : FAR_DAY_FORMAT.format(moment);
 }
+
+/**
+ * Writes when a buddy was online most recently.
+ *
+ * @param moment The moment in milliseconds.
+ * @param presentMoment The present moment.
+ * @returns The words.
+ */
+export function describeLastSeen(moment: number, presentMoment: number = Date.now()): string {
+
+  // Within a day, the time matters.
+  return translate("Last seen: {time}", { time: nameDay(moment) === nameDay(presentMoment) ? describeTime(moment) : describeDay(moment, presentMoment) });
+}

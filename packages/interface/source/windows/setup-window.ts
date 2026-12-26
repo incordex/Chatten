@@ -10,7 +10,7 @@ import { createButtonRow, createLabelledField, createTextButton } from "../compo
 import { createWindowFrame } from "../components/window-frame.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
 import { translate } from "../foundation/language.ts";
-import { changeMessageLayout, changeSwitch, isSwitchedOn, type MessageLayout, readMessageLayout, type SwitchName } from "../foundation/preferences.ts";
+import { automaticAway, changeSwitch, emptyGroups, isSwitchedOn, listDensity, messageLayout, type Preference, quietMode, soundVolume, type SwitchName } from "../foundation/preferences.ts";
 import { changeTheme, readThemeChoice, type ThemeChoice } from "../foundation/theme.ts";
 import type { OpenWindow, WindowContext } from "../foundation/window-context.ts";
 
@@ -116,6 +116,21 @@ export function createChoiceRow<Value extends string>(identifier: string, label:
 }
 
 /**
+ * Creates the row of a setting with a few choices.
+ *
+ * @param identifier The name of the setting.
+ * @param label What the setting is about.
+ * @param preference The setting.
+ * @param choices The choices.
+ * @returns The row.
+ */
+function createPreferenceRow<Value extends string>(identifier: string, label: string, preference: Preference<Value>, choices: readonly Choice<Value>[]): HTMLElement {
+
+  // The setting knows how to read and to change itself.
+  return createChoiceRow<Value>(identifier, label, choices, preference.read, preference.change);
+}
+
+/**
  * Creates the row of a switch.
  *
  * @param switchName The switch.
@@ -157,16 +172,18 @@ function createLookSection(): readonly Node[] {
       readThemeChoice,
       changeTheme,
     ),
-    createChoiceRow<MessageLayout>(
-      "message-layout",
-      translate("Messages"),
-      [
-        { value: "grouped", label: translate("In groups") },
-        { value: "classic", label: translate("Classic lines") },
-      ],
-      readMessageLayout,
-      changeMessageLayout,
-    ),
+    createPreferenceRow("message-layout", translate("Messages"), messageLayout, [
+      { value: "grouped", label: translate("In groups") },
+      { value: "classic", label: translate("Classic lines") },
+    ]),
+    createPreferenceRow("list-density", translate("Buddy list"), listDensity, [
+      { value: "roomy", label: translate("Roomy") },
+      { value: "compact", label: translate("Compact") },
+    ]),
+    createPreferenceRow("empty-groups", translate("Empty groups"), emptyGroups, [
+      { value: "hidden", label: translate("Hide") },
+      { value: "visible", label: translate("Show") },
+    ]),
   ];
 }
 
@@ -177,8 +194,27 @@ function createLookSection(): readonly Node[] {
  */
 function createNotificationSection(): readonly Node[] {
 
-  // One switch is enough so far.
-  return [createSwitchRow("notifications", translate("Tell me about new messages"))];
+  // The first two matter most.
+  return [
+    createSwitchRow("notifications", translate("Tell me about new messages")),
+    createPreferenceRow("quiet-mode", translate("Do not disturb"), quietMode, [
+      { value: "on", label: translate("On") },
+      { value: "off", label: translate("Off") },
+    ]),
+    createPreferenceRow("sound-volume", translate("Sounds"), soundVolume, [
+      { value: "off", label: translate("Off") },
+      { value: "quiet", label: translate("Quiet") },
+      { value: "normal", label: translate("Normal") },
+      { value: "loud", label: translate("Loud") },
+    ]),
+    createSwitchRow("doorSounds", translate("Doors when buddies come and go")),
+    createPreferenceRow("automatic-away", translate("Away by itself after"), automaticAway, [
+      { value: "5", label: translate("5 min") },
+      { value: "10", label: translate("10 min") },
+      { value: "30", label: translate("30 min") },
+      { value: "off", label: translate("Never") },
+    ]),
+  ];
 }
 
 /**

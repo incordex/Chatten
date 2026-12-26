@@ -126,7 +126,7 @@ async function openThisWindow(): Promise<void> {
       showMessageBox(translate(event.text, event.values));
 
       // That window can be hidden in the tray.
-      programHost.notifyPerson(PROGRAM_NAME, translate(event.text, event.values));
+      programHost.notifyPerson(PROGRAM_NAME, translate(event.text, event.values), request.screenName);
     }
 
     // The window decides what the event means.

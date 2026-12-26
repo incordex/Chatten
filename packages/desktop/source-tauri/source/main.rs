@@ -6,6 +6,7 @@
 // A window program must not open a console on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod attention;
 mod desk_process;
 
 use desk_process::DeskProcess;
@@ -94,8 +95,7 @@ fn main() {
     // window of the first.
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app_handle, _arguments, _directory| show_main_window(app_handle)))
-        .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![send_to_desk])
+        .invoke_handler(tauri::generate_handler![send_to_desk, attention::notify_person, attention::read_idle_seconds])
         .setup(|app| {
 
             // The windows can send commands as soon as they are open.

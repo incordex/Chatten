@@ -7,7 +7,7 @@ import type { ArchiveState, BuddyView, DeskEvent, DeskSnapshot, MessageView } fr
 import { MAXIMUM_TEXT_LENGTH, splitLongText, type TextStyle } from "@chatten/messages";
 import { ABSENT, createPresent, type Optional, readElement } from "@incordex/primitives";
 import { askFirst, showToast } from "../components/boxes.ts";
-import { createPictureButton } from "../components/controls.ts";
+import { createPictureButton, createTextButton } from "../components/controls.ts";
 import { ADD_DRAWING, BLOCK_DRAWING, INFO_DRAWING, SEND_DRAWING, WARN_DRAWING } from "../components/drawings.ts";
 import { createEmojiPicker, createEmojiRow, readRecentEmoji, rememberEmoji } from "../components/emoji-picker.ts";
 import { createCheckEntry, createEntry, type MenuEntry, separateEntry } from "../components/menu-list.ts";
@@ -22,7 +22,9 @@ import { Transcript, type TranscriptActions } from "../components/transcript.ts"
 import { createWindowFrame, type WindowFrame } from "../components/window-frame.ts";
 import { clearTimers } from "../foundation/element-lists.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
+import { nameBuddy } from "../foundation/buddy-names.ts";
 import { translate } from "../foundation/language.ts";
+import { describeLastSeen } from "../foundation/times.ts";
 import { isSwitchedOn } from "../foundation/preferences.ts";
 import { SIGN_LIFETIME_IN_MILLISECONDS, TypingNotifier } from "../foundation/typing-notifier.ts";
 import { findBuddy, type OpenWindow, type WindowContext } from "../foundation/window-context.ts";
@@ -132,6 +134,9 @@ class ConversationWindow implements OpenWindow {
   /** Looks for words. */
   private readonly searchBar: SearchBar;
 
+  /** The question whether the person wants to talk to a stranger. */
+  private readonly requestBar = createElement("div", { className: "request-bar", identifier: "request-bar" });
+
   /** What is known about Incordex. */
   private archiveState: ArchiveState = "searching";
 
@@ -194,6 +199,12 @@ class ConversationWindow implements OpenWindow {
       goToDay: (moment) => this.transcript.goToDay(moment),
     });
 
+    // Most chats are with buddies.
+    this.requestBar.hidden = true;
+
+    // The buttons stay the same.
+    this.requestBar.append(...this.createRequestControls());
+
     // Nobody answers anything at first.
     this.replyBar.hidden = true;
 
@@ -213,6 +224,7 @@ class ConversationWindow implements OpenWindow {
     this.frame.replaceContent([
       this.createMenu(),
       createElement("div", { className: "buddy-head", identifier: "buddy-head" }, [this.portraitPlace, createElement("div", { className: "head-words" }, [this.nameLine, this.buddyLine])]),
+      this.requestBar,
       this.searchBar.element,
       this.transcript.element,
       this.createFormatBar(),
@@ -319,7 +331,7 @@ class ConversationWindow implements OpenWindow {
     if (this.buddy.isPresent) {
 
       // Use the spelling of the buddy list.
-      this.frame.changeTitle(translate("{name} - Instant Message", { name: this.buddy.value.screenName }));
+      this.frame.changeTitle(translate("{name} - Instant Message", { name: nameBuddy(this.buddy.value) }));
 
       // Describe the buddy.
       this.showBuddy(this.buddy.value);
@@ -340,7 +352,7 @@ class ConversationWindow implements OpenWindow {
   private showChat(): void {
 
     // Use the spelling of the buddy list.
-    const [buddyName, buddyPictureName] = this.buddy.isPresent ? [this.buddy.value.screenName, this.buddy.value.pictureName] : [this.context.screenName, NO_TEXT];
+    const [buddyName, buddyPictureName] = this.buddy.isPresent ? [nameBuddy(this.buddy.value), this.buddy.value.pictureName] : [this.context.screenName, NO_TEXT];
 
     // Draw what is different.
     this.transcript.showMessages(this.messages, { ownName: this.ownName, ownPictureName: this.ownPictureName, buddyName, buddyPictureName }, this.hasEarlierMessages);
@@ -453,6 +465,24 @@ class ConversationWindow implements OpenWindow {
   }
 
   /**
+   * Creates the question about a stranger.
+   *
+   * @returns The words and the buttons.
+   */
+  private createRequestControls(): readonly Node[] {
+
+    // Every answer is about the same person.
+    const { screenName } = this.context;
+
+    // Say what the stranger can see.
+    return [
+      createElement("span", { className: "request-text", text: translate("{name} is not on your list, and does not learn whether you read this. An answer accepts the chat.", { name: screenName }) }),
+      createTextButton("accept-button", translate("Accept"), () => this.context.sendCommand({ kind: "accept-buddy", screenName })),
+      createTextButton("refuse-button", translate("Block"), () => this.changeBlock(false)),
+    ];
+  }
+
+  /**
    * Starts an answer to a message.
    *
    * @param view The message.
@@ -523,8 +553,11 @@ class ConversationWindow implements OpenWindow {
     // The picture can change at any time.
     this.portraitPlace.replaceChildren(createPortrait(buddy.screenName, buddy.pictureName, "head-portrait"));
 
-    // Show the name.
-    this.nameLine.textContent = buddy.screenName;
+    // Strangers wait for a decision.
+    this.requestBar.hidden = !buddy.isRequest;
+
+    // Show both names when there are two.
+    this.nameLine.textContent = buddy.nickname === NO_TEXT ? buddy.screenName : `${buddy.nickname} (${buddy.screenName})`;
 
     // Somebody who has left does not type any more.
     if (buddy.presence === "offline") {
@@ -617,7 +650,7 @@ class ConversationWindow implements OpenWindow {
       case "away":
         return translate("Away: {text}", { text: buddy.awayText });
       case "offline":
-        return buddy.isBlocked ? translate("Blocked") : translate("Offline. Your messages will be waiting on Incordex.");
+        return buddy.isBlocked ? translate("Blocked") : [...(buddy.lastSeenAt > NOTHING ? [describeLastSeen(buddy.lastSeenAt)] : [translate("Offline")]), translate("Your messages will be waiting on Incordex.")].join(". ");
     }
   }
 

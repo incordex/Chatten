@@ -50,3 +50,6 @@ export const SEND_DRAWING = `<svg viewBox="0 0 24 24"><path d="M20.300 2.600 3 8
 
 /** An angle that points down, beside the name of an open group. */
 export const FOLD_DRAWING = `<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="#64748b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+/** A folder with a plus, for a new group. */
+export const GROUP_DRAWING = `<svg viewBox="0 0 24 24"><path d="M2 7.500A2.500 2.500 0 0 1 4.500 5h4l2.500 2.500h8.500A2.500 2.500 0 0 1 22 10v7.500a2.500 2.500 0 0 1-2.500 2.500h-15A2.500 2.500 0 0 1 2 17.500z" fill="#6d9cff"/><path d="M12 10.500v6M9 13.500h6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>`;

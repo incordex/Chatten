@@ -491,6 +491,15 @@ test.skipIf(!hasIrcServer)("two buddies chat live and offline, and the recovery 
   // Bob gets the message at once, long before the next block.
   await bob.waitUntil("the live message", () => listTexts(bob.readMessages("Alice")).includes("hey bob :-)"));
 
+  // Bob has not decided about the stranger yet.
+  expect(bob.readFirstBuddy()).toMatchObject({ isRequest: true, unreadCount: 1 });
+
+  // Alice does not learn whether the message has arrived.
+  expect(readElement(alice.readMessages("Bob"), FIRST_POSITION).receipt).toBe("none");
+
+  // Bob wants to talk.
+  await bob.run({ kind: "accept-buddy", screenName: "Alice" });
+
   // Alice picks a picture while Bob is online.
   await alice.run({ kind: "set-picture", picture: ALICE_PICTURE });
 

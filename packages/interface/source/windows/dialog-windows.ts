@@ -6,15 +6,22 @@
 import { translate } from "../foundation/language.ts";
 import type { BuddyView, DeskEvent, DeskSnapshot } from "@chatten/desk-protocol";
 import { createButtonRow, createCopyButton, createLabelledField, createParagraph, createTextButton } from "../components/controls.ts";
-import { showMessageBox } from "../components/boxes.ts";
+import { showMessageBox, showToast } from "../components/boxes.ts";
 import { createPortrait } from "../components/portrait.ts";
 import { createWindowFrame } from "../components/window-frame.ts";
 import { createElement } from "../foundation/elements.ts";
 import { findBuddy, type OpenWindow, type WindowContext } from "../foundation/window-context.ts";
-import { describeArchive, describePresence } from "./buddy-list-view.ts";
+import { describePresence } from "../components/buddy-line.ts";
+import { describeArchive } from "./buddy-list-view.ts";
 
 /** Nothing is written. */
 const NO_TEXT = "";
+
+/** The start of a list, and the number of its elements when it is empty. */
+const NOTHING = 0;
+
+/** So many own away messages are kept. */
+const MAXIMUM_KEPT_MESSAGES = 8;
 
 /** The group for a new buddy. */
 const FIRST_GROUP = "Buddies";
@@ -122,7 +129,7 @@ function createOptions(texts: readonly string[]): readonly HTMLElement[] {
  *
  * @returns The messages in the language of the person.
  */
-function listAwayMessages(): readonly string[] {
+function listReadyMessages(): readonly string[] {
 
   // They are written in English in this file.
   return AWAY_MESSAGES.map((message) => translate(message));
@@ -144,10 +151,13 @@ export function openAwayWindow(context: WindowContext): OpenWindow {
 
   // Draw the content once.
   return createDialog(
-    drawOnce(() => {
+    drawOnce((snapshot) => {
+
+      // The own messages come first.
+      const { awayMessages } = snapshot.self;
 
       // Offer something to start with.
-      const messageSelect = createElement("select", { className: "text-field", identifier: "away-choice", attributes: { name: "away-choice" } }, createOptions(listAwayMessages()));
+      const messageSelect = createElement("select", { className: "text-field", identifier: "away-choice", attributes: { name: "away-choice" } }, createOptions([...awayMessages, ...listReadyMessages()]));
 
       // The text can be changed.
       const textArea = createTextArea("away-text", "Away message", messageSelect.value);
@@ -163,6 +173,28 @@ export function openAwayWindow(context: WindowContext): OpenWindow {
       frame.replaceContent([
         createElement("div", { className: "field-group" }, [createElement("label", { text: translate("Choose a message"), attributes: { for: "away-choice" } }), messageSelect]),
         textArea,
+        createElement("div", { className: "field-row" }, [
+          createTextButton("keep-message-button", translate("Keep This Message"), () => {
+
+            // The newest one comes first, and nothing stands there twice.
+            context.sendCommand({ kind: "keep-away-messages", awayMessages: Array.from(new Set([textArea.value.trim(), ...awayMessages])).slice(NOTHING, MAXIMUM_KEPT_MESSAGES) });
+
+            // The menu below the own name has it now.
+            showToast(translate("It is in the menu below your name now."));
+          }),
+          ...(awayMessages.length === NOTHING
+            ? []
+            : [
+                createTextButton("forget-messages-button", translate("Forget Mine"), () => {
+
+                  // The ready-made ones stay.
+                  context.sendCommand({ kind: "keep-away-messages", awayMessages: [] });
+
+                  // Tell the person.
+                  showToast(translate("Your own messages are gone."));
+                }),
+              ]),
+        ]),
         createButtonRow([
           createTextButton("away-button", translate("I'm Away"), () => {
 
@@ -241,8 +273,14 @@ export function openAddBuddyWindow(context: WindowContext): OpenWindow {
       // The name can be known already.
       const nameField = createLabelledField({ identifier: "buddy-name", label: translate("Screen name"), type: "text", value: context.screenName });
 
+      // The window also moves somebody to another group.
+      const knownBuddy = findBuddy(snapshot, context.screenName);
+
+      // The present group is the best start.
+      const isListed = knownBuddy.isPresent && knownBuddy.value.groupName !== NO_TEXT;
+
       // A new group is as easy as a new word.
-      const groupField = createLabelledField({ identifier: "group-name", label: translate("Group (choose one or type a new one)"), type: "text", value: FIRST_GROUP });
+      const groupField = createLabelledField({ identifier: "group-name", label: translate("Group (choose one or type a new one)"), type: "text", value: isListed ? knownBuddy.value.groupName : FIRST_GROUP });
 
       // Offer the known groups.
       groupField.input.setAttribute("list", "group-names");

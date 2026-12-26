@@ -1,6 +1,7 @@
 # Notifications have limits
 
 - **Date:** 2026-12-26
+- **Later:** Chatten no longer uses the plugin, so clicks can be reported. See `decisions/2026-12-26-own-notifications.md`.
 
 ## What was found
 

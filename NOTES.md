@@ -14,11 +14,15 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - **Programs are not published.** They contain compiled code of Incordex, which is private.
 - **The interface has no framework.** Every window is one page with plain elements. The address of the page says which window it is.
 - **The desk decides, the windows show.** Windows send commands and draw the state they get. They never talk to IRC or Incordex.
-- **Small switches live in the web view** (theme, message layout, typing and read signs, notifications, the look of the next message, emoji used last). Everything else is in the encrypted files of the desk.
+- **Small switches live in the web view** (theme, message layout, typing and read signs, notifications, quiet mode, sorting, folded groups, the look of the next message, emoji used last). Everything else is in the encrypted files of the desk.
 - **Every text goes through `translate`.** Write it in English with names in braces, also in the desk.
 - **Lists use `KeyedList`.** Never draw a whole list again, because marked text and the focus get lost.
 - **Two formats for messages.** Plain words use whisper 1 and page version 1, which every version can read. Answers, reactions and everything else with special parts use whisper 8 and page version 2. The numbers of the kinds of messages are in `chat-message.ts` and are taken forever.
 - **Reactions are messages too.** They are sealed, saved and paid like words. The newest reaction of a person counts, and an empty one takes it back.
+- **Strangers learn nothing.** Before `isAccepted` is set, the desk sends no receipts, typing signs or pictures.
+- **Old saved lists have fewer facts.** `diary.ts` fills in what is missing. Every new fact needs a value there.
+- **Whispers must stay short.** One of up to about 190 bytes needs one line on IRC, and servers let only about two lines pass in a second.
+- **Notifications come from `attention.rs`,** not from the plugin of Tauri, because Chatten needs the click.
 - **Links open through the desk,** and only addresses with http or https. The window asks first.
 - **Commands carry the name of their window.** The desk sends problems back to it.
 - **The number of a whisper is taken forever:** 1 message, 2 status, 3 warning, 4 typing, 5 picture name, 6 picture request, 7 picture, 8 message with special parts, 9 receipt. New work starts at 10.

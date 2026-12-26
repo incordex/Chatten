@@ -4,30 +4,57 @@
 
 // The native system.
 import { defaultWindowIcon } from "@tauri-apps/api/app";
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { Image } from "@tauri-apps/api/image";
-import { Menu } from "@tauri-apps/api/menu";
+import { Menu, type MenuItemOptions } from "@tauri-apps/api/menu";
 import { TrayIcon, type TrayIconEvent } from "@tauri-apps/api/tray";
 import { type CloseRequestedEvent, getAllWindows, getCurrentWindow, type Window as NativeWindow } from "@tauri-apps/api/window";
-import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import { drawBadge } from "./badge.ts";
+import { translate } from "./language.ts";
 
 /** The text under the mouse. */
 const TRAY_HINT = "Chatten";
 
+/** The native part tells this when somebody clicks on a notification. */
+const NOTIFICATION_EVENT = "notification-clicked";
+
+/** Nothing is new. */
+const NOTHING = 0;
+
 /** What happens when somebody closes the buddy list. */
 export type CloseDecision = "close" | "hide" | "wait";
+
+/** One line in the menu of the tray. */
+export interface TrayEntry {
+
+  /** What the line says. */
+  readonly label: string;
+
+  /** What happens after a click. */
+  readonly handleClick: () => void;
+}
 
 /** What a window can do with the whole program. */
 export interface ProgramHost {
 
   /** Puts an icon into the tray, and asks before the window closes. Without a tray, nobody is asked and the window closes. */
-  readonly stayInTray: (decide: () => CloseDecision) => void;
+  readonly stayInTray: (decide: () => CloseDecision, entries: readonly TrayEntry[]) => void;
+
+  /** Shows on the icons how many messages are new. */
+  readonly showUnreadCount: (unreadCount: number) => void;
+
+  /** Calls a function with the buddy when somebody clicks on a notification. */
+  readonly followNotifications: (handleClick: (screenName: string) => void) => void;
+
+  /** Reads for how many seconds nobody has touched the mouse or the keyboard. It is zero where nobody can know. */
+  readonly readIdleSeconds: () => Promise<number>;
 
   /** Hides this window until it is opened from the tray. */
   readonly hideWindow: () => void;
 
   /** Shows a notification of the system, unless the person looks at Chatten already. */
-  readonly notifyPerson: (title: string, text: string) => void;
+  readonly notifyPerson: (title: string, text: string, screenName: string) => void;
 
   /** Ends the program. */
   readonly quitProgram: () => void;
@@ -105,18 +132,35 @@ function handleTrayEvent(trayEvent: TrayIconEvent): void {
   }
 }
 
+/** The icon in the tray, once it is there. The list has at most one element. */
+const trayIcons: TrayIcon[] = [];
+
+/**
+ * Turns lines into the form of the native menu.
+ *
+ * @param entries The lines.
+ * @returns The lines of the native menu.
+ */
+function createTrayItems(entries: readonly TrayEntry[]): MenuItemOptions[] {
+
+  // The order stays the same.
+  return entries.map((entry) => ({ text: entry.label, action: entry.handleClick }));
+}
+
 /**
  * Puts an icon into the tray.
  *
+ * @param entries The lines between "Open" and "Quit".
  * @returns A promise that resolves when the icon is there.
  */
-async function createTray(): Promise<void> {
+async function createTray(entries: readonly TrayEntry[]): Promise<void> {
 
   // Some systems only show the menu and report no clicks.
   const menu = await Menu.new({
     items: [
-      { text: "Open Chatten", action: () => waitForNative(showThisWindow()) },
-      { text: "Quit Chatten", action: () => waitForNative(getCurrentWindow().destroy()) },
+      { text: translate("Open Chatten"), action: () => waitForNative(showThisWindow()) },
+      ...createTrayItems(entries),
+      { text: translate("Quit Chatten"), action: () => waitForNative(getCurrentWindow().destroy()) },
     ],
   });
 
@@ -125,18 +169,87 @@ async function createTray(): Promise<void> {
 
   // Show the kitten.
   await drawTrayIcon(trayIcon, await listProgramIcons());
+
+  // The number of new messages changes it later.
+  trayIcons.push(trayIcon);
+}
+
+/**
+ * Puts the same pictures into all trays.
+ *
+ * @param icons The picture in a list.
+ * @returns A promise that resolves when it is visible.
+ */
+async function drawTrayIcons(icons: readonly Image[]): Promise<void> {
+
+  // There is at most one tray.
+  await Promise.all(trayIcons.map((trayIcon) => drawTrayIcon(trayIcon, icons)));
+}
+
+/**
+ * Draws the number of new messages onto icons.
+ *
+ * @param icons The icons.
+ * @param unreadCount The number.
+ * @returns A promise of the new icons.
+ */
+async function createBadgedIcons(icons: readonly Image[], unreadCount: number): Promise<readonly Image[]> {
+
+  // There is at most one.
+  return Promise.all(icons.map(async (icon) => {
+
+    // Read how large the icon is.
+    const { width, height } = await icon.size();
+
+    // Draw on a copy.
+    return Image.new(drawBadge(await icon.rgba(), width, height, unreadCount), width, height);
+  }));
+}
+
+/**
+ * Shows on the icons how many messages are new.
+ *
+ * @param unreadCount The number.
+ * @returns A promise that resolves when it is visible.
+ */
+async function showNativeCount(unreadCount: number): Promise<void> {
+
+  // Read the kitten.
+  const icons = await listProgramIcons();
+
+  // The kitten alone means that nothing is new.
+  const badgedIcons = unreadCount === NOTHING ? icons : await createBadgedIcons(icons, unreadCount);
+
+  // Change the tray.
+  await drawTrayIcons(badgedIcons);
+
+  // The task bar shows the same icon.
+  await drawWindowIcon(badgedIcons);
+}
+
+/**
+ * Gives the window its picture, which the task bar shows.
+ *
+ * @param icons The picture in a list.
+ * @returns A promise that resolves when it is visible.
+ */
+async function drawWindowIcon(icons: readonly Image[]): Promise<void> {
+
+  // There is at most one.
+  await Promise.all(icons.map((icon) => getCurrentWindow().setIcon(icon)));
 }
 
 /**
  * Puts an icon into the tray, and asks before this window closes.
  *
  * @param decide Tells what to do when somebody closes the window.
+ * @param entries The own lines in the menu.
  * @returns A promise that resolves when everything is ready.
  */
-async function stayInNativeTray(decide: () => CloseDecision): Promise<void> {
+async function stayInNativeTray(decide: () => CloseDecision, entries: readonly TrayEntry[]): Promise<void> {
 
   // Without the icon, a hidden window could never come back, so a problem here has to stop the rest.
-  await createTray();
+  await createTray(entries);
 
   // From now on, somebody decides.
   await getCurrentWindow().onCloseRequested((closeEvent: CloseRequestedEvent) => {
@@ -188,15 +301,16 @@ async function isChattenInFront(): Promise<boolean> {
  *
  * @param title The first line.
  * @param text The second line.
+ * @param screenName The buddy whose chat opens after a click, or an empty text.
  * @returns A promise that resolves when the system has the notification.
  */
-async function notifyNatively(title: string, text: string): Promise<void> {
+async function notifyNatively(title: string, text: string, screenName: string): Promise<void> {
 
-  // Nobody needs a notification about something on the screen. Some systems ask the person first.
-  if (!(await isChattenInFront()) && ((await isPermissionGranted()) || (await requestPermission()) === "granted")) {
+  // Nobody needs a notification about something on the screen.
+  if (!(await isChattenInFront())) {
 
-    // The system decides where it appears.
-    sendNotification({ title, body: text });
+    // The system decides where it appears. The native part waits for the click.
+    await invoke("notify_person", { title, text, screenName });
   }
 }
 
@@ -209,9 +323,12 @@ function createNativeProgram(): ProgramHost {
 
   // Each function passes the work on.
   return {
-    stayInTray: (decide) => waitForNative(stayInNativeTray(decide)),
+    stayInTray: (decide, entries) => waitForNative(stayInNativeTray(decide, entries)),
     hideWindow: () => waitForNative(getCurrentWindow().hide()),
-    notifyPerson: (title, text) => waitForNative(notifyNatively(title, text)),
+    showUnreadCount: (unreadCount) => waitForNative(showNativeCount(unreadCount)),
+    followNotifications: (handleClick) => waitForNative(listen<string>(NOTIFICATION_EVENT, (clickEvent) => handleClick(clickEvent.payload))),
+    readIdleSeconds: () => invoke<number>("read_idle_seconds"),
+    notifyPerson: (title, text, screenName) => waitForNative(notifyNatively(title, text, screenName)),
     quitProgram: () => waitForNative(getCurrentWindow().destroy()),
   };
 }
@@ -234,5 +351,5 @@ function ignoreInPreview(): void {
 export function createProgramHost(): ProgramHost {
 
   // The preview runs in an ordinary browser.
-  return isTauri() ? createNativeProgram() : { stayInTray: ignoreInPreview, hideWindow: ignoreInPreview, notifyPerson: ignoreInPreview, quitProgram: ignoreInPreview };
+  return isTauri() ? createNativeProgram() : { stayInTray: ignoreInPreview, showUnreadCount: ignoreInPreview, followNotifications: ignoreInPreview, readIdleSeconds: () => Promise.resolve(NOTHING), hideWindow: ignoreInPreview, notifyPerson: ignoreInPreview, quitProgram: ignoreInPreview };
 }

@@ -5,7 +5,8 @@
  */
 
 // The diary is a part of the state of the account.
-import { type AccountState, createContact, type StoredContact } from "@chatten/account-store";
+import { isDeepStrictEqual } from "node:util";
+import { type AccountState, createContact, STANDARD_GROUP_NAMES, type StoredContact } from "@chatten/account-store";
 import type { KeyCard } from "@chatten/identity";
 import { normalizeScreenName } from "@chatten/irc-client";
 import { convertTextToBytes, createPresent, findFirst, type Optional } from "@incordex/primitives";
@@ -27,6 +28,21 @@ interface DiaryContact {
 
   /** The trusted key card. */
   readonly card: Optional<KeyCard>;
+
+  /** What the person calls the buddy. */
+  readonly nickname: string;
+
+  /** What the person wants to remember. */
+  readonly note: string;
+
+  /** Whether the buddy stands at the top of the list. */
+  readonly isFavorite: boolean;
+
+  /** Whether messages arrive quietly. */
+  readonly isMuted: boolean;
+
+  /** Whether the person wants to talk to the buddy. */
+  readonly isAccepted: boolean;
 }
 
 /** The content of one page of the diary. */
@@ -40,7 +56,19 @@ export interface DiaryContent {
 
   /** Everybody the person knows. */
   readonly contacts: readonly DiaryContact[];
+
+  /** The groups in the order of the person. */
+  readonly groupNames: readonly string[];
+
+  /** The away messages that the person has written. */
+  readonly awayMessages: readonly string[];
 }
+
+/** What a contact has on pages that are older than these facts. */
+const EARLIER_CONTACT_PARTS = { nickname: "", note: "", isFavorite: false, isMuted: false, isAccepted: true };
+
+/** What a page has when it is older than these facts. */
+const EARLIER_PAGE_PARTS = { groupNames: STANDARD_GROUP_NAMES, awayMessages: [] };
 
 /**
  * Takes the lasting facts out of contacts.
@@ -51,7 +79,7 @@ export interface DiaryContent {
 function createDiaryContacts(contacts: readonly StoredContact[]): readonly DiaryContact[] {
 
   // The messages have pages of their own.
-  return contacts.map(({ screenName, groupName, isBlocked, card }) => ({ screenName, groupName, isBlocked, card }));
+  return contacts.map(({ screenName, groupName, isBlocked, card, nickname, note, isFavorite, isMuted, isAccepted }) => ({ screenName, groupName, isBlocked, card, nickname, note, isFavorite, isMuted, isAccepted }));
 }
 
 /**
@@ -63,7 +91,7 @@ function createDiaryContacts(contacts: readonly StoredContact[]): readonly Diary
 export function createDiaryContent(state: AccountState): DiaryContent {
 
   // Each page is complete, so only the newest one matters.
-  return { version: DIARY_VERSION, profileText: state.profileText, contacts: createDiaryContacts(state.contacts) };
+  return { version: DIARY_VERSION, profileText: state.profileText, contacts: createDiaryContacts(state.contacts), groupNames: state.groupNames, awayMessages: state.awayMessages };
 }
 
 /**
@@ -79,6 +107,18 @@ export function encodeDiary(content: DiaryContent): Uint8Array {
 }
 
 /**
+ * Fills in what older pages do not know about contacts.
+ *
+ * @param contacts The contacts of a page.
+ * @returns The complete contacts.
+ */
+function completeDiaryContacts(contacts: readonly DiaryContact[]): readonly DiaryContact[] {
+
+  // What the page says is more important.
+  return contacts.map((contact) => ({ ...EARLIER_CONTACT_PARTS, ...contact }));
+}
+
+/**
  * Reads a page.
  *
  * @param bytes The readable bytes.
@@ -87,7 +127,10 @@ export function encodeDiary(content: DiaryContent): Uint8Array {
 export function decodeDiary(bytes: Uint8Array): DiaryContent {
 
   // Only the owner can seal such a page, so the cast is safe.
-  return JSON.parse(new TextDecoder().decode(bytes)) as DiaryContent;
+  const content = JSON.parse(new TextDecoder().decode(bytes)) as DiaryContent;
+
+  // Pages are permanent, and older ones know less.
+  return { ...EARLIER_PAGE_PARTS, ...content, contacts: completeDiaryContacts(content.contacts) };
 }
 
 /**
@@ -131,6 +174,11 @@ function updateContact(contact: StoredContact, diaryContact: Optional<DiaryConta
         ...contact,
         groupName: diaryContact.value.groupName,
         isBlocked: diaryContact.value.isBlocked,
+        nickname: diaryContact.value.nickname,
+        note: diaryContact.value.note,
+        isFavorite: diaryContact.value.isFavorite,
+        isMuted: diaryContact.value.isMuted,
+        isAccepted: diaryContact.value.isAccepted,
         card: contact.card.isPresent ? contact.card : diaryContact.value.card,
       }
     : contact;
@@ -176,7 +224,7 @@ function createMissingContacts(contacts: readonly StoredContact[], content: Diar
 export function applyDiary(state: AccountState, content: DiaryContent): AccountState {
 
   // The own page has come back, so everything is up to date.
-  if (JSON.stringify(createDiaryContent(state)) === JSON.stringify(content)) {
+  if (isDeepStrictEqual(createDiaryContent(state), content)) {
 
     // Nothing else changes.
     return { ...state, isDiaryOutdated: false };
@@ -190,5 +238,7 @@ export function applyDiary(state: AccountState, content: DiaryContent): AccountS
     ...state,
     contacts: [...knownContacts, ...createMissingContacts(knownContacts, content)],
     profileText: state.isDiaryOutdated ? state.profileText : content.profileText,
+    groupNames: state.isDiaryOutdated ? state.groupNames : content.groupNames,
+    awayMessages: state.isDiaryOutdated ? state.awayMessages : content.awayMessages,
   };
 }

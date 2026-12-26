@@ -227,6 +227,18 @@ export class ContactBook {
   }
 
   /**
+   * Changes the groups or the away messages, which also belong into the diary.
+   *
+   * @param change The changed parts.
+   * @returns Nothing.
+   */
+  changeLists(change: Partial<Pick<AccountState, "contacts" | "groupNames" | "awayMessages">>): void {
+
+    // The page on Incordex is older now.
+    this.replaceState({ ...this.state, ...change, isDiaryOutdated: true });
+  }
+
+  /**
    * Notes whether the recovery words are written down.
    *
    * @param areWordsConfirmed Whether the person has shown it.

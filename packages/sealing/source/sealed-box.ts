@@ -12,22 +12,23 @@ const NONCE_BYTE_LENGTH = 24;
 /** The start of a byte array. */
 const FIRST_POSITION = 0;
 
-/** Boxes grow in steps of this many bytes, so that their size says little about the length of a message. */
-const PADDING_STEP_BYTE_LENGTH = 256;
+/** Boxes on Incordex grow in steps of this many bytes, so that their size says little about the length of a message. */
+const PAGE_PADDING_STEP = 256;
 
 /**
  * Fills bytes up to the next step.
  *
  * @param content The bytes.
+ * @param paddingStep The size of a step in bytes.
  * @returns The length, the bytes and zeros.
  */
-function addPadding(content: Uint8Array): Uint8Array {
+function addPadding(content: Uint8Array, paddingStep: number): Uint8Array {
 
   // The length tells where the zeros start.
   const measuredContent = encodeByteString(content);
 
   // Round the size up.
-  const paddedByteLength = Math.ceil(measuredContent.length / PADDING_STEP_BYTE_LENGTH) * PADDING_STEP_BYTE_LENGTH;
+  const paddedByteLength = Math.ceil(measuredContent.length / paddingStep) * paddingStep;
 
   // New byte arrays consist of zeros.
   return concatenateBytes([measuredContent, new Uint8Array(paddedByteLength - measuredContent.length)]);
@@ -61,15 +62,16 @@ function removePadding(paddedContent: Uint8Array): Uint8Array {
  * @param key The secret key.
  * @param content The readable bytes.
  * @param purpose Where the box belongs. A box that was moved to another place does not open.
+ * @param paddingStep The box grows in steps of this many bytes. Whoever opens it does not need to know the step.
  * @returns The box.
  */
-export function sealBytes(key: Uint8Array, content: Uint8Array, purpose: string): Uint8Array {
+export function sealBytes(key: Uint8Array, content: Uint8Array, purpose: string, paddingStep = PAGE_PADDING_STEP): Uint8Array {
 
   // Every box needs new random bytes.
   const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTE_LENGTH));
 
   // Whoever opens the box needs the random bytes too.
-  return concatenateBytes([nonce, xchacha20poly1305(key, nonce, convertTextToBytes(purpose)).encrypt(addPadding(content))]);
+  return concatenateBytes([nonce, xchacha20poly1305(key, nonce, convertTextToBytes(purpose)).encrypt(addPadding(content, paddingStep))]);
 }
 
 /**

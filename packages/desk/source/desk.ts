@@ -11,9 +11,10 @@ import { IrcSession, isScreenName, normalizeScreenName } from "@chatten/irc-clie
 import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
 import { openLink } from "./browser.ts";
 import { writeChatFile } from "./chat-file.ts";
+import { arrangeGroups, deleteGroup, listGroupNames, renameGroup } from "./groups.ts";
 import { type AccountHost, OpenAccount } from "./open-account.ts";
 import { createPictureViews, NO_PICTURE_NAME } from "./picture-name.ts";
-import { countWaitingMessages, createBuddyViews, createMessageViews, listGroupNames } from "./views.ts";
+import { countWaitingMessages, createBuddyViews, createMessageViews } from "./views.ts";
 
 /** Changes are shown together after this pause. */
 const UPDATE_PAUSE_IN_MILLISECONDS = 30;
@@ -37,7 +38,7 @@ const HIDDEN_WORDS = "";
 const EMPTY_LENGTH = 0;
 
 /** The person before the sign-on. */
-const NOBODY: SelfView = { screenName: "", awayText: "", profileText: "", warningLevel: 0, pictureName: NO_PICTURE_NAME, areWordsConfirmed: true };
+const NOBODY: SelfView = { screenName: "", awayText: "", profileText: "", warningLevel: 0, awayMessages: [], pictureName: NO_PICTURE_NAME, areWordsConfirmed: true };
 
 /** What is known about Incordex before the sign-on. */
 const UNKNOWN_ARCHIVE: ArchiveView = { state: "searching", blockHeight: 0, balanceText: "0", walletAddress: "", waitingMessageCount: 0 };
@@ -223,6 +224,21 @@ export class Desk {
       case "react":
         this.withValidName(command.screenName, () => account.react(command.screenName, command.reference, command.emoji));
         break;
+      case "change-buddy":
+        this.withValidName(command.screenName, () => account.changeBuddy(command.screenName, command.change));
+        break;
+      case "arrange-groups":
+        account.changeGroups(arrangeGroups(account.contactBook.readState(), command.groupNames));
+        break;
+      case "rename-group":
+        account.changeGroups(renameGroup(account.contactBook.readState(), command.groupName, command.newName));
+        break;
+      case "delete-group":
+        account.changeGroups(deleteGroup(account.contactBook.readState(), command.groupName));
+        break;
+      case "keep-away-messages":
+        account.contactBook.changeLists({ awayMessages: command.awayMessages });
+        break;
       case "mark-read":
         this.withValidName(command.screenName, () => account.courier.noteReading(command.screenName, command.isBuddyTold));
         break;
@@ -263,6 +279,9 @@ export class Desk {
         break;
       case "warn":
         account.warn(command.screenName);
+        break;
+      case "accept-buddy":
+        account.courier.acceptPerson(command.screenName);
         break;
       case "trust-new-key":
         account.trustNewKey(command.screenName);
@@ -592,6 +611,7 @@ export class Desk {
       handleConversationChange: (screenName) => this.markConversation(screenName),
       handleChime: (chime) => this.emitEvent({ kind: "chime", chime }),
       handleArrival: (screenName) => this.announceArrival(screenName),
+      handleAwaited: (screenName) => this.emitEvent({ kind: "buddy-online", screenName: normalizeScreenName(screenName), spelledName: this.spellName(screenName) }),
       handleNotice: (text, values) => this.emitNotice(text, values),
       handleTyping: (accountName, isTyping) => this.emitEvent({ kind: "typing", screenName: accountName, isTyping }),
     };
@@ -620,14 +640,39 @@ export class Desk {
    */
   private announceArrival(screenName: string): void {
 
-    // The book knows how people spell the name.
+    // The book knows what the person wants.
     const contact = this.account.isPresent ? this.account.value.contactBook.findContact(screenName) : ABSENT;
 
+    // Some buddies have to be quiet.
+    const isMuted = contact.isPresent && contact.value.isMuted;
+
+    // Strangers must not open windows.
+    const isRequest = contact.isPresent && !contact.value.isAccepted;
+
     // Open the window.
-    this.emitEvent({ kind: "message-arrived", screenName: normalizeScreenName(screenName), spelledName: contact.isPresent ? contact.value.screenName : screenName });
+    this.emitEvent({ kind: "message-arrived", screenName: normalizeScreenName(screenName), spelledName: this.spellName(screenName), isMuted, isRequest });
 
     // Ring the bell.
-    this.emitEvent({ kind: "chime", chime: "message-in" });
+    if (!isMuted) {
+
+      // Play the sound.
+      this.emitEvent({ kind: "chime", chime: "message-in" });
+    }
+  }
+
+  /**
+   * Finds the name of a buddy for people to read.
+   *
+   * @param screenName The buddy.
+   * @returns The nickname, or the screen name as the buddy spells it.
+   */
+  private spellName(screenName: string): string {
+
+    // The book knows both.
+    const contact = this.account.isPresent ? this.account.value.contactBook.findContact(screenName) : ABSENT;
+
+    // Somebody new has only one name.
+    return !contact.isPresent ? screenName : contact.value.nickname === "" ? contact.value.screenName : contact.value.nickname;
   }
 
   /**
@@ -1003,7 +1048,7 @@ export class Desk {
     return {
       self: account.describeSelf(),
       buddies: createBuddyViews(contacts, account.courier, account.identity.keyCard),
-      groupNames: listGroupNames(contacts),
+      groupNames: listGroupNames(account.contactBook.readState()),
       archive: { state, blockHeight, balanceText: formatCoins(balance), walletAddress: account.archiveClient.walletAddress, waitingMessageCount: countWaitingMessages(contacts) },
     };
   }
