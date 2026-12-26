@@ -5,7 +5,7 @@
 // The state holds cards and messages.
 import type { KeyCard } from "@chatten/identity";
 import { type ChatMessage, NO_PICTURE, ORDINARY_PARTS } from "@chatten/messages";
-import { ABSENT, type Optional } from "@incordex/primitives";
+import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
 
 /** Nobody else wrote a message. */
 export const NO_WRITER = "";
@@ -94,6 +94,9 @@ export interface StoredContact {
   /** The trusted key card. */
   readonly card: Optional<KeyCard>;
 
+  /** The second secret with the owner of the trusted card, as hexadecimal digits. It is absent until both were online together. */
+  readonly pairSecret: Optional<string>;
+
   /** A different key card that the buddy showed later. */
   readonly offeredCard: Optional<KeyCard>;
 
@@ -165,6 +168,9 @@ export interface WaitingFile {
 /** The state of one screen name. */
 export interface AccountState {
 
+  /** The first mined block of the chain that everything below was read from. The text is empty before the first contact. */
+  readonly chainIdentifier: string;
+
   /** The own files that are not completely on Incordex yet, the oldest first. */
   readonly waitingFiles: readonly WaitingFile[];
 
@@ -201,6 +207,7 @@ export interface AccountState {
 
 /** The state of a new person. */
 export const EMPTY_ACCOUNT_STATE: AccountState = {
+  chainIdentifier: "",
   waitingFiles: [],
   contacts: [],
   profileText: "",
@@ -230,6 +237,7 @@ export function createContact(screenName: string, groupName: string): StoredCont
     room: ABSENT,
     isBlocked: false,
     card: ABSENT,
+    pairSecret: ABSENT,
     offeredCard: ABSENT,
     messages: [],
     draft: "",
@@ -263,6 +271,42 @@ function completeMessages(messages: readonly StoredMessage[]): readonly StoredMe
 }
 
 /**
+ * Tells whether a key card has all of its keys. Cards of older versions have only three.
+ *
+ * @param card The card.
+ * @returns True for a card of today.
+ */
+function isCompleteCard(card: Partial<KeyCard>): boolean {
+
+  // The fourth key came later.
+  return "latticeKeyHash" in card;
+}
+
+/**
+ * Drops a key card of an older version. Its owner has another card now, which is trusted like the first one.
+ *
+ * @param card The card, or an absent value.
+ * @returns The card of today, or an absent value.
+ */
+export function dropEarlierCard(card: Optional<KeyCard>): Optional<KeyCard> {
+
+  // Most cards stay.
+  return card.isPresent && isCompleteCard(card.value) ? card : ABSENT;
+}
+
+/**
+ * Drops everybody with a key card of an older version from a room. They come back with the next invitation.
+ *
+ * @param room The room, or an absent value.
+ * @returns The room with the seats of today.
+ */
+export function dropEarlierSeats(room: Optional<RoomRecord>): Optional<RoomRecord> {
+
+  // A chat of two has no seats.
+  return room.isPresent ? createPresent({ ...room.value, seats: room.value.seats.filter((seat) => isCompleteCard(seat.card)) }) : ABSENT;
+}
+
+/**
  * Adds what a contact of an older version does not have.
  *
  * @param contact The contact from a file.
@@ -271,7 +315,10 @@ function completeMessages(messages: readonly StoredMessage[]): readonly StoredMe
 function completeContact(contact: StoredContact): StoredContact {
 
   // What the file says is more important.
-  return { ...createContact(contact.screenName, contact.groupName), ...contact, messages: completeMessages(contact.messages) };
+  const knownContact: StoredContact = { ...createContact(contact.screenName, contact.groupName), ...contact, messages: completeMessages(contact.messages) };
+
+  // Only key cards of today are of use.
+  return { ...knownContact, card: dropEarlierCard(knownContact.card), offeredCard: dropEarlierCard(knownContact.offeredCard), room: dropEarlierSeats(knownContact.room) };
 }
 
 /**

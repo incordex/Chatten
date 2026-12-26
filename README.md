@@ -15,7 +15,7 @@ Chatten is written in TypeScript and runs in [Tauri](https://tauri.app) 2 with [
 
 **Your key opens your chats.** The first sign-on creates a random key. Twenty-four recovery words bring it back on any computer. On your disk it lies in a vault that opens only with your password.
 
-**Incordex is the filing cabinet.** Everybody has a small contract, the cabinet. Only its owner can fill its drawers, and a full drawer can never be changed. Each page of a chat is sealed for the two people who talk, filled up to a standard size, and put into a drawer whose number only those two can compute. Outsiders see that you store something, but not what, and not for whom.
+**Incordex is the filing cabinet.** Everybody has a small contract, the cabinet. Only its owner can fill its drawers, and a full drawer can never be changed. Each page of a chat is sealed for the two people who talk, with keys that are also made to withstand later quantum computers, filled up to a standard size, and put into a drawer whose number only those two can compute. Outsiders see that you store something, but not what, and not for whom.
 
 **Messages are quick and permanent.** A message goes to your buddy over IRC at once, sealed. At the same time it goes to Incordex. The small square beside each message shows how far it is:
 
@@ -104,6 +104,7 @@ This runs the types, the coding rules and the tests. The tests of the whole prog
 
 - **Forever means forever.** Nobody can delete a chat. If your recovery words leak years from now, the chats of all those years can be read.
 - **The first contact is trusted.** Compare the safety number in "Buddy Info" on the phone to be sure that nobody sits in between. Chatten warns you when the key of a buddy changes.
+- **Two people have to be online together once** before their first message can be sealed. After that, everything works offline too.
 - **The IRC server knows who talks to whom and when.** It does not know what is said.
 - **The node sees which wallet pays.** Use your own node.
 - **Chat rooms have up to twelve people,** and nobody can be removed from them. Whoever leaves still knows the key of the room.

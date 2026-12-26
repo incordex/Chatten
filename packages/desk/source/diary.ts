@@ -6,8 +6,8 @@
 
 // The diary is a part of the state of the account.
 import { isDeepStrictEqual } from "node:util";
-import { type AccountState, createContact, STANDARD_GROUP_NAMES, type StoredContact, type RoomRecord } from "@chatten/account-store";
-import type { KeyCard } from "@chatten/identity";
+import { type AccountState, createContact, dropEarlierCard, dropEarlierSeats, STANDARD_GROUP_NAMES, type StoredContact, type RoomRecord } from "@chatten/account-store";
+import { areKeyCardsEqual, type KeyCard } from "@chatten/identity";
 import { normalizeScreenName } from "@chatten/irc-client";
 import { ABSENT, convertTextToBytes, createPresent, findFirst, type Optional } from "@incordex/primitives";
 import { forgetReading, mergeRooms } from "./rooms.ts";
@@ -29,6 +29,9 @@ interface DiaryContact {
 
   /** The trusted key card. */
   readonly card: Optional<KeyCard>;
+
+  /** The second secret with the owner of the card. */
+  readonly pairSecret: Optional<string>;
 
   /** What the person calls the buddy. */
   readonly nickname: string;
@@ -69,7 +72,7 @@ export interface DiaryContent {
 }
 
 /** What a contact has on pages that are older than these facts. */
-const EARLIER_CONTACT_PARTS = { nickname: "", note: "", isFavorite: false, isMuted: false, isAccepted: true, room: ABSENT };
+const EARLIER_CONTACT_PARTS = { nickname: "", note: "", isFavorite: false, isMuted: false, isAccepted: true, room: ABSENT, pairSecret: ABSENT };
 
 /** What a page has when it is older than these facts. */
 const EARLIER_PAGE_PARTS = { groupNames: STANDARD_GROUP_NAMES, awayMessages: [] };
@@ -83,11 +86,12 @@ const EARLIER_PAGE_PARTS = { groupNames: STANDARD_GROUP_NAMES, awayMessages: [] 
 function createDiaryContacts(contacts: readonly StoredContact[]): readonly DiaryContact[] {
 
   // The messages have pages of their own.
-  return contacts.map(({ screenName, groupName, isBlocked, card, nickname, note, isFavorite, isMuted, isAccepted, room }) => ({
+  return contacts.map(({ screenName, groupName, isBlocked, card, pairSecret, nickname, note, isFavorite, isMuted, isAccepted, room }) => ({
     screenName,
     groupName,
     isBlocked,
     card,
+    pairSecret,
     nickname,
     note,
     isFavorite,
@@ -129,8 +133,8 @@ export function encodeDiary(content: DiaryContent): Uint8Array {
  */
 function completeDiaryContacts(contacts: readonly DiaryContact[]): readonly DiaryContact[] {
 
-  // What the page says is more important.
-  return contacts.map((contact) => ({ ...EARLIER_CONTACT_PARTS, ...contact }));
+  // What the page says is more important, but only key cards of today are of use.
+  return contacts.map((contact) => ({ ...EARLIER_CONTACT_PARTS, ...contact, card: dropEarlierCard(contact.card), room: dropEarlierSeats(contact.room ?? ABSENT) }));
 }
 
 /**
@@ -175,6 +179,22 @@ function findStoredContact(contacts: readonly StoredContact[], screenName: strin
 }
 
 /**
+ * Chooses the second secret of a contact.
+ *
+ * @param contact The contact of this computer.
+ * @param diaryContact The facts from the page.
+ * @returns The secret that belongs to the card of the contact, or an absent value.
+ */
+function choosePairSecret(contact: StoredContact, diaryContact: DiaryContact): Optional<string> {
+
+  // The secret is useless with any other card.
+  const isSameCard = !contact.card.isPresent || (diaryContact.card.isPresent && areKeyCardsEqual(contact.card.value, diaryContact.card.value));
+
+  // A secret of this computer stays.
+  return contact.pairSecret.isPresent || !isSameCard ? contact.pairSecret : diaryContact.pairSecret;
+}
+
+/**
  * Combines one known contact with the page.
  *
  * @param contact The contact.
@@ -196,6 +216,7 @@ function updateContact(contact: StoredContact, diaryContact: Optional<DiaryConta
         isAccepted: diaryContact.value.isAccepted,
         room: mergeRooms(contact.room, diaryContact.value.room),
         card: contact.card.isPresent ? contact.card : diaryContact.value.card,
+        pairSecret: choosePairSecret(contact, diaryContact.value),
       }
     : contact;
 }

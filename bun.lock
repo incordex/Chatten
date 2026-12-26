@@ -29,6 +29,7 @@
       "dependencies": {
         "@chatten/foundation": "workspace:*",
         "@chatten/identity": "workspace:*",
+        "@incordex/blocks": "workspace:*",
         "@incordex/coins": "workspace:*",
         "@incordex/contract-bytecode": "workspace:*",
         "@incordex/contract-compiler": "workspace:*",
@@ -151,6 +152,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@chatten/identity": "workspace:*",
+        "@incordex/cryptography": "workspace:*",
         "@incordex/primitives": "workspace:*",
         "@noble/ciphers": "^2.5.0",
         "@noble/curves": "^2.5.2",

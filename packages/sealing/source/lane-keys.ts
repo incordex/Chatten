@@ -17,7 +17,10 @@ import { concatenateBytes, convertBytesToHexadecimal, convertHexadecimalToBytes,
 const KEY_BYTE_LENGTH = 32;
 
 /** Separates the keys of chats from all other keys. */
-const CONVERSATION_SALT = "chatten/conversation/1";
+const CONVERSATION_SALT = "chatten/conversation/2";
+
+/** Separates the keys of the first whispers from all other keys. */
+const GREETING_SALT = "chatten/greeting/1";
 
 /** Separates the keys of the diary from all other keys. */
 const DIARY_SALT = convertTextToBytes("chatten/diary/1");
@@ -83,22 +86,55 @@ function orderKeys(leftKey: string, rightKey: string): readonly string[] {
 }
 
 /**
- * Derives the keys that two buddies share.
+ * Agrees on a secret with the keys of the cards alone.
  *
  * @param identity The own identity.
  * @param buddyCard The card of the buddy.
- * @returns The keys, which are the same on both sides. The function throws when the card is a trap.
+ * @returns The secret, which is the same on both sides. The function throws when the card is a trap.
  */
-export function deriveConversationKeys(identity: Identity, buddyCard: KeyCard): LaneKeys {
+function agreeOnCardSecret(identity: Identity, buddyCard: KeyCard): Uint8Array {
 
   // Each side combines its own secret with the public key of the other side.
-  const sharedSecret = x25519.getSharedSecret(identity.agreementSecretKey, convertHexadecimalToBytes(buddyCard.agreementKey));
+  return x25519.getSharedSecret(identity.agreementSecretKey, convertHexadecimalToBytes(buddyCard.agreementKey));
+}
+
+/**
+ * Derives the keys for the first whispers of two people. A later quantum computer could open them, so they carry no messages.
+ *
+ * @param identity The own identity.
+ * @param buddyCard The card of the other person.
+ * @returns The keys, which are the same on both sides. The function throws when the card is a trap.
+ */
+export function deriveGreetingKeys(identity: Identity, buddyCard: KeyCard): LaneKeys {
 
   // Both sides must use the public keys in the same order.
   const orderedKeys = orderKeys(identity.keyCard.agreementKey, buddyCard.agreementKey);
 
   // Bind the keys to exactly these two people.
-  return splitSecret(sharedSecret, convertTextToBytes([CONVERSATION_SALT, ...orderedKeys].join("/")));
+  return splitSecret(agreeOnCardSecret(identity, buddyCard), convertTextToBytes([GREETING_SALT, ...orderedKeys].join("/")));
+}
+
+/**
+ * Derives the keys that two buddies share. Whoever wants to find them has to break both kinds of mathematics.
+ *
+ * @param identity The own identity.
+ * @param buddyCard The card of the buddy.
+ * @param pairSecret The second secret of the two, as hexadecimal digits.
+ * @returns The keys, which are the same on both sides. The function throws when the card is a trap.
+ */
+export function deriveConversationKeys(identity: Identity, buddyCard: KeyCard, pairSecret: string): LaneKeys {
+
+  // Both secrets have a fixed length, so they can simply stand behind each other.
+  const sharedSecret = concatenateBytes([agreeOnCardSecret(identity, buddyCard), convertHexadecimalToBytes(pairSecret)]);
+
+  // Both sides must use the public keys in the same order.
+  const orderedKeys = orderKeys(identity.keyCard.agreementKey, buddyCard.agreementKey);
+
+  // The same goes for the second kind of key.
+  const orderedHashes = orderKeys(identity.keyCard.latticeKeyHash, buddyCard.latticeKeyHash);
+
+  // Bind the keys to exactly these two people.
+  return splitSecret(sharedSecret, convertTextToBytes([CONVERSATION_SALT, ...orderedKeys, ...orderedHashes].join("/")));
 }
 
 /**

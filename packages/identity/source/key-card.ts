@@ -2,7 +2,7 @@
  * Key cards. Buddies exchange them once, and then find each other's pages on Incordex forever.
  */
 
-// Cards are three hashes or keys of the same length.
+// Cards are four hashes or keys of the same length.
 import { computeTaggedHash } from "@incordex/cryptography";
 import {
   type BinaryReader,
@@ -45,6 +45,9 @@ export interface KeyCard {
 
   /** The owner of the beacon coin, which leads to the cabinet on Incordex. */
   readonly beaconOwner: string;
+
+  /** The hash of the public key that a quantum computer cannot break. The key itself is sent when it is needed. */
+  readonly latticeKeyHash: string;
 }
 
 /**
@@ -56,7 +59,12 @@ export interface KeyCard {
 export function encodeKeyCard(card: KeyCard): Uint8Array {
 
   // The order of the fields is part of the format.
-  return concatenateBytes([convertHexadecimalToBytes(card.agreementKey), convertHexadecimalToBytes(card.walletOwner), convertHexadecimalToBytes(card.beaconOwner)]);
+  return concatenateBytes([
+    convertHexadecimalToBytes(card.agreementKey),
+    convertHexadecimalToBytes(card.walletOwner),
+    convertHexadecimalToBytes(card.beaconOwner),
+    convertHexadecimalToBytes(card.latticeKeyHash),
+  ]);
 }
 
 /**
@@ -80,7 +88,7 @@ function readField(reader: BinaryReader): string {
 function readKeyCard(reader: BinaryReader): KeyCard {
 
   // Read the fields in the order in which they were written.
-  return { agreementKey: readField(reader), walletOwner: readField(reader), beaconOwner: readField(reader) };
+  return { agreementKey: readField(reader), walletOwner: readField(reader), beaconOwner: readField(reader), latticeKeyHash: readField(reader) };
 }
 
 /**
@@ -105,7 +113,12 @@ export function decodeKeyCard(bytes: Uint8Array): KeyCard {
 export function areKeyCardsEqual(leftCard: KeyCard, rightCard: KeyCard): boolean {
 
   // Compare each field.
-  return leftCard.agreementKey === rightCard.agreementKey && leftCard.walletOwner === rightCard.walletOwner && leftCard.beaconOwner === rightCard.beaconOwner;
+  return (
+    leftCard.agreementKey === rightCard.agreementKey &&
+    leftCard.walletOwner === rightCard.walletOwner &&
+    leftCard.beaconOwner === rightCard.beaconOwner &&
+    leftCard.latticeKeyHash === rightCard.latticeKeyHash
+  );
 }
 
 /**

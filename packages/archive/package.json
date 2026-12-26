@@ -7,6 +7,7 @@
   "dependencies": {
     "@chatten/foundation": "workspace:*",
     "@chatten/identity": "workspace:*",
+    "@incordex/blocks": "workspace:*",
     "@incordex/coins": "workspace:*",
     "@incordex/contract-bytecode": "workspace:*",
     "@incordex/contract-compiler": "workspace:*",

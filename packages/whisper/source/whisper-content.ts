@@ -33,8 +33,17 @@ const RICH_MESSAGE_CODE = 8;
 /** The number of a receipt. */
 const RECEIPT_CODE = 9;
 
+/** The number of a request for the long public key. Number 10 belonged to room messages without a box of their own, and stays unused. */
+const KEY_REQUEST_CODE = 11;
+
+/** The number of the long public key. */
+const LONG_KEY_CODE = 12;
+
+/** The number of a locked secret. */
+const LOCKED_SECRET_CODE = 13;
+
 /** The number of a message in a chat room. */
-const ROOM_MESSAGE_CODE = 10;
+const ROOM_MESSAGE_CODE = 14;
 
 /** The highest warning level in percent. */
 const MAXIMUM_WARNING_LEVEL = 100;
@@ -141,6 +150,33 @@ export interface ReceiptWhisper {
   readonly readIdentifier: string;
 }
 
+/** Asks for the long public key of the receiver, because the two have no second secret yet. */
+export interface KeyRequestWhisper {
+
+  /** Identifies this kind of whisper. */
+  readonly kind: "key-request";
+}
+
+/** Shows the long public key of the sender. */
+export interface LongKeyWhisper {
+
+  /** Identifies this kind of whisper. */
+  readonly kind: "long-key";
+
+  /** The public key. */
+  readonly publicKey: Uint8Array;
+}
+
+/** Carries the second secret, locked with the long public key of the receiver. */
+export interface LockedSecretWhisper {
+
+  /** Identifies this kind of whisper. */
+  readonly kind: "locked-secret";
+
+  /** The locked secret. */
+  readonly lockedSecret: Uint8Array;
+}
+
 /** Carries a message of a chat room to one of its members. */
 export interface RoomMessageWhisper {
 
@@ -150,12 +186,24 @@ export interface RoomMessageWhisper {
   /** The name of the room. */
   readonly roomName: string;
 
-  /** The message. */
-  readonly message: ChatMessage;
+  /** The message in a box that only opens with the keys of the room. Two members may never have met, so the keys of the whisper alone are not enough. */
+  readonly box: Uint8Array;
 }
 
 /** Every possible whisper. */
-export type WhisperContent = MessageWhisper | RoomMessageWhisper | ReceiptWhisper | StatusWhisper | WarningWhisper | TypingWhisper | PictureNameWhisper | PictureRequestWhisper | PictureWhisper;
+export type WhisperContent =
+  | MessageWhisper
+  | RoomMessageWhisper
+  | ReceiptWhisper
+  | StatusWhisper
+  | WarningWhisper
+  | TypingWhisper
+  | PictureNameWhisper
+  | PictureRequestWhisper
+  | PictureWhisper
+  | KeyRequestWhisper
+  | LongKeyWhisper
+  | LockedSecretWhisper;
 
 /**
  * Lists the parts of an encoded whisper.
@@ -172,7 +220,7 @@ function encodeWhisperParts(content: WhisperContent): readonly Uint8Array[] {
         ? [encodeUnsigned32(MESSAGE_CODE), encodeChatMessage(content.message)]
         : [encodeUnsigned32(RICH_MESSAGE_CODE), encodeRichMessage(content.message)];
     case "room-message":
-      return [encodeUnsigned32(ROOM_MESSAGE_CODE), encodeText(content.roomName), encodeRichMessage(content.message)];
+      return [encodeUnsigned32(ROOM_MESSAGE_CODE), encodeText(content.roomName), encodeByteString(content.box)];
     case "receipt":
       return [encodeUnsigned32(RECEIPT_CODE), encodeText(content.deliveredIdentifier), encodeText(content.readIdentifier)];
     case "status":
@@ -194,6 +242,12 @@ function encodeWhisperParts(content: WhisperContent): readonly Uint8Array[] {
       return [encodeUnsigned32(PICTURE_REQUEST_CODE)];
     case "picture":
       return [encodeUnsigned32(PICTURE_CODE), encodeByteString(content.pictureBytes)];
+    case "key-request":
+      return [encodeUnsigned32(KEY_REQUEST_CODE)];
+    case "long-key":
+      return [encodeUnsigned32(LONG_KEY_CODE), encodeByteString(content.publicKey)];
+    case "locked-secret":
+      return [encodeUnsigned32(LOCKED_SECRET_CODE), encodeByteString(content.lockedSecret)];
   }
 }
 
@@ -288,7 +342,7 @@ function readWhisper(reader: BinaryReader): WhisperContent {
     case RICH_MESSAGE_CODE:
       return { kind: "message", message: readRichMessage(reader) };
     case ROOM_MESSAGE_CODE:
-      return { kind: "room-message", roomName: readShortText(reader), message: readRichMessage(reader) };
+      return { kind: "room-message", roomName: readShortText(reader), box: reader.readByteString() };
     case RECEIPT_CODE:
       return { kind: "receipt", deliveredIdentifier: readShortText(reader), readIdentifier: readShortText(reader) };
     case STATUS_CODE:
@@ -303,6 +357,12 @@ function readWhisper(reader: BinaryReader): WhisperContent {
       return { kind: "picture-request" };
     case PICTURE_CODE:
       return { kind: "picture", pictureBytes: readPicture(reader) };
+    case KEY_REQUEST_CODE:
+      return { kind: "key-request" };
+    case LONG_KEY_CODE:
+      return { kind: "long-key", publicKey: reader.readByteString() };
+    case LOCKED_SECRET_CODE:
+      return { kind: "locked-secret", lockedSecret: reader.readByteString() };
     default:
       throw new DecodingError(`The whisper number ${whisperCode} is unknown.`);
   }

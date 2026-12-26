@@ -156,7 +156,7 @@ function createBuddyView(contact: StoredContact, contacts: readonly StoredContac
     unreadCount: contact.unreadIdentifiers.length,
     lastMessageAt: readLastTime(contact),
     isBlocked: contact.isBlocked,
-    hasKey: contact.card.isPresent,
+    hasKey: contact.card.isPresent && contact.pairSecret.isPresent,
     hasNewKey: contact.offeredCard.isPresent,
     safetyNumber: describeSafetyNumber(ownCard, contact.card),
     newSafetyNumber: describeSafetyNumber(ownCard, contact.offeredCard),

@@ -7,3 +7,4 @@
 // Re-export the whole public surface of this module.
 export * from "./sealed-box.ts";
 export * from "./lane-keys.ts";
+export * from "./pair-secret.ts";

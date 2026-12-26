@@ -5,6 +5,7 @@
   "type": "module",
   "exports": "./source/index.ts",
   "dependencies": {
+    "@incordex/cryptography": "workspace:*",
     "@incordex/primitives": "workspace:*",
     "@chatten/identity": "workspace:*",
     "@noble/ciphers": "^2.5.0",

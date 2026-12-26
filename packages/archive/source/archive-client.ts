@@ -8,6 +8,7 @@
 
 // Chatten builds its transactions from the modules of Incordex.
 import type { Identity, KeyCard } from "@chatten/identity";
+import { computeBlockIdentifier } from "@incordex/blocks";
 import type { Coin } from "@incordex/coins";
 import { type ContractValue, encodeContractPayload } from "@incordex/contract-bytecode";
 import { computeContractAddress, type SuccessReceipt } from "@incordex/contract-engine";
@@ -29,6 +30,9 @@ import { Wallet } from "@incordex/wallet";
 import { ArchiveFailure } from "./archive-failure.ts";
 import { CABINET_MODULE, type CabinetQuestion, createDeployment, createFilling, createQuestion, type PayloadFactory } from "./cabinet-calls.ts";
 import type { NodeConnection } from "./node-connection.ts";
+
+/** The height of the first block that somebody has mined. */
+const FIRST_MINED_HEIGHT = 1;
 
 /** The value of the beacon coin. One unit is the smallest possible coin. */
 const BEACON_AMOUNT = 1n;
@@ -262,6 +266,20 @@ export class ArchiveClient {
 
     // The node answers directly.
     return this.connection.ask({ kind: "status-request" }, "status");
+  }
+
+  /**
+   * Finds out which chain the node follows. Two chains can have the same name and the same rules, but never the same first mined block.
+   *
+   * @returns The identifier of that block, or an absent value while there is none.
+   */
+  async identifyChain(): Promise<Optional<string>> {
+
+    // The block at the very start is written into the program, so the one behind it tells more.
+    const { block } = await this.connection.ask({ kind: "block-request", blockHeight: FIRST_MINED_HEIGHT }, "block");
+
+    // Compute the identifier here.
+    return block.isPresent ? createPresent(convertBytesToHexadecimal(computeBlockIdentifier(block.value.header))) : ABSENT;
   }
 
   /**

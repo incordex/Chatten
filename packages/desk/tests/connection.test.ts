@@ -16,13 +16,13 @@ import { BreakableNetwork, ERGO_PATH, type IrcWorld, LOCAL_HOST, startIrcWorld }
 import { ABSENT, findFirst, type Optional, readElement } from "@incordex/primitives";
 
 /** Every test takes less time than this. */
-const TEST_LIMIT_IN_MILLISECONDS = 30_000;
+const TEST_LIMIT_IN_MILLISECONDS = 90_000;
 
 /** The pause between two looks at the state. */
 const LOOK_PAUSE_IN_MILLISECONDS = 20;
 
-/** The longest wait for one thing. */
-const WAITING_LIMIT_IN_MILLISECONDS = 10_000;
+/** The longest wait for one thing. Two people who meet for the first time exchange long keys, and the server reads them slowly. */
+const WAITING_LIMIT_IN_MILLISECONDS = 30_000;
 
 /** The only element of a list. */
 const FIRST_POSITION = 0;
@@ -124,7 +124,7 @@ function openDesk(network: BreakableNetwork, directory: string): Visitor {
     limits: [],
     heartbeatPause: LONG_ENOUGH_IN_MILLISECONDS,
     silentAfter: LONG_ENOUGH_IN_MILLISECONDS,
-    patiencePerLine: QUICK_PAUSE_IN_MILLISECONDS,
+    patiencePerLine: LONG_ENOUGH_IN_MILLISECONDS,
   };
 
   // Open the desk.

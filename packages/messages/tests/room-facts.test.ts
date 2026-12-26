@@ -8,7 +8,7 @@ import { cleanRoomTitle, createRoomSecret, encodeCardText, encodeInvitation, enc
 import { createNumberRange } from "@incordex/primitives";
 
 /** The number of bytes in a key card. */
-const CARD_BYTE_LENGTH = 96;
+const CARD_BYTE_LENGTH = 128;
 
 /** The longest screen name has sixteen characters. */
 const LONGEST_NAME = "Abcdefghijklmnop";
