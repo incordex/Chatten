@@ -9,10 +9,12 @@
 mod attention;
 mod desk_process;
 mod passwords;
+mod wakefulness;
 
 use desk_process::DeskProcess;
 use tauri_plugin_autostart::MacosLauncher;
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
+use wakefulness::Wakefulness;
 
 /// The window with the buddy list. The program ends together with it.
 const MAIN_WINDOW: &str = "main";
@@ -50,16 +52,24 @@ fn was_started_quietly() -> bool {
     std::env::args().any(|argument| argument == QUIET_ARGUMENT)
 }
 
-/// Starts the program again, because somebody has chosen another language.
+/// Draws all windows again, because somebody has chosen another language. The desk goes on, so nobody is signed off.
 ///
 /// # Arguments
 ///
 /// * `app_handle` - The running program.
+///
+/// # Errors
+///
+/// Tells why a window does not load its page.
 #[tauri::command]
-fn restart_program(app_handle: AppHandle) {
+fn reload_windows(app_handle: AppHandle) -> Result<(), String> {
 
-    // The desk hears about it like at any other end.
-    app_handle.request_restart();
+    // Each window loads its own page.
+    app_handle
+        .webview_windows()
+        .values()
+        .try_for_each(|window| window.reload())
+        .map_err(|failure| failure.to_string())
 }
 
 /// Shows the buddy list again, because somebody started Chatten a second time.
@@ -124,7 +134,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             send_to_desk,
             was_started_quietly,
-            restart_program,
+            reload_windows,
+            wakefulness::keep_awake,
             attention::notify_person,
             attention::read_idle_seconds,
             passwords::keep_password,
@@ -132,6 +143,9 @@ fn main() {
             passwords::forget_password
         ])
         .setup(|app| {
+
+            // Nobody is signed on yet, so the computer can sleep.
+            app.manage(Wakefulness::default());
 
             // The windows can send commands as soon as they are open.
             app.manage(DeskProcess::start(app.handle())?);

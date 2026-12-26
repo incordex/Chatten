@@ -157,7 +157,7 @@ function startVisit(port: number, plan = ORDINARY_VISIT): Visit {
 
   // Go to the server.
   const keeper = new ConnectionKeeper(
-    { server: { host: LOCAL_HOST, port }, screenName: SCREEN_NAME, password: "kickflip", isRegistration: plan.isRegistration, canNameExist: false, isByHand: plan.isByHand },
+    { server: { host: LOCAL_HOST, port }, screenName: SCREEN_NAME, password: "kickflip", isRegistration: plan.isRegistration, canNameExist: false, isByHand: plan.isByHand, hasWorked: false },
     {
       handleSignedOn: (isFirstTime) => report.signOns.push(isFirstTime),
       handleGap: (problem) => report.gaps.push(problem),
@@ -173,6 +173,10 @@ function startVisit(port: number, plan = ORDINARY_VISIT): Visit {
       handleSteadiness: () => {
 
         // Nobody looks at the state.
+      },
+      handlePersistence: () => {
+
+        // These servers do not know it.
       },
       handleNotice: () => {
 

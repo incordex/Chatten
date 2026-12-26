@@ -177,6 +177,9 @@ export const language = createPreference("chatten-language", ["system", "english
 /** Whether Chatten signs on by itself with the password that the system keeps. */
 export const stayingOn = createPreference("chatten-staying-on", ["off", "on"]);
 
+/** Whether the computer stays awake while somebody is signed on. */
+export const keepingAwake = createPreference("chatten-keeping-awake", ["off", "on"]);
+
 /** The backgrounds of a chat. */
 export const WALLPAPERS = ["none", "dots", "squares", "waves", "sky", "meadow", "sunset"] as const;
 

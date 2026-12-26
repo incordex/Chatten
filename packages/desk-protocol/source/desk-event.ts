@@ -189,6 +189,9 @@ export interface ConnectionView {
   /** How it is now. */
   readonly state: ConnectionState;
 
+  /** Whether the server shows the person as online even without a connection. */
+  readonly isPersistent: boolean;
+
   /** When Chatten tries again, in milliseconds since 1970, or zero. */
   readonly nextAttemptAt: number;
 
@@ -354,6 +357,13 @@ export interface MessageArrivedEvent {
   readonly isRoom: boolean;
 }
 
+/** Tells that the desk has stopped for good. The native part sends this, because no desk is left. */
+export interface DeskLostEvent {
+
+  /** Identifies this event. */
+  readonly kind: "desk-lost";
+}
+
 /** Tells that the server has been out of reach for a long time. This comes once for each gap. */
 export interface ConnectionLostEvent {
 
@@ -498,4 +508,4 @@ export interface PhotoLoadedEvent {
 }
 
 /** Every possible event. */
-export type DeskEvent = SnapshotEvent | RoomOpenedEvent | FilePricedEvent | PhotoLoadedEvent | ChatWantedEvent | ServersTestedEvent | BuddyOnlineEvent | ConnectionLostEvent | ConversationEvent | ChimeEvent | MessageArrivedEvent | RecoveryWordsEvent | NoticeEvent | TypingEvent | PicturesEvent;
+export type DeskEvent = SnapshotEvent | RoomOpenedEvent | FilePricedEvent | PhotoLoadedEvent | ChatWantedEvent | ServersTestedEvent | BuddyOnlineEvent | ConnectionLostEvent | DeskLostEvent | ConversationEvent | ChimeEvent | MessageArrivedEvent | RecoveryWordsEvent | NoticeEvent | TypingEvent | PicturesEvent;

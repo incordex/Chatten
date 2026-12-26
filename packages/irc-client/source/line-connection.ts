@@ -111,7 +111,27 @@ class LineSplitter {
   private deliverLines(lines: readonly string[]): void {
 
     // Keep the order.
-    lines.forEach((lineText) => this.handleLine(lineText));
+    lines.forEach((lineText) => this.deliverLine(lineText));
+  }
+
+  /**
+   * Hands over one line. A line that breaks something must not end the program.
+   *
+   * @param lineText The line.
+   * @returns Nothing.
+   */
+  private deliverLine(lineText: string): void {
+
+    // The next line can be fine.
+    try {
+
+      // Hand it over.
+      this.handleLine(lineText);
+    } catch (failure) {
+
+      // Explain the problem to developers. The line itself can be private.
+      console.error("A line of the server caused a problem.", failure);
+    }
   }
 }
 

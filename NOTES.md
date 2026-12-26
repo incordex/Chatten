@@ -7,7 +7,7 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - Everything in `changelog/` is on `main`.
 - Runs on Linux. The Windows program is built, but nobody has run it on Windows yet. macOS was never tried.
 - There is no public Incordex network and no public IRC server for Chatten. Both have to run on your own computers.
-- Nobody is signed off by a problem of the network or the server. Two more stages of `plans/staying-connected.md` are open: a crash of the desk ends the program, and a new language ends the visit.
+- Nobody is signed off by a problem of the network or the server. A crash of the desk and a new language do not end the visit either. The long test of `plans/staying-connected.md` is still open.
 - Nobody has audited the encryption.
 
 ## Good to know
@@ -22,7 +22,8 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - **The desk decides, the windows show.** Windows send commands and draw the state they get. They never talk to IRC or Incordex.
 - **Small switches live in the web view** (theme, language, message layout, typing and read signs, notifications, quiet mode, sorting, folded groups, color, style, size, wallpapers, tabs, the look of the next message, emoji used last). Everything else is in the encrypted files of the desk.
 - **Every text goes through `translate`.** Write it in English with names in braces, also in the desk, and add it to the three files in `interface/source/languages/`. `languages.test.ts` reads the code and names every text that is missing.
-- **A window keeps its language until it closes.** Texts are placed once, so `restartProgram` starts everything again after a change.
+- **A page keeps its language until it loads again.** Texts are placed once, so `reloadWindows` loads every page after a change. The desk goes on, so the main window signs on by itself only when the first state says that nobody is signed on.
+- **The desk can start again.** `desk_process.rs` starts a new one after a crash. Lines of the desk that start with `!` are only for the native part: they hold the `resume-visit` command for the next desk, with the password. Never show or log them.
 - **Standard groups are kept in English.** Show names of groups with `showGroupName`, and read text fields with `readGroupName`.
 - **Lists use `KeyedList`.** Never draw a whole list again, because marked text and the focus get lost.
 - **Two formats for messages.** Plain words use whisper 1 and page version 1, which every version can read. Answers, reactions and everything else with special parts use whisper 8 and page version 2. The numbers of the kinds of messages are in `chat-message.ts` and are taken forever.

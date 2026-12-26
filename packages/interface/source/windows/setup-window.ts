@@ -5,14 +5,14 @@
 // The protocol, the controls and the settings.
 import type { ConnectionView, ServerSettings, ServersTestedEvent } from "@chatten/desk-protocol";
 import { findFirst } from "@incordex/primitives";
-import { askFirst, showToast } from "../components/boxes.ts";
+import { showToast } from "../components/boxes.ts";
 import { createConnectionReport } from "../components/connection-status.ts";
 import { createButtonRow, createTextButton } from "../components/controls.ts";
 import { createServerForm, type ServerForm } from "../components/server-form.ts";
 import { createWindowFrame } from "../components/window-frame.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
 import { ALL_LANGUAGES, LANGUAGE_NAMES, translate } from "../foundation/language.ts";
-import { accentColor, automaticAway, changeSwitch, chatWindows, colorSet, emptyGroups, isSwitchedOn, language, listAtEdge, listDensity, listInFront, messageLayout, type Preference, quietTime, soundVolume, stayingOn, type SwitchName, textSize } from "../foundation/preferences.ts";
+import { accentColor, automaticAway, changeSwitch, chatWindows, colorSet, emptyGroups, isSwitchedOn, keepingAwake, language, listAtEdge, listDensity, listInFront, messageLayout, type Preference, quietTime, soundVolume, stayingOn, type SwitchName, textSize } from "../foundation/preferences.ts";
 import { endStaying } from "../foundation/staying-on.ts";
 import { changeTheme, readThemeChoice, type ThemeChoice } from "../foundation/theme.ts";
 import type { OpenWindow, WindowContext } from "../foundation/window-context.ts";
@@ -391,6 +391,18 @@ function createStayingRow(context: WindowContext): readonly HTMLElement[] {
 }
 
 /**
+ * Creates the switch that keeps the computer awake.
+ *
+ * @param context The window.
+ * @returns The switch in a list. The list is empty where it cannot work.
+ */
+function createWakefulnessRow(context: WindowContext): readonly HTMLElement[] {
+
+  // The main window hears about the change.
+  return context.canKeepAwake ? [createPreferenceRow("keep-awake", translate("Keep this computer awake while I am signed on"), keepingAwake, createSwitchChoices())] : [];
+}
+
+/**
  * Lists the languages for the choice.
  *
  * @returns The options in order.
@@ -402,7 +414,7 @@ function createLanguageOptions(): readonly HTMLElement[] {
 }
 
 /**
- * Creates the choice of the language. Texts that are on the screen already do not change, so the program starts again.
+ * Creates the choice of the language. Texts that are on the screen already do not change, so all windows load their pages again.
  *
  * @param context The window.
  * @returns The row.
@@ -418,27 +430,20 @@ function createLanguageRow(context: WindowContext): HTMLElement {
   // Show the present choice.
   languageSelect.value = language.read();
 
-  // Ask before everything closes.
+  // Every window has to load its page again.
   languageSelect.addEventListener("change", () => {
 
     // Look for the choice.
     const wantedLanguage = findFirst(["system", ...ALL_LANGUAGES] as const, (languageName) => languageName === languageSelect.value);
 
-    // Nothing has changed until the answer.
-    languageSelect.value = language.read();
-
     // The list contains only known languages.
     if (wantedLanguage.isPresent) {
 
-      // Texts that nobody has sent yet are lost.
-      askFirst(translate("Chatten starts again to change its language. Messages that are still in a text field get lost, and without a kept password you sign on again."), translate("Start Again"), () => {
+      // The pages read it.
+      language.change(wantedLanguage.value);
 
-        // The next start reads it.
-        language.change(wantedLanguage.value);
-
-        // Begin with the new words.
-        context.restartProgram();
-      });
+      // Begin with the new words. The connection goes on, and the desk keeps texts that nobody has sent yet.
+      context.reloadWindows();
     }
   });
 
@@ -459,6 +464,7 @@ function createGeneralSection(context: WindowContext): readonly Node[] {
     createLanguageRow(context),
     ...createStayingRow(context),
     ...createStartRow(context),
+    ...createWakefulnessRow(context),
     createPreferenceRow("chat-windows", translate("Chats"), chatWindows, [
       { value: "separate", label: translate("Own windows") },
       { value: "tabs", label: translate("Tabs") },
