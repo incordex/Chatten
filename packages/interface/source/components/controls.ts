@@ -122,6 +122,23 @@ export function createButtonRow(buttons: readonly HTMLElement[]): HTMLElement {
 }
 
 /**
+ * Creates the button that copies an address.
+ *
+ * @param addressElement The element with the address.
+ * @param showMessage Shows a problem.
+ * @returns The button.
+ */
+export function createCopyButton(addressElement: HTMLOutputElement, showMessage: (text: string) => void): HTMLButtonElement {
+
+  // The address is read after the click.
+  return createTextButton("copy-button", "Copy Address", () => {
+
+    // The system can refuse.
+    navigator.clipboard.writeText(addressElement.value).catch(() => showMessage("The address could not be copied. Please select it and copy it yourself."));
+  });
+}
+
+/**
  * Shows a message in the middle of the window.
  *
  * @param text The message.

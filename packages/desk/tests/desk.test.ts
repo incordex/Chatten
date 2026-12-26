@@ -249,11 +249,8 @@ class Person {
    */
   hasBuddyPicture(picture: string): boolean {
 
-    // Read the name.
-    const { pictureName } = this.readFirstBuddy();
-
     // The picture comes in an event of its own.
-    return this.readPictures().some((view) => view.pictureName === pictureName && view.pictureAddress.endsWith(picture));
+    return this.readPictures().some((view) => view.pictureName === this.readFirstBuddy().pictureName && view.pictureAddress.endsWith(picture));
   }
 
   /**

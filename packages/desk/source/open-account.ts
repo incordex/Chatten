@@ -362,6 +362,9 @@ export class OpenAccount {
     // Stop working with Incordex.
     this.postman.stop();
 
+    // The next account must not send the pictures of this one.
+    this.courier.stopPictures();
+
     // Keep everything that has not been written yet.
     this.save();
   }

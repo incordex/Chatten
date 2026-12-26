@@ -4,9 +4,11 @@
 
 // The controls and the state.
 import type { BuddyView, DeskEvent, DeskSnapshot } from "@chatten/desk-protocol";
-import { createButtonRow, createLabelledField, createParagraph, createTextButton, showMessageBox } from "../components/controls.ts";
+import { createButtonRow, createCopyButton, createLabelledField, createParagraph, createTextButton, showMessageBox } from "../components/controls.ts";
+import { createPortrait } from "../components/portrait.ts";
 import { createWindowFrame } from "../components/window-frame.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
+import { changeSwitch, isSwitchedOn, type SwitchName } from "../foundation/preferences.ts";
 import { changeTheme, readThemeChoice, type ThemeChoice } from "../foundation/theme.ts";
 import { findBuddy, type OpenWindow, type WindowContext } from "../foundation/window-context.ts";
 import { describeArchive } from "./buddy-list-view.ts";
@@ -312,6 +314,57 @@ function createThemeRow(): HTMLElement {
 }
 
 /**
+ * Creates one side of a switch.
+ *
+ * @param switchName The switch.
+ * @param isOn The position that the button stands for.
+ * @param showSwitch Is called after a click.
+ * @returns The button.
+ */
+function createSwitchButton(switchName: SwitchName, isOn: boolean, showSwitch: () => void): HTMLElement {
+
+  // The current side stays down.
+  return createButton({ className: "choice-button", text: isOn ? "On" : "Off", attributes: { "data-switch-side": isOn ? "on" : "off", "aria-pressed": String(isSwitchedOn(switchName) === isOn) } }, () => {
+
+    // The next use of the switch counts.
+    changeSwitch(switchName, isOn);
+
+    // Press the right button.
+    showSwitch();
+  });
+}
+
+/**
+ * Creates a row with a switch. It counts at once.
+ *
+ * @param switchName The switch.
+ * @param label The explanation.
+ * @returns The row.
+ */
+function createSwitchRow(switchName: SwitchName, label: string): HTMLElement {
+
+  // Both sides look like one control.
+  const choiceElement = createElement("div", { className: "choice", attributes: { role: "group", "aria-label": label, "data-switch": switchName } });
+
+  /**
+   * Draws both sides.
+   *
+   * @returns Nothing.
+   */
+  function showSwitch(): void {
+
+    // The current position is read each time.
+    choiceElement.replaceChildren(createSwitchButton(switchName, true, showSwitch), createSwitchButton(switchName, false, showSwitch));
+  }
+
+  // Draw them for the first time.
+  showSwitch();
+
+  // The explanation stands in front.
+  return createElement("div", { className: "choice-row" }, [createElement("span", { text: label }), choiceElement]);
+}
+
+/**
  * Opens the window for the servers.
  *
  * @param context The window.
@@ -344,6 +397,8 @@ export function openSetupWindow(context: WindowContext): OpenWindow {
       // Combine everything.
       frame.replaceContent([
         createThemeRow(),
+        createSwitchRow("typingSigns", "Show buddies when I type"),
+        createSwitchRow("notifications", "Tell me about new messages"),
         createElement("section", { className: "group-box", identifier: "irc-group" }, [
           createElement("h2", { className: "group-title", text: "IRC server: checks your password" }),
           createElement("div", { className: "field-row" }, [ircHost.element, ircPort.element]),
@@ -402,9 +457,37 @@ export function openRecoveryWordsWindow(context: WindowContext): OpenWindow {
   // Ask for the words.
   context.sendCommand({ kind: "reveal-words" });
 
+  /**
+   * Closes the window, and explains postage to somebody who has none.
+   *
+   * @returns Nothing.
+   */
+  function finish(): void {
+
+    // Keep the words first. The coins come next.
+    if (isPostageMissing) {
+
+      // Explain how to save chats.
+      context.openWindow({ view: "saving", screenName: NO_TEXT });
+    }
+
+    // Nothing else to do here.
+    context.closeWindow();
+  }
+
+  // The first state tells more.
+  let isPostageMissing = false;
+
   // Wait for them.
   return {
     handleEvent: (event) => {
+
+      // The state tells whether there are coins.
+      if (event.kind === "snapshot") {
+
+        // Remember it for the button.
+        isPostageMissing = event.snapshot.archive.state === "needs-postage";
+      }
 
       // Other events do not matter.
       if (event.kind === "recovery-words") {
@@ -413,7 +496,7 @@ export function openRecoveryWordsWindow(context: WindowContext): OpenWindow {
         frame.replaceContent([
           createParagraph(RECOVERY_TEXT),
           createElement("ol", { className: "word-list", identifier: "word-list" }, createWordElements(event.recoveryWords)),
-          createButtonRow([createTextButton("done-button", "I wrote them down", context.closeWindow)]),
+          createButtonRow([createTextButton("done-button", "I wrote them down", finish)]),
         ]);
       }
     },
@@ -452,12 +535,12 @@ function createBuddyInfo(context: WindowContext, buddy: BuddyView): readonly Nod
 
   // Combine everything.
   return [
-    createElement("dl", { className: "facts", identifier: "buddy-facts" }, [
+    createElement("div", { className: "info-head", identifier: "info-head" }, [createPortrait(buddy.screenName, buddy.pictureName, "large-portrait"), createElement("dl", { className: "facts", identifier: "buddy-facts" }, [
       ...createFact("Screen name", buddy.screenName),
       ...createFact("Status", buddy.presence),
       ...createFact("Warning level", `${buddy.warningLevel}%`),
       ...createFact("Safety number", buddy.safetyNumber || "Known after your first meeting online"),
-    ]),
+    ])]),
     ...keyControls,
     createElement("div", { className: "profile-text", identifier: "profile-text", text: buddy.awayText || buddy.profileText || "No information. Everybody shows a profile only while they are online." }),
     createElement("p", { className: "small-text", text: "Read the safety number to each other on the phone. If both windows show the same digits, nobody is listening." }),
@@ -547,11 +630,7 @@ export function openPostageWindow(context: WindowContext): OpenWindow {
     addressElement,
     ...createGiftControls(context),
     createButtonRow([
-      createButton({ className: "text-button", identifier: "copy-button", text: "Copy Address" }, () => {
-
-        // The system can refuse.
-        navigator.clipboard.writeText(addressElement.value).catch(() => showMessageBox("The address could not be copied. Please select it and copy it yourself."));
-      }),
+      createCopyButton(addressElement, showMessageBox),
       createTextButton("close-postage-button", "Close", context.closeWindow),
     ]),
   ]);

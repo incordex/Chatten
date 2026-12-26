@@ -9,9 +9,11 @@ import { ABSENT, type Optional, readElement } from "@incordex/primitives";
 import { createPictureButton } from "../components/controls.ts";
 import { ADD_DRAWING, BLOCK_DRAWING, INFO_DRAWING, SEND_DRAWING, WARN_DRAWING } from "../components/drawings.ts";
 import { createMenuBar } from "../components/menu-bar.ts";
+import { createPortrait } from "../components/portrait.ts";
 import { createSmiley, createTextWithSmileys, SMILEY_SIGNS } from "../components/smileys.ts";
 import { createWindowFrame, type WindowFrame } from "../components/window-frame.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
+import { SIGN_LIFETIME_IN_MILLISECONDS, TypingNotifier } from "../foundation/typing-notifier.ts";
 import { findBuddy, type OpenWindow, type WindowContext } from "../foundation/window-context.ts";
 
 /** Nothing is selected or written. */
@@ -38,6 +40,9 @@ const STATE_HINTS: Readonly<Record<MessageState, string>> = {
   posted: "Sealed. On its way into the next block.",
   permanent: "Sealed and saved forever",
 };
+
+/** The dots behind the sign that somebody types. */
+const TYPING_DOTS: readonly string[] = ["first", "second", "third"];
 
 /** The switches for the look of a message. */
 type StyleSwitch = "isBold" | "isItalic" | "isUnderlined";
@@ -88,6 +93,17 @@ function describeDay(view: MessageView): string {
   return DAY_FORMAT.format(view.message.sentAt);
 }
 
+/**
+ * Draws the moving dots.
+ *
+ * @returns The dots.
+ */
+function createTypingDots(): readonly HTMLElement[] {
+
+  // The style sheet moves them one after another.
+  return TYPING_DOTS.map((dotName) => createElement("span", { className: "typing-dot", attributes: { "data-dot": dotName } }));
+}
+
 /** Shows one chat. */
 class ConversationWindow implements OpenWindow {
 
@@ -101,7 +117,22 @@ class ConversationWindow implements OpenWindow {
   private readonly transcript = createElement("div", { className: "transcript", identifier: "transcript", attributes: { role: "log", "aria-label": "Messages", tabindex: "0" } });
 
   /** The line about the buddy. */
-  private readonly buddyLine = createElement("div", { className: "buddy-line", identifier: "buddy-line" });
+  private readonly buddyLine = createElement("div", { className: "buddy-line", identifier: "buddy-line", attributes: { role: "status" } });
+
+  /** The name of the buddy. */
+  private readonly nameLine = createElement("div", { className: "name-line", identifier: "name-line" });
+
+  /** The place of the picture. */
+  private readonly portraitPlace = createElement("div", { className: "portrait-place", identifier: "portrait-place" });
+
+  /** Tells the buddy that the person types. */
+  private readonly typingNotifier: TypingNotifier;
+
+  /** Whether the buddy types right now. */
+  private isBuddyTyping = false;
+
+  /** The timer that ends a sign which is not repeated. */
+  private readonly typingTimers = new Set<number>();
 
   /** The text field. */
   private readonly inputArea = createElement("textarea", {
@@ -153,13 +184,22 @@ class ConversationWindow implements OpenWindow {
     // Fill the list of faces.
     this.smileyList.append(createElement("summary", { className: "format-button", hint: "Insert a smiley" }, [createSmiley(readElement(SMILEY_SIGNS, NOTHING))]), createElement("div", { className: "smiley-grid" }, this.createSmileyButtons()));
 
+    // The buddy may see that the person types.
+    this.typingNotifier = new TypingNotifier((isTyping) => context.sendCommand({ kind: "typing", screenName: context.screenName, isTyping }));
+
+    // Every change of the text counts, also with the mouse.
+    this.inputArea.addEventListener("input", () => this.typingNotifier.noteText(this.inputArea.value));
+
+    // A closed window takes the sign back.
+    addEventListener("pagehide", () => this.typingNotifier.withdrawSign());
+
     // The enter key sends.
     this.inputArea.addEventListener("keydown", (keyboardEvent) => this.handleKey(keyboardEvent));
 
     // Put everything into the window.
     this.frame.replaceContent([
       this.createMenu(),
-      this.buddyLine,
+      createElement("div", { className: "buddy-head", identifier: "buddy-head" }, [this.portraitPlace, createElement("div", { className: "head-words" }, [this.nameLine, this.buddyLine])]),
       this.transcript,
       this.createFormatBar(),
       this.inputArea,
@@ -199,8 +239,18 @@ class ConversationWindow implements OpenWindow {
     // Somebody wrote into this window.
     if (event.kind === "message-arrived" && event.screenName === this.context.screenName.toLowerCase()) {
 
+      // The message is what the buddy was typing.
+      this.showTyping(false);
+
       // The person may look at another program.
       this.context.requestAttention();
+    }
+
+    // The buddy starts or stops to type.
+    if (event.kind === "typing" && event.screenName === this.context.screenName.toLowerCase()) {
+
+      // Show or hide the sign.
+      this.showTyping(event.isTyping);
     }
   }
 
@@ -232,7 +282,7 @@ class ConversationWindow implements OpenWindow {
       this.frame.changeTitle(`${this.buddy.value.screenName} - Instant Message`);
 
       // Describe the buddy.
-      this.buddyLine.textContent = this.describeBuddy(this.buddy.value);
+      this.showBuddy(this.buddy.value);
 
       // Show the fitting buttons.
       this.showToolbar(this.buddy.value);
@@ -240,6 +290,82 @@ class ConversationWindow implements OpenWindow {
 
     // The names may have changed.
     this.drawTranscript();
+  }
+
+  /**
+   * Shows the picture, the name and the presence of the buddy.
+   *
+   * @param buddy The buddy.
+   * @returns Nothing.
+   */
+  private showBuddy(buddy: BuddyView): void {
+
+    // The picture can change at any time.
+    this.portraitPlace.replaceChildren(createPortrait(buddy.screenName, buddy.pictureName, "head-portrait"));
+
+    // Show the name.
+    this.nameLine.textContent = buddy.screenName;
+
+    // Somebody who has left does not type any more.
+    if (buddy.presence === "offline") {
+
+      // Forget the sign.
+      this.isBuddyTyping = false;
+    }
+
+    // The line has two meanings.
+    if (this.isBuddyTyping) {
+
+      // The dots move.
+      this.buddyLine.replaceChildren(createElement("span", { className: "typing-sign", text: `${buddy.screenName} is typing` }, createTypingDots()));
+    } else {
+
+      // Describe the presence.
+      this.buddyLine.textContent = this.describeBuddy(buddy);
+    }
+
+    // Long lines are cut off.
+    this.buddyLine.title = this.isBuddyTyping ? NO_TEXT : this.describeBuddy(buddy);
+  }
+
+  /**
+   * Shows or hides the sign that the buddy types.
+   *
+   * @param isTyping Whether the buddy types right now.
+   * @returns Nothing.
+   */
+  private showTyping(isTyping: boolean): void {
+
+    // Every sign starts a new time.
+    this.stopTypingTimers();
+
+    // The buddy could lose the connection while typing.
+    if (isTyping) {
+
+      // End the sign when it is not repeated.
+      this.typingTimers.add(window.setTimeout(() => this.showTyping(false), SIGN_LIFETIME_IN_MILLISECONDS));
+    }
+
+    // A repeated sign must not start the dots again.
+    if (this.buddy.isPresent && this.isBuddyTyping !== isTyping) {
+
+      // Remember the sign.
+      this.isBuddyTyping = isTyping;
+
+      // Show it.
+      this.showBuddy(this.buddy.value);
+    }
+  }
+
+  /**
+   * Stops the timers of earlier signs.
+   *
+   * @returns Nothing.
+   */
+  private stopTypingTimers(): void {
+
+    // There is at most one.
+    this.typingTimers.forEach((timer) => clearTimeout(timer));
   }
 
   /**
@@ -254,24 +380,24 @@ class ConversationWindow implements OpenWindow {
     if (buddy.hasNewKey) {
 
       // Nothing is sent until the person has decided.
-      return `${buddy.screenName} has a different key. Click "Get Info" to check it. Until then, your messages wait here.`;
+      return 'A different key! Click "Get Info" to check it. Until then, your messages wait here.';
     }
 
     // Without a key card, nothing can be sealed.
     if (!buddy.hasKey) {
 
       // The messages wait on this computer.
-      return `You have not met ${buddy.screenName} online yet. Your messages wait here until you do.`;
+      return "You have not met online yet. Your messages wait here until you do.";
     }
 
     // Each kind of presence has its own words.
     switch (buddy.presence) {
       case "online":
-        return `${buddy.screenName} is online.`;
+        return "Online";
       case "away":
-        return `${buddy.screenName} is away: ${buddy.awayText}`;
+        return `Away: ${buddy.awayText}`;
       case "offline":
-        return buddy.isBlocked ? `You have blocked ${buddy.screenName}.` : `${buddy.screenName} is offline and will find your messages on Incordex.`;
+        return buddy.isBlocked ? "Blocked" : "Offline. Your messages will be waiting on Incordex.";
     }
   }
 
@@ -621,6 +747,9 @@ class ConversationWindow implements OpenWindow {
 
       // Make room for the next message.
       this.inputArea.value = NO_TEXT;
+
+      // The message ends the sign.
+      this.typingNotifier.noteSending();
     }
 
     // Go on writing.

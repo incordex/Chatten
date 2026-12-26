@@ -7,6 +7,7 @@ import type { ArchiveView, BuddyView, DeskSnapshot } from "@chatten/desk-protoco
 import { createBanner, createPictureButton } from "../components/controls.ts";
 import { ADD_DRAWING, AWAY_DRAWING, DELETE_DRAWING, FOLD_DRAWING, INFO_DRAWING, MESSAGE_DRAWING, POSTAGE_DRAWING } from "../components/drawings.ts";
 import { createMenuBar } from "../components/menu-bar.ts";
+import { createPortrait } from "../components/portrait.ts";
 import { createButton, createDrawing, createElement } from "../foundation/elements.ts";
 import { changeTheme } from "../foundation/theme.ts";
 import type { WindowContext } from "../foundation/window-context.ts";
@@ -186,6 +187,25 @@ export function describeArchive(archive: ArchiveView): string {
   }
 }
 
+/**
+ * Draws the sign for the presence of a buddy.
+ *
+ * @param buddy The buddy.
+ * @returns A list with the sign. It is empty for people who are offline.
+ */
+function createPresenceSign(buddy: BuddyView): readonly HTMLElement[] {
+
+  // Each kind of presence has its own sign.
+  switch (buddy.presence) {
+    case "online":
+      return [createElement("span", { className: "online-sign" })];
+    case "away":
+      return [createDrawing(AWAY_DRAWING, "away-sign")];
+    case "offline":
+      return [];
+  }
+}
+
 /** Draws the buddy list and remembers what is selected. */
 class BuddyList {
 
@@ -217,7 +237,19 @@ class BuddyList {
   private readonly archiveElement = createElement("span", { identifier: "archive-text" });
 
   /** The line about the own status. */
-  private readonly ownStatusElement = createElement("div", { className: "own-status", identifier: "own-status" });
+  private readonly ownStatusElement = createElement("span", { className: "own-status", identifier: "own-status" });
+
+  /** The own name. */
+  private readonly ownNameElement = createElement("span", { className: "own-line-name", identifier: "own-line-name" });
+
+  /** The place of the own picture. */
+  private readonly ownPortraitPlace = createElement("span", { className: "portrait-place", identifier: "own-portrait-place" });
+
+  /** The hint for people whose chats cannot be saved yet. */
+  private readonly savingHint = createButton({ className: "saving-hint", identifier: "saving-hint" }, () => this.open("saving", NOBODY), [
+    createDrawing(POSTAGE_DRAWING, "hint-picture"),
+    createElement("span", { className: "hint-words", text: "Your chats are not saved yet." }, [createElement("strong", { text: "Get postage" })]),
+  ]);
 
   /** The first tab. */
   private readonly onlineTab = createButton({ className: "tab", identifier: "online-tab", text: "Online" }, () => this.selectTab("online"));
@@ -255,11 +287,15 @@ class BuddyList {
     return [
       this.createMenu(),
       createBanner(),
-      this.ownStatusElement,
+      createButton({ className: "own-line", identifier: "own-line", hint: "Change your picture" }, () => this.open("picture", NOBODY), [
+        this.ownPortraitPlace,
+        createElement("span", { className: "own-words" }, [this.ownNameElement, this.ownStatusElement]),
+      ]),
+      this.savingHint,
       createElement("div", { className: "tab-row", identifier: "tab-row" }, [this.onlineTab, this.setupTab]),
       this.listElement,
       this.toolbarElement,
-      createButton({ className: "status-bar", identifier: "archive-bar", hint: "Your chats on Incordex" }, () => this.open("postage", NOBODY), [
+      createButton({ className: "status-bar", identifier: "archive-bar", hint: "Your chats on Incordex" }, () => this.open(this.snapshot.archive.state === "needs-postage" ? "saving" : "postage", NOBODY), [
         createDrawing(POSTAGE_DRAWING, "status-picture"),
         this.archiveElement,
       ]),
@@ -298,6 +334,9 @@ class BuddyList {
     // Describe Incordex.
     this.archiveElement.textContent = snapshot.phase === "reconnecting" ? "Connection lost. Trying again..." : describeArchive(snapshot.archive);
 
+    // Offer help with the first coins.
+    this.savingHint.hidden = snapshot.archive.state !== "needs-postage";
+
     // Describe the person.
     this.updateOwnStatus();
   }
@@ -310,13 +349,19 @@ class BuddyList {
   private updateOwnStatus(): void {
 
     // Read the person.
-    const { awayText, warningLevel } = this.snapshot.self;
+    const { screenName, pictureName, awayText, warningLevel } = this.snapshot.self;
+
+    // Show the picture as buddies see it.
+    this.ownPortraitPlace.replaceChildren(createPortrait(screenName, pictureName, "own-portrait"));
+
+    // Show the name.
+    this.ownNameElement.textContent = screenName;
 
     // A warning level is shown as in the original messenger.
     const warningText = warningLevel > NOTHING ? ` (${warningLevel}%)` : "";
 
-    // Without anything special, the line disappears.
-    this.ownStatusElement.textContent = `${awayText === NOBODY ? "" : `Away: ${awayText}`}${warningText}`;
+    // The most common status is short.
+    this.ownStatusElement.textContent = `${awayText === NOBODY ? "Online" : `Away: ${awayText}`}${warningText}`;
   }
 
   /**
@@ -332,6 +377,7 @@ class BuddyList {
         label: "My Chatten",
         entries: [
           { label: "Away Message...", handleClick: () => this.open("away", NOBODY) },
+          { label: "Buddy Picture...", handleClick: () => this.open("picture", NOBODY) },
           { label: "Edit Profile...", handleClick: () => this.open("profile", NOBODY) },
           { label: "Recovery Words...", handleClick: () => this.open("recovery-words", NOBODY) },
           { label: "Postage...", handleClick: () => this.open("postage", NOBODY) },
@@ -568,8 +614,8 @@ class BuddyList {
    */
   private createBuddyElement(buddy: BuddyView): HTMLElement {
 
-    // Somebody who is away has a sticky note.
-    const pictures = buddy.presence === "away" ? [createDrawing(AWAY_DRAWING, "buddy-picture")] : [];
+    // The sign sits on the edge of the picture.
+    const portrait = createElement("span", { className: "buddy-portrait-place" }, [createPortrait(buddy.screenName, buddy.pictureName, "buddy-portrait"), ...createPresenceSign(buddy)]);
 
     // The line can be selected.
     const buddyElement = createElement(
@@ -579,7 +625,7 @@ class BuddyList {
         hint: describeBuddy(buddy),
         attributes: { role: "treeitem", tabindex: "0", "data-screen-name": buddy.screenName, "aria-selected": String(buddy.screenName === this.selectedName) },
       },
-      [...pictures, createElement("span", { text: buddy.isBlocked ? `${buddy.screenName} (blocked)` : buddy.screenName })],
+      [portrait, createElement("span", { className: "buddy-words", text: buddy.isBlocked ? `${buddy.screenName} (blocked)` : buddy.screenName })],
     );
 
     // One click selects.

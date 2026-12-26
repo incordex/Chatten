@@ -35,6 +35,15 @@ const MAXIMUM_STRANGER_COUNT = 200;
 /** The number of elements in an empty list. */
 const EMPTY_LENGTH = 0;
 
+/**
+ * The pause between two lines of a picture. Servers slow everybody down who sends more than about two lines in a second,
+ * and a picture must not hold up the messages behind it.
+ */
+const PICTURE_PAUSE_IN_MILLISECONDS = 700;
+
+/** The time before the first picture. */
+const LONG_AGO = 0;
+
 /** What is known about somebody who has not sent a status. */
 export const UNKNOWN_STATUS: PersonStatus = { isAway: false, awayText: "", profileText: "", warningLevel: 0 };
 
@@ -122,6 +131,12 @@ export class Courier {
 
   /** Who got the current picture since they came online. A second request would only cost time. */
   private readonly suppliedNames = new Set<string>();
+
+  /** The lines of pictures that have not left yet. */
+  private readonly pictureTimers = new Set<NodeJS.Timeout>();
+
+  /** When the next line of a picture may leave. */
+  private nextPictureLineAt = LONG_AGO;
 
   /** Counts warnings. */
   private readonly warningRecord = new WarningRecord();
@@ -231,6 +246,9 @@ export class Courier {
     // Everybody may ask for the new picture.
     this.suppliedNames.clear();
 
+    // Nobody needs the old one any more.
+    this.stopPictures();
+
     // Buddies ask only for pictures that they do not have yet.
     this.sendPictureNames();
   }
@@ -271,6 +289,9 @@ export class Courier {
 
     // Pictures on their way may be lost.
     this.suppliedNames.clear();
+
+    // The rest of them would be useless.
+    this.stopPictures();
 
     // The buddy list changes.
     this.listener.handleChange();
@@ -764,6 +785,9 @@ export class Courier {
       this.sendWhisper(accountName, { kind: "picture-request" });
     }
 
+    // The message is what the person was typing. It can also arrive over Incordex first, so the sign ends here in any case.
+    this.processTyping(accountName, false);
+
     // The person may answer with a warning.
     this.warningRecord.noteReceivedMessage(accountName);
 
@@ -900,8 +924,95 @@ export class Courier {
       this.suppliedNames.add(accountName);
 
       // Send the picture.
-      this.sendWhisper(accountName, { kind: "picture", pictureBytes: decodePicture(picture) });
+      this.sendPicture(accountName, decodePicture(picture));
     }
+  }
+
+  /**
+   * Sends a picture so slowly that messages can overtake it.
+   *
+   * @param accountName The receiver.
+   * @param pictureBytes The picture.
+   * @returns Nothing.
+   */
+  private sendPicture(accountName: string, pictureBytes: Uint8Array): void {
+
+    // The card seals the picture.
+    const card = this.findCard(accountName);
+
+    // Somebody who asks has shown the card before.
+    if (card.isPresent) {
+
+      // Seal the whole picture, and send it line by line.
+      this.scheduleFrames(accountName, createFrames("sealed", sealWhisper(this.deriveKeys(card.value), this.identity.keyCard, { kind: "picture", pictureBytes })));
+    }
+  }
+
+  /**
+   * Plans when the lines of a picture leave.
+   *
+   * @param accountName The receiver.
+   * @param frames The lines.
+   * @returns Nothing.
+   */
+  private scheduleFrames(accountName: string, frames: readonly string[]): void {
+
+    // Pictures for several buddies wait for each other.
+    frames.forEach((frame) => this.scheduleFrame(accountName, frame));
+  }
+
+  /**
+   * Plans when one line of a picture leaves.
+   *
+   * @param accountName The receiver.
+   * @param frame The line.
+   * @returns Nothing.
+   */
+  private scheduleFrame(accountName: string, frame: string): void {
+
+    // Leave after the line before.
+    this.nextPictureLineAt = Math.max(Date.now(), this.nextPictureLineAt + PICTURE_PAUSE_IN_MILLISECONDS);
+
+    // Send the line when its time has come.
+    const pictureTimer = setTimeout(() => {
+
+      // The timer is used up.
+      this.pictureTimers.delete(pictureTimer);
+
+      // Send the line.
+      this.sendNotice(accountName, frame);
+    }, this.nextPictureLineAt - Date.now());
+
+    // Remember the timer, because the connection can end first.
+    this.pictureTimers.add(pictureTimer);
+  }
+
+  /**
+   * Stops the pictures that have not left yet.
+   *
+   * @returns Nothing.
+   */
+  stopPictures(): void {
+
+    // Stop every line.
+    this.clearPictureTimers();
+
+    // Forget them.
+    this.pictureTimers.clear();
+
+    // The next picture can leave at once.
+    this.nextPictureLineAt = LONG_AGO;
+  }
+
+  /**
+   * Stops the timers of all lines.
+   *
+   * @returns Nothing.
+   */
+  private clearPictureTimers(): void {
+
+    // The order does not matter.
+    this.pictureTimers.forEach((pictureTimer) => clearTimeout(pictureTimer));
   }
 
   /**
