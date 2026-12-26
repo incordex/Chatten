@@ -4,7 +4,7 @@
 
 // The state holds cards and messages.
 import type { KeyCard } from "@chatten/identity";
-import { type ChatMessage, NO_PICTURE } from "@chatten/messages";
+import { type ChatMessage, NO_PICTURE, ORDINARY_PARTS } from "@chatten/messages";
 import { ABSENT, type Optional } from "@incordex/primitives";
 
 /** The first position of a lane. */
@@ -55,6 +55,18 @@ export interface StoredContact {
 
   /** A message to the buddy that is not finished yet. */
   readonly draft: string;
+
+  /** The messages of the buddy that the person has not seen yet. */
+  readonly unreadIdentifiers: readonly string[];
+
+  /** The newest message of the buddy that the person has read and told the buddy about, or an empty text. */
+  readonly reportedIdentifier: string;
+
+  /** The newest own message that has reached the buddy, or an empty text. */
+  readonly deliveredIdentifier: string;
+
+  /** The newest own message that the buddy has read and told about, or an empty text. */
+  readonly readIdentifier: string;
 
   /** The picture that the buddy showed most recently, or an empty text. */
   readonly picture: string;
@@ -116,7 +128,31 @@ export const EMPTY_ACCOUNT_STATE: AccountState = {
 export function createContact(screenName: string, groupName: string): StoredContact {
 
   // The lanes start at their first page.
-  return { screenName, groupName, isBlocked: false, card: ABSENT, offeredCard: ABSENT, messages: [], draft: "", picture: NO_PICTURE, ownPageCount: FIRST_PAGE, buddyPageCount: FIRST_PAGE };
+  return { screenName, groupName, isBlocked: false, card: ABSENT, offeredCard: ABSENT, messages: [], draft: "", unreadIdentifiers: [], reportedIdentifier: "", deliveredIdentifier: "", readIdentifier: "", picture: NO_PICTURE, ownPageCount: FIRST_PAGE, buddyPageCount: FIRST_PAGE };
+}
+
+/**
+ * Adds what messages of older versions do not have.
+ *
+ * @param messages The messages from a file.
+ * @returns The complete messages.
+ */
+function completeMessages(messages: readonly StoredMessage[]): readonly StoredMessage[] {
+
+  // Older versions knew only ordinary messages.
+  return messages.map((storedMessage) => ({ ...storedMessage, message: { ...ORDINARY_PARTS, ...storedMessage.message } }));
+}
+
+/**
+ * Adds what a contact of an older version does not have.
+ *
+ * @param contact The contact from a file.
+ * @returns The complete contact.
+ */
+function completeContact(contact: StoredContact): StoredContact {
+
+  // What the file says is more important.
+  return { ...createContact(contact.screenName, contact.groupName), ...contact, messages: completeMessages(contact.messages) };
 }
 
 /**
@@ -128,5 +164,5 @@ export function createContact(screenName: string, groupName: string): StoredCont
 export function completeAccountState(state: AccountState): AccountState {
 
   // Everything that is missing starts as for a new person.
-  return { ...EMPTY_ACCOUNT_STATE, ...state, contacts: state.contacts.map((contact) => ({ ...createContact(contact.screenName, contact.groupName), ...contact })) };
+  return { ...EMPTY_ACCOUNT_STATE, ...state, contacts: state.contacts.map(completeContact) };
 }

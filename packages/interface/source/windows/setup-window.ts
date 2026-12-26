@@ -10,7 +10,7 @@ import { createButtonRow, createLabelledField, createTextButton } from "../compo
 import { createWindowFrame } from "../components/window-frame.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
 import { translate } from "../foundation/language.ts";
-import { changeSwitch, isSwitchedOn, type SwitchName } from "../foundation/preferences.ts";
+import { changeMessageLayout, changeSwitch, isSwitchedOn, type MessageLayout, readMessageLayout, type SwitchName } from "../foundation/preferences.ts";
 import { changeTheme, readThemeChoice, type ThemeChoice } from "../foundation/theme.ts";
 import type { OpenWindow, WindowContext } from "../foundation/window-context.ts";
 
@@ -144,7 +144,7 @@ export function createSwitchRow(switchName: SwitchName, label: string): HTMLElem
  */
 function createLookSection(): readonly Node[] {
 
-  // Both themes, or the one of the system.
+  // Everything here counts at once in all windows.
   return [
     createChoiceRow<ThemeChoice>(
       "theme",
@@ -156,6 +156,16 @@ function createLookSection(): readonly Node[] {
       ],
       readThemeChoice,
       changeTheme,
+    ),
+    createChoiceRow<MessageLayout>(
+      "message-layout",
+      translate("Messages"),
+      [
+        { value: "grouped", label: translate("In groups") },
+        { value: "classic", label: translate("Classic lines") },
+      ],
+      readMessageLayout,
+      changeMessageLayout,
     ),
   ];
 }
@@ -179,7 +189,7 @@ function createNotificationSection(): readonly Node[] {
 function createPrivacySection(): readonly Node[] {
 
   // Buddies see these things.
-  return [createSwitchRow("typingSigns", translate("Show buddies when I type"))];
+  return [createSwitchRow("typingSigns", translate("Show buddies when I type")), createSwitchRow("readSigns", translate("Show buddies when I have read"))];
 }
 
 /**

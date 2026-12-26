@@ -31,7 +31,7 @@ export interface WindowSize {
 /** The size of each window. */
 export const WINDOW_SIZES: Readonly<Record<WindowView, WindowSize>> = {
   main: { width: 270, height: 600, isResizable: true },
-  conversation: { width: 500, height: 440, isResizable: true },
+  conversation: { width: 500, height: 510, isResizable: true },
   away: { width: 350, height: 290, isResizable: false },
   "buddy-info": { width: 440, height: 410, isResizable: true },
   setup: { width: 500, height: 370, isResizable: false },

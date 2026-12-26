@@ -5,7 +5,10 @@
 // The test runner and the parts.
 import { expect, test } from "bun:test";
 import { MAXIMUM_TEXT_LENGTH, splitLongText } from "@chatten/messages";
+import { readLinkAddress } from "../source/components/message-text.ts";
+import { searchEmoji } from "../source/components/emoji-picker.ts";
 import { fillIn } from "../source/foundation/language.ts";
+import { describeDay } from "../source/foundation/times.ts";
 import { cascadePlace, isReachable, type WindowPlace } from "../source/foundation/window-places.ts";
 import { findAccountProblem } from "../source/windows/register-view.ts";
 import { findServerProblem } from "../source/windows/setup-window.ts";
@@ -126,4 +129,40 @@ test("a new account needs the same password twice", () => {
 
   // This is no name.
   expect(findAccountProblem({ screenName: "8ball", password: "long-enough", repeatedPassword: "long-enough" })).not.toBe(NO_PROBLEM);
+});
+
+// A link must lead to where it says.
+test("links are recognized with their real address", () => {
+
+  // Short links get a safe start.
+  expect(readLinkAddress("www.example.org/cats")).toBe("https://www.example.org/cats");
+
+  // A letter of another alphabet that only looks like an "a" is visible in the address.
+  expect(readLinkAddress("https://ex\u0430mple.org")).toContain("xn--");
+
+  // Everything else stays text.
+  expect(readLinkAddress("javascript:alert(1)")).toBe(NO_PROBLEM);
+});
+
+// The words must fit to the calendar, not to twenty-four hours.
+test("yesterday starts at midnight", () => {
+
+  // A few minutes after midnight.
+  const earlyMoment = new Date("2026-03-02T00:05:00").getTime();
+
+  // This was yesterday.
+  expect(describeDay(new Date("2026-03-01T23:55:00").getTime(), earlyMoment)).toBe("Yesterday");
+
+  // This is today.
+  expect(describeDay(earlyMoment, earlyMoment)).toBe("Today");
+
+  // Everything else has a date.
+  expect(describeDay(new Date("2026-02-28T12:00:00").getTime(), earlyMoment)).toContain("28");
+});
+
+// People look for ideas, not for official names.
+test("emoji are found by other words too", () => {
+
+  // The official name of this one is "party popper".
+  expect(JSON.stringify(searchEmoji("Celebration"))).toContain("🎉");
 });

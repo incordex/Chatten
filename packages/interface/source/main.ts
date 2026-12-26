@@ -7,6 +7,7 @@ import "./styles/chatten.css";
 import type { DeskEvent } from "@chatten/desk-protocol";
 import { showMessageBox } from "./components/boxes.ts";
 import { prepareContextMenus } from "./components/context-menu.ts";
+import { preparePopovers } from "./components/popover.ts";
 import { rememberPictures } from "./components/portrait.ts";
 import { connectToDesk } from "./foundation/desk-bridge.ts";
 import { translate } from "./foundation/language.ts";
@@ -68,6 +69,9 @@ async function openThisWindow(): Promise<void> {
 
   // Only useful menus appear under the right mouse button.
   prepareContextMenus();
+
+  // Small boxes close in the same way.
+  preparePopovers();
 
   // Read which window this is.
   const request = readWindowRequest();

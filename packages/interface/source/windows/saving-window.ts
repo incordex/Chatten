@@ -167,7 +167,7 @@ export function openSavingWindow(context: WindowContext): OpenWindow {
   const askButton = createTextButton("ask-button", translate("Ask"), () => {
 
     // The request is an ordinary message.
-    context.sendCommand({ kind: "send-message", screenName: helperSelect.value, text: translate(REQUEST_TEXT), style: PLAIN_STYLE });
+    context.sendCommand({ kind: "send-message", screenName: helperSelect.value, text: translate(REQUEST_TEXT), style: PLAIN_STYLE, reference: "" });
 
     // Show the chat with the request.
     context.openWindow({ view: "conversation", screenName: helperSelect.value });

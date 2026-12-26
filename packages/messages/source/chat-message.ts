@@ -11,6 +11,8 @@ import {
   DecodingError,
   encodeUnsigned32,
   encodeUnsigned64,
+  findFirst,
+  readElement,
 } from "@incordex/primitives";
 import { encodeBoolean, encodeText, readBoolean, readText } from "./text-encoding.ts";
 
@@ -28,6 +30,21 @@ const IDENTIFIER_BYTE_LENGTH = 16;
 
 /** The latest time that the native date type can show, in milliseconds. */
 const LATEST_POSSIBLE_TIME = 8_640_000_000_000_000n;
+
+/** What a message is. A newer version can send kinds that this one does not know. */
+export type MessageKind = "text" | "reaction" | "file" | "invitation" | "unknown";
+
+/** The number of each kind. The numbers are permanent. */
+const KIND_CODES: Readonly<Record<MessageKind, number>> = { text: 0, reaction: 1, file: 2, invitation: 3, unknown: 4_294_967_295 };
+
+/** The name comes first in an entry of the table. */
+const KIND_NAME_POSITION = 0;
+
+/** The number of characters in an identifier. */
+const IDENTIFIER_TEXT_LENGTH = 32;
+
+/** The most characters of further facts. */
+export const MAXIMUM_DETAILS_LENGTH = 4_096;
 
 /** How a message looks. */
 export interface TextStyle {
@@ -62,7 +79,19 @@ export interface ChatMessage {
 
   /** How the words look. */
   readonly style: TextStyle;
+
+  /** What the message is. */
+  readonly kind: MessageKind;
+
+  /** The message that this one answers or reacts to, or an empty text. */
+  readonly reference: string;
+
+  /** Further facts that belong to the kind, as text, or an empty text. */
+  readonly details: string;
 }
+
+/** What an ordinary message has. Messages from older versions have exactly this. */
+export const ORDINARY_PARTS = { kind: "text", reference: "", details: "" } as const satisfies Partial<ChatMessage>;
 
 /**
  * Creates a random identifier.
@@ -80,12 +109,13 @@ export function createIdentifier(): string {
  *
  * @param text The words.
  * @param style How the words look.
+ * @param parts What makes the message special.
  * @returns The message.
  */
-export function createChatMessage(text: string, style: TextStyle): ChatMessage {
+export function createChatMessage(text: string, style: TextStyle, parts: Pick<ChatMessage, "kind" | "reference" | "details"> = ORDINARY_PARTS): ChatMessage {
 
   // Stamp the message with the clock of this computer.
-  return { identifier: createIdentifier(), sentAt: Date.now(), text, style };
+  return { identifier: createIdentifier(), sentAt: Date.now(), text, style, ...parts };
 }
 
 /**
@@ -197,5 +227,83 @@ export function readChatMessage(reader: BinaryReader): ChatMessage {
     sentAt: readSendingTime(reader),
     text: readMessageText(reader),
     style: readTextStyle(reader),
+    ...ORDINARY_PARTS,
   };
+}
+
+/**
+ * Tells whether every version of Chatten understands a message.
+ *
+ * @param message The message.
+ * @returns True for words without anything special.
+ */
+export function isOrdinaryMessage(message: ChatMessage): boolean {
+
+  // Older versions do not know the other parts.
+  return message.kind === ORDINARY_PARTS.kind && message.reference === ORDINARY_PARTS.reference && message.details === ORDINARY_PARTS.details;
+}
+
+/**
+ * Writes a message with all its parts.
+ *
+ * @param message The message.
+ * @returns The encoded message.
+ */
+export function encodeRichMessage(message: ChatMessage): Uint8Array {
+
+  // The first part is the same as in an ordinary message.
+  return concatenateBytes([encodeChatMessage(message), encodeUnsigned32(KIND_CODES[message.kind]), encodeText(message.reference), encodeText(message.details)]);
+}
+
+/**
+ * Reads a text that may only have a certain length.
+ *
+ * @param reader The reader in front of the text.
+ * @param maximumLength The most characters.
+ * @returns The text. The function throws when it is too long.
+ */
+function readLimitedText(reader: BinaryReader, maximumLength: number): string {
+
+  // The text comes from another person.
+  const text = readText(reader);
+
+  // Chatten itself never writes longer ones.
+  if (text.length > maximumLength) {
+
+    // Refuse the message.
+    throw new DecodingError("A part of a message is too long.");
+  }
+
+  // Return the checked text.
+  return text;
+}
+
+/**
+ * Reads what a message is.
+ *
+ * @param reader The reader in front of the number.
+ * @returns The kind. Numbers from newer versions are no mistake.
+ */
+function readMessageKind(reader: BinaryReader): MessageKind {
+
+  // Read the number.
+  const kindCode = reader.readUnsigned32();
+
+  // Look for its name.
+  const kindEntry = findFirst(Object.entries(KIND_CODES), ([, knownCode]) => knownCode === kindCode);
+
+  // The names come from the table above, so the cast is safe.
+  return kindEntry.isPresent ? (readElement(kindEntry.value, KIND_NAME_POSITION) as MessageKind) : "unknown";
+}
+
+/**
+ * Reads a message with all its parts.
+ *
+ * @param reader The reader in front of the message.
+ * @returns The message. The function throws when the bytes make no sense.
+ */
+export function readRichMessage(reader: BinaryReader): ChatMessage {
+
+  // Read the parts in the order in which they were written.
+  return { ...readChatMessage(reader), kind: readMessageKind(reader), reference: readLimitedText(reader, IDENTIFIER_TEXT_LENGTH), details: readLimitedText(reader, MAXIMUM_DETAILS_LENGTH) };
 }

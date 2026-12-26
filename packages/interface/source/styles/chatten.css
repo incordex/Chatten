@@ -412,11 +412,17 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 
 @media (prefers-reduced-motion: reduce) { .typing-dot { animation: none; } }
 
-.transcript { background: var(--light); border-radius: var(--round); box-shadow: var(--edge); flex: 1 1 130px; font: 13.5px/1.45 var(--text-font); min-height: 40px; outline: 0; overflow: auto; padding: 8px 11px; user-select: text; -webkit-user-select: text; }
+.transcript-area { flex: 1 1 130px; min-height: 40px; position: relative; }
+
+.transcript { background: var(--light); border-radius: var(--round); box-shadow: var(--edge); font: 13.5px/1.45 var(--text-font); height: 100%; outline: 0; overflow: auto; overflow-anchor: none; padding: 8px 11px; position: relative; user-select: text; -webkit-user-select: text; }
 
 .day-line { color: var(--quiet); font-size: 11px; padding: 2px 0 4px; text-align: center; }
 
-.message { overflow-wrap: anywhere; padding: 1px 0 1px 16px; text-indent: -16px; white-space: pre-wrap; }
+.new-line { align-items: center; color: var(--problem); display: flex; font-size: 11px; font-weight: 600; gap: 8px; padding: 5px 0 3px; }
+
+.new-line::before, .new-line::after { border-top: 1px solid currentcolor; content: ""; flex: 1; opacity: 45%; }
+
+.message { border-radius: var(--small-round); position: relative; transition: background-color 400ms; overflow-wrap: anywhere; padding: 1px 0 1px 16px; text-indent: -16px; white-space: pre-wrap; }
 
 .own-name, .buddy-name { font-weight: 700; }
 
@@ -425,6 +431,102 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .buddy-name { color: var(--buddy-name); }
 
 .message-time { font-size: 11px; font-weight: normal; opacity: 80%; }
+
+.message-time::before { content: " ("; }
+
+.message-time::after { content: ")"; }
+
+.message-portrait { border-radius: 8px; display: none; font-size: 14px; height: 30px; width: 30px; }
+
+.is-grouped .message { padding: 1px 24px 1px 41px; text-indent: 0; }
+
+.is-grouped .group-start { margin-top: 8px; min-height: 34px; }
+
+.is-grouped .message-portrait { display: flex; left: 1px; position: absolute; top: 3px; }
+
+.is-grouped .message-heading { display: none; }
+
+.is-grouped .group-start .message-heading { display: block; line-height: 17px; }
+
+.is-grouped .message-time { color: var(--quiet); margin-left: 7px; opacity: 100%; }
+
+.is-grouped .message-time::before, .is-grouped .message-time::after { content: none; }
+
+.is-grouped .name-colon { display: none; }
+
+.is-grouped .place { margin: 0; position: absolute; right: 3px; top: 6px; }
+
+.message.is-found { background: var(--note); }
+
+.message.is-marked { background: var(--marked); }
+
+.quote { background: var(--face); border: 0; border-left: 3px solid var(--selection); border-radius: 2px var(--small-round) var(--small-round) 2px; color: var(--quiet); cursor: pointer; display: block; font-size: 12px; margin: 2px 0; max-width: 100%; overflow: hidden; padding: 3px 8px; text-align: left; text-indent: 0; text-overflow: ellipsis; white-space: nowrap; }
+
+.message-link { overflow-wrap: anywhere; text-decoration: underline; text-indent: 0; user-select: text; -webkit-user-select: text; }
+
+.message-tools { background: var(--light); border-radius: var(--round); box-shadow: var(--floating); display: none; gap: 1px; padding: 2px; position: absolute; right: 22px; text-indent: 0; top: -9px; z-index: 5; }
+
+.message:hover .message-tools, .message-tools:focus-within { display: flex; }
+
+.tool-button { background: none; border: 0; border-radius: var(--small-round); color: var(--quiet); font-size: 15px; height: 22px; line-height: 1; padding: 0; width: 26px; }
+
+.tool-button:hover { background: var(--hover); color: var(--dark); }
+
+.reactions { display: flex; gap: 4px; text-indent: 0; }
+
+.reaction { background: var(--face); border: 0; border-radius: 11px; box-shadow: var(--edge); font-size: 14px; height: 22px; margin: 2px 0; padding: 0 7px; }
+
+.reaction[aria-pressed="true"] { background: var(--pressed-face); }
+
+.receipt { color: var(--quiet); font-size: 11px; line-height: 14px; text-indent: 0; }
+
+.reactions:empty, .receipt:empty { display: none; }
+
+.newest-button { background: var(--selection); border: 0; border-radius: 14px; bottom: 10px; box-shadow: var(--floating); color: #ffffff; font-weight: 600; height: 27px; left: 50%; padding: 0 14px; position: absolute; transform: translateX(-50%); }
+
+.newest-button[hidden], .reply-bar[hidden], .search-bar[hidden] { display: none; }
+
+.newest-button:focus-visible, .reaction:focus-visible, .emoji-button:focus-visible, .color-field:focus-visible, .quote:focus-visible, .format-button:focus-visible, .smiley-button:focus-visible { box-shadow: var(--focus); outline: 0; }
+
+.search-bar, .reply-bar { align-items: center; display: flex; flex: none; gap: 3px; }
+
+.search-field { flex: 1; min-width: 60px; }
+
+.day-field { flex: none; width: 34px; }
+
+.search-count { color: var(--quiet); font-size: 11px; padding: 0 5px; white-space: nowrap; }
+
+.reply-bar { background: var(--light); border-left: 3px solid var(--selection); border-radius: var(--small-round); padding: 1px 3px 1px 9px; }
+
+.reply-text { color: var(--quiet); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Small boxes beside buttons. */
+
+.popover { background: var(--light); border-radius: 8px; box-shadow: var(--floating); padding: 6px; position: fixed; z-index: 25; }
+
+.reaction-row { display: flex; gap: 2px; }
+
+.emoji-picker { display: flex; flex-direction: column; gap: 6px; height: 236px; width: 288px; }
+
+.emoji-list { flex: 1; overflow: auto; }
+
+.emoji-title { color: var(--quiet); font-size: 11px; font-weight: 600; padding: 6px 3px 3px; }
+
+.emoji-grid { display: grid; gap: 1px; grid-template-columns: repeat(auto-fill, minmax(32px, 1fr)); }
+
+.emoji-button { background: none; border: 0; border-radius: var(--small-round); font-size: 19px; height: 32px; line-height: 1; min-width: 32px; padding: 0; }
+
+.emoji-button:hover { background: var(--hover); }
+
+.color-grid { display: grid; gap: 6px; grid-template-columns: repeat(4, 26px); }
+
+.color-field { border: 0; border-radius: 50%; height: 26px; padding: 0; }
+
+.color-field[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--light), 0 0 0 4px var(--selection); }
+
+.color-button { font-weight: 700; text-decoration: underline; text-decoration-thickness: 3px; }
+
+.status-help { margin-left: 6px; }
 
 .without-times .message-time { display: none; }
 
@@ -446,7 +548,7 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 
 .format-button:hover { background: var(--hover); }
 
-.format-button[aria-pressed="true"], .smiley-menu[open] .format-button { background: var(--pressed-face); }
+.format-button[aria-pressed="true"] { background: var(--pressed-face); }
 
 .format-bold { font-weight: bold; }
 
@@ -454,13 +556,9 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 
 .format-underlined { text-decoration: underline; }
 
-.color-select { -webkit-appearance: none; appearance: none; background: var(--light); border: 0; border-radius: var(--small-round); box-shadow: var(--edge); height: 24px; margin-right: 3px; padding: 0 9px; }
-
 .format-button .smiley { margin: 0; }
 
-.smiley-menu { position: relative; }
-
-.smiley-grid { background: var(--light); border-radius: var(--round); bottom: 100%; box-shadow: var(--floating); display: grid; gap: 2px; grid-template-columns: repeat(5, 28px); left: 0; margin-bottom: 4px; padding: 6px; position: absolute; z-index: 10; }
+.smiley-grid { display: grid; gap: 2px; grid-template-columns: repeat(5, 28px); }
 
 .smiley-button { background: none; border: 0; border-radius: var(--small-round); height: 28px; padding: 0; }
 
@@ -574,4 +672,4 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 
 /* The recovery words on paper. */
 
-@media print { .title-bar, .button-row { display: none; } .word-list { box-shadow: none; } }
+@media print { .title-bar, .button-row { display: none; } .word-list { box-shadow: none; } .menu-bar, .format-bar, .search-bar, .reply-bar, .message-input, .message-toolbar, .status-line, .length-line, .newest-button, .message-tools { display: none !important; } .transcript { box-shadow: none; height: auto; overflow: visible; } .window-frame, body, html { height: auto !important; overflow: visible !important; } }
