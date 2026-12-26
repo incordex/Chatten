@@ -125,7 +125,7 @@ export interface AddBuddyCommand {
 export interface PersonCommand {
 
   /** Identifies this command. */
-  readonly kind: "remove-buddy" | "block" | "unblock" | "warn" | "trust-new-key" | "open-conversation" | "show-history";
+  readonly kind: "remove-buddy" | "block" | "unblock" | "warn" | "trust-new-key" | "accept-buddy" | "open-conversation" | "show-history";
 
   /** The screen name. */
   readonly screenName: string;
@@ -148,6 +148,81 @@ export interface SendMessageCommand {
 
   /** The message that this one answers, or an empty text. */
   readonly reference: string;
+}
+
+/** What the person can change about a buddy. The buddy never learns any of it. */
+export interface BuddyChange {
+
+  /** What the person calls the buddy, or an empty text. */
+  readonly nickname: string;
+
+  /** What the person wants to remember. */
+  readonly note: string;
+
+  /** Whether the buddy stands at the top of the list. */
+  readonly isFavorite: boolean;
+
+  /** Whether messages arrive quietly. */
+  readonly isMuted: boolean;
+
+  /** Whether the person wants to know when the buddy comes online. */
+  readonly isAwaited: boolean;
+}
+
+/** Changes what the person knows about a buddy. */
+export interface ChangeBuddyCommand {
+
+  /** Identifies this command. */
+  readonly kind: "change-buddy";
+
+  /** The buddy. */
+  readonly screenName: string;
+
+  /** The changed parts. */
+  readonly change: Partial<BuddyChange>;
+}
+
+/** Brings the groups into a new order. New names become new groups. */
+export interface ArrangeGroupsCommand {
+
+  /** Identifies this command. */
+  readonly kind: "arrange-groups";
+
+  /** The names in the new order. */
+  readonly groupNames: readonly string[];
+}
+
+/** Gives a group another name. */
+export interface RenameGroupCommand {
+
+  /** Identifies this command. */
+  readonly kind: "rename-group";
+
+  /** The group. */
+  readonly groupName: string;
+
+  /** The new name. */
+  readonly newName: string;
+}
+
+/** Deletes a group. Its members move to another one. */
+export interface DeleteGroupCommand {
+
+  /** Identifies this command. */
+  readonly kind: "delete-group";
+
+  /** The group. */
+  readonly groupName: string;
+}
+
+/** Keeps the away messages that the person has written. */
+export interface KeepAwayMessagesCommand {
+
+  /** Identifies this command. */
+  readonly kind: "keep-away-messages";
+
+  /** All messages. */
+  readonly awayMessages: readonly string[];
 }
 
 /** Reacts to a message with an emoji, or takes the reaction back. */
@@ -273,6 +348,11 @@ export type DeskCommand =
   | PersonCommand
   | SendMessageCommand
   | ReactCommand
+  | ChangeBuddyCommand
+  | ArrangeGroupsCommand
+  | RenameGroupCommand
+  | DeleteGroupCommand
+  | KeepAwayMessagesCommand
   | MarkReadCommand
   | SaveChatCommand
   | OpenLinkCommand

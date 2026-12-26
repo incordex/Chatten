@@ -4,14 +4,56 @@
 
 // The test runner and the parts.
 import { expect, test } from "bun:test";
+import type { BuddyView } from "@chatten/desk-protocol";
 import { MAXIMUM_TEXT_LENGTH, splitLongText } from "@chatten/messages";
 import { readLinkAddress } from "../source/components/message-text.ts";
 import { searchEmoji } from "../source/components/emoji-picker.ts";
 import { fillIn } from "../source/foundation/language.ts";
 import { describeDay } from "../source/foundation/times.ts";
 import { cascadePlace, isReachable, type WindowPlace } from "../source/foundation/window-places.ts";
+import { type BuddyGroup, createGroups, type GroupOptions } from "../source/windows/buddy-groups.ts";
 import { findAccountProblem } from "../source/windows/register-view.ts";
 import { findServerProblem } from "../source/windows/setup-window.ts";
+
+/** A buddy about whom nothing special is known. */
+const PLAIN_BUDDY: BuddyView = {
+  screenName: "Mila",
+  groupName: "Buddies",
+  presence: "online",
+  awayText: "",
+  profileText: "",
+  warningLevel: 0,
+  pictureName: "",
+  nickname: "",
+  note: "",
+  isFavorite: false,
+  isMuted: false,
+  isAwaited: false,
+  isRequest: false,
+  lastSeenAt: 0,
+  unreadCount: 0,
+  lastMessageAt: 0,
+  isBlocked: false,
+  hasKey: true,
+  hasNewKey: false,
+  safetyNumber: "",
+  newSafetyNumber: "",
+};
+
+/** Different kinds of people. */
+const PEOPLE = {
+  groupNames: ["Buddies", "Family"],
+  buddies: [
+    { ...PLAIN_BUDDY, screenName: "Zoe" },
+    { ...PLAIN_BUDDY, screenName: "Ben", presence: "away" as const },
+    { ...PLAIN_BUDDY, screenName: "Dad", groupName: "Family", presence: "offline" as const, isFavorite: true },
+    { ...PLAIN_BUDDY, screenName: "Tim", presence: "offline" as const, nickname: "Chess club" },
+    { ...PLAIN_BUDDY, screenName: "Eve", groupName: "", isRequest: true },
+  ],
+};
+
+/** What most people want to see. */
+const LIST_OPTIONS: GroupOptions = { tab: "online", order: "presence", areEmptyGroupsVisible: false, query: "" };
 
 /** An ordinary screen. */
 const SCREEN: WindowPlace = { left: 0, top: 0, width: 1920, height: 1080 };
@@ -48,6 +90,43 @@ function doPartsFit(parts: readonly string[]): boolean {
   // The desk would cut a longer part.
   return parts.every((part) => part.length > NO_PROBLEM.length && part.length <= MAXIMUM_TEXT_LENGTH);
 }
+
+/**
+ * Writes groups as short texts.
+ *
+ * @param groups The groups.
+ * @returns One text for each group.
+ */
+function summarizeGroups(groups: readonly BuddyGroup[]): readonly string[] {
+
+  // The names say enough.
+  return groups.map((group) => `${group.name}: ${listNames(group.buddies)}`);
+}
+
+/**
+ * Writes the names of buddies.
+ *
+ * @param buddies The buddies.
+ * @returns The names in order.
+ */
+function listNames(buddies: readonly BuddyView[]): string {
+
+  // Only the screen names matter here.
+  return buddies.map((buddy) => buddy.screenName).join(" ");
+}
+
+// Nobody may be there twice, and nobody may be missing.
+test("everybody stands in one group of the buddy list", () => {
+
+  // Strangers and favorites come first. The empty group is hidden.
+  expect(summarizeGroups(createGroups(PEOPLE, LIST_OPTIONS))).toEqual(["Want to Talk: Eve", "Favorites: Dad", "Buddies: Zoe Ben", "Offline: Tim"]);
+
+  // The second page shows the groups as they are.
+  expect(summarizeGroups(createGroups(PEOPLE, { ...LIST_OPTIONS, tab: "setup", order: "name" }))).toEqual(["Buddies: Ben Tim Zoe", "Family: Dad"]);
+
+  // The search knows nicknames.
+  expect(summarizeGroups(createGroups(PEOPLE, { ...LIST_OPTIONS, query: " chess " }))).toEqual(["Found: Tim"]);
+});
 
 // Nothing of a long text may get lost.
 test("a long text becomes several messages with all its words", () => {

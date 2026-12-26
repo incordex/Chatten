@@ -10,6 +10,9 @@ import { ABSENT, type Optional } from "@incordex/primitives";
 /** The first position of a lane. */
 const FIRST_PAGE = 0;
 
+/** The time of something that has not happened yet. */
+export const NEVER = 0;
+
 /** The height that stands for "not on Incordex yet". */
 export const NO_BLOCK = 0;
 
@@ -68,6 +71,27 @@ export interface StoredContact {
   /** The newest own message that the buddy has read and told about, or an empty text. */
   readonly readIdentifier: string;
 
+  /** What the person calls the buddy, or an empty text. The buddy never learns it. */
+  readonly nickname: string;
+
+  /** What the person wants to remember about the buddy, or an empty text. */
+  readonly note: string;
+
+  /** Whether the buddy stands at the top of the list. */
+  readonly isFavorite: boolean;
+
+  /** Whether messages of the buddy arrive without a sound, a window and a notification. */
+  readonly isMuted: boolean;
+
+  /** Whether the person wants to know when the buddy comes online the next time. */
+  readonly isAwaited: boolean;
+
+  /** Whether the person wants to talk to the buddy. It is false only for strangers who wrote first. */
+  readonly isAccepted: boolean;
+
+  /** When the buddy was online most recently, in milliseconds since 1970, or zero. */
+  readonly lastSeenAt: number;
+
   /** The picture that the buddy showed most recently, or an empty text. */
   readonly picture: string;
 
@@ -86,6 +110,12 @@ export interface AccountState {
 
   /** What buddies can read about the person. */
   readonly profileText: string;
+
+  /** The groups in the order of the person. */
+  readonly groupNames: readonly string[];
+
+  /** The away messages that the person has written. */
+  readonly awayMessages: readonly string[];
 
   /** How many pages of the diary are read from Incordex. */
   readonly diaryPageCount: number;
@@ -110,6 +140,8 @@ export interface AccountState {
 export const EMPTY_ACCOUNT_STATE: AccountState = {
   contacts: [],
   profileText: "",
+  groupNames: STANDARD_GROUP_NAMES,
+  awayMessages: [],
   diaryPageCount: FIRST_PAGE,
   isDiaryOutdated: false,
   picture: NO_PICTURE,
@@ -128,7 +160,29 @@ export const EMPTY_ACCOUNT_STATE: AccountState = {
 export function createContact(screenName: string, groupName: string): StoredContact {
 
   // The lanes start at their first page.
-  return { screenName, groupName, isBlocked: false, card: ABSENT, offeredCard: ABSENT, messages: [], draft: "", unreadIdentifiers: [], reportedIdentifier: "", deliveredIdentifier: "", readIdentifier: "", picture: NO_PICTURE, ownPageCount: FIRST_PAGE, buddyPageCount: FIRST_PAGE };
+  return {
+    screenName,
+    groupName,
+    isBlocked: false,
+    card: ABSENT,
+    offeredCard: ABSENT,
+    messages: [],
+    draft: "",
+    unreadIdentifiers: [],
+    reportedIdentifier: "",
+    deliveredIdentifier: "",
+    readIdentifier: "",
+    nickname: "",
+    note: "",
+    isFavorite: false,
+    isMuted: false,
+    isAwaited: false,
+    isAccepted: true,
+    lastSeenAt: NEVER,
+    picture: NO_PICTURE,
+    ownPageCount: FIRST_PAGE,
+    buddyPageCount: FIRST_PAGE,
+  };
 }
 
 /**

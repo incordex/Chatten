@@ -634,7 +634,7 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 
 .menu-entry[aria-checked="true"]::after { content: "\2713"; float: right; margin-left: 14px; }
 
-.toast { align-items: center; background: var(--dark); border-radius: var(--round); bottom: 12px; box-shadow: var(--floating); color: var(--light); display: flex; gap: 10px; left: 50%; max-width: calc(100% - 16px); padding: 8px 8px 8px 13px; position: fixed; transform: translateX(-50%); width: max-content; z-index: 20; }
+.toast { align-items: center; background: var(--dark); border-radius: var(--round); top: 38px; box-shadow: var(--floating); color: var(--light); display: flex; gap: 10px; left: 50%; max-width: calc(100% - 16px); padding: 8px 8px 8px 13px; position: fixed; transform: translateX(-50%); width: max-content; z-index: 20; }
 
 .toast-text { padding: 3px 5px 3px 0; }
 
@@ -673,3 +673,53 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 /* The recovery words on paper. */
 
 @media print { .title-bar, .button-row { display: none; } .word-list { box-shadow: none; } .menu-bar, .format-bar, .search-bar, .reply-bar, .message-input, .message-toolbar, .status-line, .length-line, .newest-button, .message-tools { display: none !important; } .transcript { box-shadow: none; height: auto; overflow: visible; } .window-frame, body, html { height: auto !important; overflow: visible !important; } }
+
+/* The second version of the buddy list. */
+
+.list-search { flex: none; }
+
+.buddy-words { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+
+.buddy-line-name, .buddy-second-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.buddy-second-line { color: var(--quiet); font-size: 11px; line-height: 14px; }
+
+.buddy[aria-selected="true"] .buddy-second-line, .buddy:focus-visible .buddy-second-line { color: inherit; opacity: 85%; }
+
+.has-news .buddy-line-name { color: var(--dark); font-weight: 700; }
+
+.buddy[aria-selected="true"] .buddy-line-name { color: inherit; }
+
+.buddy-mark { color: var(--quiet); font-size: 10px; font-weight: normal; margin-left: 5px; }
+
+.favorite-mark { color: #e0a100; }
+
+.unread-sign { background: #e0342f; border-radius: 9px; color: #ffffff; flex: none; font-size: 11px; font-weight: 700; line-height: 18px; min-width: 18px; padding: 0 5px; text-align: center; }
+
+.is-compact .buddy { padding: 1px 6px; }
+
+.is-compact .buddy-portrait { font-size: 9px; height: 18px; width: 18px; }
+
+.is-compact .online-sign { height: 9px; width: 9px; }
+
+.is-drop-place { box-shadow: 0 0 0 2px var(--selection); }
+
+.empty-place { align-items: center; display: flex; flex-direction: column; gap: 8px; padding: 8px; text-align: center; }
+
+.buddy-tree[hidden] + .empty-place { background: var(--light); border-radius: var(--round); box-shadow: var(--edge); flex: 1; justify-content: center; }
+
+.empty-place .paragraph { color: var(--quiet); margin: 0; }
+
+.empty-place .text-button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+.buddy-tree[hidden], .empty-place[hidden], .saving-hint[hidden] { display: none; }
+
+/* A stranger in a chat. */
+
+.request-bar { align-items: center; background: var(--note); border-radius: var(--round); box-shadow: inset 0 0 0 1px var(--note-line); display: flex; flex: none; gap: 7px; padding: 6px 8px; }
+
+.request-bar[hidden] { display: none; }
+
+.request-text { flex: 1; }
+
+.request-bar .text-button { min-width: 0; }

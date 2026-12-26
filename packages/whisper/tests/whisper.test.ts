@@ -4,9 +4,11 @@
 
 // The test runner and the whispers.
 import { expect, test } from "bun:test";
-import { PICTURE_SIDE_LENGTH } from "@chatten/messages";
+import { createSeed, deriveIdentity } from "@chatten/identity";
+import { createIdentifier, PICTURE_SIDE_LENGTH } from "@chatten/messages";
+import { deriveConversationKeys } from "@chatten/sealing";
 import { createTestPicture } from "@chatten/test-world";
-import { type AssembledWhisper, createFrames, decodeWhisper, encodeWhisper, FrameAssembler, type WhisperContent } from "@chatten/whisper";
+import { type AssembledWhisper, createFrames, decodeWhisper, encodeWhisper, FrameAssembler, sealWhisper, type WhisperContent } from "@chatten/whisper";
 import { ABSENT, createPresent, DecodingError, type Optional } from "@incordex/primitives";
 
 /** The sender. */
@@ -133,4 +135,29 @@ test("a whisper with a dangerous picture is refused", () => {
 
   // The reader does not pass it on.
   expect(() => decodeWhisper(whisperBytes)).toThrow(DecodingError);
+});
+
+// Servers slow down whoever sends many lines, so every saved line makes the chat faster.
+test("a short whisper fits into one line and does not tell how much was written", () => {
+
+  // The writer and the reader.
+  const writer = deriveIdentity(createSeed());
+
+  // Somebody else.
+  const reader = deriveIdentity(createSeed());
+
+  // The keys of their chat.
+  const keys = deriveConversationKeys(writer, reader.keyCard);
+
+  // A typing sign is the shortest whisper.
+  const shortBox = sealWhisper(keys, writer.keyCard, { kind: "typing", isTyping: true });
+
+  // A receipt is longer.
+  const longerBox = sealWhisper(keys, writer.keyCard, { kind: "receipt", deliveredIdentifier: createIdentifier(), readIdentifier: createIdentifier() });
+
+  // One line is enough.
+  expect(createFrames("sealed", shortBox)).toHaveLength(LAST_FRAME_COUNT);
+
+  // Both look the same from outside.
+  expect(longerBox).toHaveLength(shortBox.length);
 });

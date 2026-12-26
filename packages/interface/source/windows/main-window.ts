@@ -4,18 +4,31 @@
 
 // The views of the window.
 import { translate } from "../foundation/language.ts";
-import type { DeskEvent, DeskPhase, DeskSnapshot, MessageArrivedEvent } from "@chatten/desk-protocol";
+import type { BuddyOnlineEvent, BuddyView, Chime, DeskEvent, DeskPhase, DeskSnapshot, MessageArrivedEvent } from "@chatten/desk-protocol";
 import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
-import { showMessageBox } from "../components/boxes.ts";
+import { showMessageBox, showToast } from "../components/boxes.ts";
 import { createWindowFrame, type WindowFrame } from "../components/window-frame.ts";
 import { playChime } from "../foundation/sounds.ts";
-import { changeSwitch, isSwitchedOn } from "../foundation/preferences.ts";
-import type { CloseDecision } from "../foundation/program-host.ts";
+import { watchIdleness } from "../foundation/idleness.ts";
+import { changeSwitch, isSwitchedOn, quietMode } from "../foundation/preferences.ts";
+import type { CloseDecision, TrayEntry } from "../foundation/program-host.ts";
 import type { OpenWindow, WindowContext } from "../foundation/window-context.ts";
 import { type BuddyListView, createBuddyListView } from "./buddy-list-view.ts";
 import { createKeyChoiceView, createProgressView } from "./progress-view.ts";
 import { createRegisterView } from "./register-view.ts";
 import { createSignOnView } from "./sign-on-view.ts";
+
+/** The name above notifications. */
+const PROGRAM_NAME = "Chatten";
+
+/** The number of new messages at the start. */
+const NOTHING = 0;
+
+/** The person is here. */
+const NOT_AWAY = "";
+
+/** What buddies read when nobody was at the computer for a while. */
+const AUTOMATIC_AWAY_TEXT = "I am away from my computer right now.";
 
 /** Nothing went wrong. */
 const NO_PROBLEM = "";
@@ -36,8 +49,26 @@ function hasBuddyList(phase: DeskPhase): boolean {
   return phase === "online" || phase === "reconnecting";
 }
 
+/**
+ * Counts the new messages of all buddies.
+ *
+ * @param buddies The buddies.
+ * @returns The number. Quiet buddies do not count.
+ */
+function countUnread(buddies: readonly BuddyView[]): number {
+
+  // Nobody wants to be disturbed by quiet buddies.
+  return buddies.reduce((unreadCount, buddy) => unreadCount + (buddy.isMuted ? NOTHING : buddy.unreadCount), NOTHING);
+}
+
 /** Shows the main window. */
 class MainWindow implements OpenWindow {
+
+  /** The number on the icons. */
+  private shownUnreadCount = NOTHING;
+
+  /** The away message that was set because nobody was at the computer, or an empty text. */
+  private automaticAwayText = NOT_AWAY;
 
   /** Whether the person wants a new name. */
   private isRegistering = false;
@@ -71,7 +102,13 @@ class MainWindow implements OpenWindow {
     this.frame = createWindowFrame(context, false);
 
     // A closed buddy list does not end the program.
-    context.stayInTray(() => this.decideClosing());
+    context.stayInTray(() => this.decideClosing(), this.listTrayEntries());
+
+    // A click on a notification leads to the chat.
+    context.followNotifications((screenName) => this.openAfterClick(screenName));
+
+    // Nobody at the computer means away.
+    watchIdleness(context.readIdleSeconds, () => this.leaveByItself(), () => this.returnByItself());
   }
 
   /**
@@ -88,7 +125,10 @@ class MainWindow implements OpenWindow {
         this.showSnapshot(event.snapshot);
         break;
       case "chime":
-        playChime(event.chime);
+        this.playSound(event.chime);
+        break;
+      case "buddy-online":
+        this.announceBuddy(event);
         break;
       case "message-arrived":
         this.announceMessage(event);
@@ -144,6 +184,141 @@ class MainWindow implements OpenWindow {
   }
 
   /**
+   * Lists the own lines in the menu of the tray.
+   *
+   * @returns The lines.
+   */
+  private listTrayEntries(): readonly TrayEntry[] {
+
+    // The status can change without opening a window.
+    return [
+      { label: translate("Online"), handleClick: () => this.changeStatus(NOT_AWAY, "off") },
+      { label: translate("Away"), handleClick: () => this.changeStatus(translate(AUTOMATIC_AWAY_TEXT), "off") },
+      { label: translate("Do Not Disturb"), handleClick: () => this.changeStatus(NOT_AWAY, "on") },
+    ];
+  }
+
+  /**
+   * Changes the own status from the tray.
+   *
+   * @param awayText The away message, or an empty text.
+   * @param quietChoice Whether Chatten has to be quiet.
+   * @returns Nothing.
+   */
+  private changeStatus(awayText: string, quietChoice: "on" | "off"): void {
+
+    // All windows look there.
+    quietMode.change(quietChoice);
+
+    // Buddies see this part.
+    this.context.sendCommand({ kind: "set-away", awayText });
+  }
+
+  /**
+   * Notes that nobody was at the computer for a while.
+   *
+   * @returns Nothing.
+   */
+  private leaveByItself(): void {
+
+    // Do not replace the words of the person.
+    if (this.newestSnapshot.isPresent && this.newestSnapshot.value.phase === "online" && this.newestSnapshot.value.self.awayText === NOT_AWAY) {
+
+      // Remember who did it.
+      this.automaticAwayText = translate(AUTOMATIC_AWAY_TEXT);
+
+      // Tell all buddies.
+      this.context.sendCommand({ kind: "set-away", awayText: this.automaticAwayText });
+    }
+  }
+
+  /**
+   * Notes that somebody is at the computer again.
+   *
+   * @returns Nothing.
+   */
+  private returnByItself(): void {
+
+    // The person can have written another message in the meantime.
+    if (this.automaticAwayText !== NOT_AWAY && this.newestSnapshot.isPresent && this.newestSnapshot.value.self.awayText === this.automaticAwayText) {
+
+      // Tell all buddies.
+      this.context.sendCommand({ kind: "set-away", awayText: NOT_AWAY });
+    }
+
+    // The next time starts from the beginning.
+    this.automaticAwayText = NOT_AWAY;
+  }
+
+  /**
+   * Opens what belongs to a notification.
+   *
+   * @param screenName The buddy, or an empty text.
+   * @returns Nothing.
+   */
+  private openAfterClick(screenName: string): void {
+
+    // Some notifications belong to nobody.
+    this.context.openWindow(screenName === NOT_AWAY ? { view: "main", screenName: NOT_AWAY } : { view: "conversation", screenName });
+  }
+
+  /**
+   * Plays a sound, unless the person has turned it off.
+   *
+   * @param chime The sound.
+   * @returns Nothing.
+   */
+  private playSound(chime: Chime): void {
+
+    // Doors have a switch of their own.
+    const isDoor = chime === "door-open" || chime === "door-close";
+
+    // The volume is decided later.
+    if (!isDoor || isSwitchedOn("doorSounds")) {
+
+      // Play it.
+      playChime(chime);
+    }
+  }
+
+  /**
+   * Tells that somebody has come for whom the person waits.
+   *
+   * @param event The event with the buddy.
+   * @returns Nothing.
+   */
+  private announceBuddy(event: BuddyOnlineEvent): void {
+
+    // The same words stand in both places.
+    const text = translate("{name} is online now.", { name: event.spelledName });
+
+    // Somebody in front of the list can write at once.
+    showToast(text, translate("Write"), () => this.openAfterClick(event.screenName));
+
+    // Everybody else gets a notification. The person has asked for it, so it also comes in quiet times.
+    this.context.notifyPerson(PROGRAM_NAME, text, event.screenName);
+  }
+
+  /**
+   * Shows on the icons how many messages are new.
+   *
+   * @param unreadCount The number.
+   * @returns Nothing.
+   */
+  private showUnreadCount(unreadCount: number): void {
+
+    // Drawing icons takes a moment.
+    if (unreadCount !== this.shownUnreadCount) {
+
+      // Remember the number.
+      this.shownUnreadCount = unreadCount;
+
+      // Draw it.
+      this.context.showUnreadCount(unreadCount);
+    }
+  }
+
+  /**
    * Announces a message.
    *
    * @param event The event with the buddy who wrote.
@@ -151,14 +326,25 @@ class MainWindow implements OpenWindow {
    */
   private announceMessage(event: MessageArrivedEvent): void {
 
-    // Do not take the keyboard away from somebody who is writing.
-    this.context.openQuietly({ view: "conversation", screenName: event.screenName });
+    // The number in the list is enough for quiet buddies and quiet times.
+    if (event.isMuted || quietMode.read() === "on") {
 
-    // Some people want their peace.
+      // Do nothing else.
+      return;
+    }
+
+    // Strangers wait in the list until the person accepts them.
+    if (!event.isRequest) {
+
+      // Do not take the keyboard away from somebody who is writing.
+      this.context.openQuietly({ view: "conversation", screenName: event.screenName });
+    }
+
+    // Some people want no notifications.
     if (isSwitchedOn("notifications")) {
 
       // The host knows whether the person looks at Chatten already.
-      this.context.notifyPerson("Chatten", translate("{name} has sent you a message.", { name: event.spelledName }));
+      this.context.notifyPerson(PROGRAM_NAME, translate(event.isRequest ? "{name} is not on your list and wants to talk to you." : "{name} has sent you a message.", { name: event.spelledName }), event.screenName);
     }
   }
 
@@ -172,6 +358,9 @@ class MainWindow implements OpenWindow {
 
     // Notifications and the tray need it later.
     this.newestSnapshot = createPresent(snapshot);
+
+    // The icons show what is new.
+    this.showUnreadCount(countUnread(snapshot.buddies));
 
     // Two phases show the buddy list.
     if (hasBuddyList(snapshot.phase)) {

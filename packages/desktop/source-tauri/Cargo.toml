@@ -13,8 +13,18 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2.13", features = ["tray-icon"] }
-tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"
+
+# The plugin of Tauri does not tell when somebody clicks on a notification.
+[target.'cfg(not(windows))'.dependencies]
+notify-rust = "4"
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+x11rb = { version = "0.13", features = ["screensaver"] }
+
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.8"
+windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse"] }
 
 # Small programs start faster.
 [profile.release]

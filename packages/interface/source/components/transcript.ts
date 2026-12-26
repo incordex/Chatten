@@ -9,7 +9,7 @@ import { removeElements, takeFirst } from "../foundation/element-lists.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
 import { type KeyedEntry, KeyedList } from "../foundation/keyed-list.ts";
 import { translate } from "../foundation/language.ts";
-import { followPreferences, readMessageLayout } from "../foundation/preferences.ts";
+import { followPreferences, messageLayout } from "../foundation/preferences.ts";
 import { describeDay, describeExactTime, describeTime, nameDay } from "../foundation/times.ts";
 import { attachContextMenu } from "./context-menu.ts";
 import type { MenuEntry } from "./menu-list.ts";
@@ -275,7 +275,7 @@ export class Transcript {
     this.element = createElement("div", { className: "transcript-area", identifier: "transcript-area" }, [this.lines, this.newestButton]);
 
     // Setup can change the look at any time.
-    followPreferences(() => this.lines.classList.toggle("is-grouped", readMessageLayout() === "grouped"));
+    followPreferences(() => this.lines.classList.toggle("is-grouped", messageLayout.read() === "grouped"));
 
     // Scrolling to the end means reading.
     this.lines.addEventListener("scroll", () => this.notePlace());

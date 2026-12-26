@@ -1,20 +1,20 @@
 /**
- * Short words to the person: a box with one button, a question, and a line at the bottom of the window.
+ * Short words to the person: a box with one button, a question, and a line at the top of the window.
  */
 
 // The elements.
 import { removeElements } from "../foundation/element-lists.ts";
 import { createElement } from "../foundation/elements.ts";
 import { translate } from "../foundation/language.ts";
-import { createButtonRow, createParagraph, createTextButton } from "./controls.ts";
+import { createButtonRow, createLabelledField, createParagraph, createTextButton, type FieldOptions, type LabelledField } from "./controls.ts";
 
-/** How long a line stays at the bottom of the window. */
+/** How long a line stays at the top of the window. */
 const TOAST_LIFETIME_IN_MILLISECONDS = 7_000;
 
 /** Selects the boxes that are open. */
 const BOX_SELECTOR = "dialog.message-box";
 
-/** Selects the line at the bottom. */
+/** Selects the line. */
 const TOAST_SELECTOR = ".toast";
 
 /** A line without a button. */
@@ -121,7 +121,7 @@ export function askFirst(text: string, answerLabel: string, handleAnswer: () => 
 }
 
 /**
- * Tells something at the bottom of the window. The line leaves by itself.
+ * Tells something at the top of the window. The line leaves by itself.
  *
  * @param text The text.
  * @param actionLabel The word on the button, or an empty text.
@@ -157,4 +157,88 @@ export function showToast(text: string, actionLabel: string = NO_ACTION, handleA
 
   // Remove it later. A line that is gone already does not mind.
   setTimeout(() => toastElement.remove(), TOAST_LIFETIME_IN_MILLISECONDS);
+}
+
+/**
+ * Creates several text fields.
+ *
+ * @param fields What the fields have.
+ * @returns The fields in the same order.
+ */
+function createFields(fields: readonly FieldOptions[]): readonly LabelledField[] {
+
+  // Each field has its label.
+  return fields.map(createLabelledField);
+}
+
+/**
+ * Reads several text fields.
+ *
+ * @param labelledFields The fields.
+ * @returns The texts in the same order.
+ */
+function readFields(labelledFields: readonly LabelledField[]): readonly string[] {
+
+  // Read what the person typed.
+  return labelledFields.map((field) => field.input.value);
+}
+
+/**
+ * Lists the elements of several text fields.
+ *
+ * @param labelledFields The fields.
+ * @returns The elements in the same order.
+ */
+function listFieldElements(labelledFields: readonly LabelledField[]): readonly HTMLElement[] {
+
+  // The label belongs to the element.
+  return labelledFields.map((field) => field.element);
+}
+
+/**
+ * Asks for one or more short texts.
+ *
+ * @param fields The fields with their labels and what they contain now.
+ * @param answerLabel The word on the button.
+ * @param handleAnswer What happens with the texts, in the order of the fields.
+ * @returns Nothing.
+ */
+export function askTexts(fields: readonly FieldOptions[], answerLabel: string, handleAnswer: (texts: readonly string[]) => void): void {
+
+  // Each field has its label.
+  const labelledFields = createFields(fields);
+
+  /**
+   * Takes the answer.
+   *
+   * @returns Nothing.
+   */
+  function answer(): void {
+
+    // Read the texts before the fields are gone.
+    const texts = readFields(labelledFields);
+
+    // The question is answered.
+    messageBox.close();
+
+    // Go on.
+    handleAnswer(texts);
+  }
+
+  // The enter key answers too.
+  const messageBox = openBox([
+    ...listFieldElements(labelledFields),
+    createButtonRow([createTextButton("answer-button", answerLabel, answer), createTextButton("message-box-button", translate("Cancel"), () => messageBox.close())]),
+  ]);
+
+  // Listen to the keyboard in all fields.
+  messageBox.addEventListener("keydown", (keyboardEvent) => {
+
+    // Buttons have their own answer to this key.
+    if (keyboardEvent.key === "Enter" && keyboardEvent.target instanceof HTMLInputElement) {
+
+      // Take the answer.
+      answer();
+    }
+  });
 }

@@ -42,6 +42,27 @@ export interface BuddyView {
   /** The name of the picture, or an empty text. */
   readonly pictureName: string;
 
+  /** What the person calls the buddy, or an empty text. */
+  readonly nickname: string;
+
+  /** What the person wants to remember. */
+  readonly note: string;
+
+  /** Whether the buddy stands at the top of the list. */
+  readonly isFavorite: boolean;
+
+  /** Whether messages arrive quietly. */
+  readonly isMuted: boolean;
+
+  /** Whether the person wants to know when the buddy comes online. */
+  readonly isAwaited: boolean;
+
+  /** Whether this is a stranger who wrote first and still waits for an answer. */
+  readonly isRequest: boolean;
+
+  /** When the buddy was online most recently, in milliseconds since 1970, or zero. */
+  readonly lastSeenAt: number;
+
   /** How many messages the person has not seen yet. */
   readonly unreadCount: number;
 
@@ -81,6 +102,9 @@ export interface SelfView {
 
   /** The name of the own picture, or an empty text. */
   readonly pictureName: string;
+
+  /** The away messages that the person has written. */
+  readonly awayMessages: readonly string[];
 
   /** Whether the person has shown that the recovery words are written down. */
   readonly areWordsConfirmed: boolean;
@@ -222,7 +246,26 @@ export interface MessageArrivedEvent {
   /** The buddy who wrote, in lower case. */
   readonly screenName: string;
 
-  /** The same name as people spell it. */
+  /** The name for people to read. */
+  readonly spelledName: string;
+
+  /** Whether the message has to arrive without a sound, a window and a notification. */
+  readonly isMuted: boolean;
+
+  /** Whether a stranger wrote. */
+  readonly isRequest: boolean;
+}
+
+/** Tells that somebody for whom the person waits has come online. */
+export interface BuddyOnlineEvent {
+
+  /** Identifies this event. */
+  readonly kind: "buddy-online";
+
+  /** The buddy, in lower case. */
+  readonly screenName: string;
+
+  /** The name for people to read. */
   readonly spelledName: string;
 }
 
@@ -292,4 +335,4 @@ export interface PicturesEvent {
 }
 
 /** Every possible event. */
-export type DeskEvent = SnapshotEvent | ConversationEvent | ChimeEvent | MessageArrivedEvent | RecoveryWordsEvent | NoticeEvent | TypingEvent | PicturesEvent;
+export type DeskEvent = SnapshotEvent | BuddyOnlineEvent | ConversationEvent | ChimeEvent | MessageArrivedEvent | RecoveryWordsEvent | NoticeEvent | TypingEvent | PicturesEvent;

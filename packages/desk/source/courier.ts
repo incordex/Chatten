@@ -72,6 +72,9 @@ export interface CourierListener {
   /** Something needs the attention of the person. */
   readonly handleNotice: (text: string, values: TextValues) => void;
 
+  /** Somebody has come for whom the person waits. */
+  readonly handleAwaited: (accountName: string) => void;
+
   /** A buddy types, or has stopped. */
   readonly handleTyping: (accountName: string, isTyping: boolean) => void;
 }
@@ -295,8 +298,12 @@ export class Courier {
    */
   sendTyping(screenName: string, isTyping: boolean): void {
 
-    // The sign only makes sense right now, so it is never kept.
-    this.sendWhisper(screenName, { kind: "typing", isTyping });
+    // Strangers learn nothing about the person. The sign only makes sense right now, so it is never kept.
+    if (this.isAccepted(screenName)) {
+
+      // Tell the buddy.
+      this.sendWhisper(screenName, { kind: "typing", isTyping });
+    }
   }
 
   /**
@@ -482,17 +489,131 @@ export class Courier {
 
       // The picture may have to be sent again.
       this.suppliedNames.delete(accountName);
+
+      // Remember when the person was here.
+      this.noteLastSeen(accountName);
     }
 
     // Only people on the buddy list are worth a sound.
-    if (this.isBuddy(accountName)) {
+    if (this.isBuddy(accountName) && !this.isMuted(accountName)) {
 
       // A door opens or closes.
       this.listener.handleChime(isOnline ? "door-open" : "door-close");
     }
 
+    // Somebody may have waited for this.
+    if (isOnline) {
+
+      // Tell the person once.
+      this.announceAwaited(accountName);
+    }
+
     // The buddy list changes.
     this.listener.handleChange();
+  }
+
+  /**
+   * Notes that somebody was here a moment ago.
+   *
+   * @param accountName The person.
+   * @returns Nothing.
+   */
+  private noteLastSeen(accountName: string): void {
+
+    // Strangers have no place for it.
+    if (this.contactBook.findContact(accountName).isPresent) {
+
+      // Only this computer remembers it.
+      this.contactBook.changeContact(accountName, (contact) => ({ ...contact, lastSeenAt: Date.now() }));
+    }
+  }
+
+  /**
+   * Notes that everybody who is online was here a moment ago, because the person leaves.
+   *
+   * @returns Nothing.
+   */
+  noteEverybodySeen(): void {
+
+    // The list says so at the next start.
+    this.onlineNames.forEach((accountName) => this.noteLastSeen(accountName));
+  }
+
+  /**
+   * Tells the person that somebody has come for whom they wait.
+   *
+   * @param accountName The person who came.
+   * @returns Nothing.
+   */
+  private announceAwaited(accountName: string): void {
+
+    // Look into the book.
+    const contact = this.contactBook.findContact(accountName);
+
+    // Nobody waits most of the time.
+    if (contact.isPresent && contact.value.isAwaited) {
+
+      // Once is enough.
+      this.contactBook.changeContact(accountName, (oldContact) => ({ ...oldContact, isAwaited: false }));
+
+      // Tell the person.
+      this.listener.handleAwaited(accountName);
+    }
+  }
+
+  /**
+   * Tells whether somebody has to be quiet.
+   *
+   * @param accountName The person.
+   * @returns True when the person wants no sounds.
+   */
+  private isMuted(accountName: string): boolean {
+
+    // Look into the book.
+    const contact = this.contactBook.findContact(accountName);
+
+    // Strangers cannot be muted.
+    return contact.isPresent && contact.value.isMuted;
+  }
+
+  /**
+   * Tells whether the person wants to talk to somebody.
+   *
+   * @param screenName The person.
+   * @returns False for strangers who wrote first.
+   */
+  private isAccepted(screenName: string): boolean {
+
+    // Look into the book.
+    const contact = this.contactBook.findContact(screenName);
+
+    // Somebody who is not in the book has no chat at all.
+    return contact.isPresent && contact.value.isAccepted;
+  }
+
+  /**
+   * Starts to share signs and pictures with a stranger, because the person wants to talk.
+   *
+   * @param screenName The person.
+   * @returns Nothing.
+   */
+  acceptPerson(screenName: string): void {
+
+    // Most people are accepted already.
+    if (!this.isAccepted(screenName)) {
+
+      // Remember it on all computers.
+      this.contactBook.changeContactInDiary(screenName, (contact) => ({ ...contact, isAccepted: true }));
+
+      // Show the own picture.
+      this.sendPictureName(screenName);
+
+      // Ask for the other one.
+      this.sendWhisper(screenName, { kind: "picture-request" });
+
+      // The writer learns that the messages have arrived.
+      this.scheduleReceipt(normalizeScreenName(screenName));
+    }
   }
 
   /**
@@ -801,16 +922,10 @@ export class Courier {
     if (!this.contactBook.findContact(accountName).isPresent) {
 
       // Keep the card, so that the pages of the stranger can be found.
-      this.contactBook.changeContactInDiary(this.spellName(accountName), (contact) => ({ ...contact, card: createPresent(card) }));
+      this.contactBook.changeContactInDiary(this.spellName(accountName), (contact) => ({ ...contact, card: createPresent(card), isAccepted: false }));
 
       // There may be more pages.
       this.listener.handleNewCard();
-
-      // Until now, both sides had no reason to show their pictures.
-      this.sendPictureName(accountName);
-
-      // Ask for the other picture.
-      this.sendWhisper(accountName, { kind: "picture-request" });
     }
 
     // The message is what the person was typing. It can also arrive over Incordex first, so the sign ends here in any case.
@@ -930,7 +1045,7 @@ export class Courier {
     const deliveredIdentifier = this.findNewestMessage(accountName);
 
     // Without a message, there is nothing to tell.
-    if (contact.isPresent && deliveredIdentifier !== NO_IDENTIFIER) {
+    if (contact.isPresent && contact.value.isAccepted && deliveredIdentifier !== NO_IDENTIFIER) {
 
       // Only the buddy can read it.
       this.sendWhisper(accountName, { kind: "receipt", deliveredIdentifier, readIdentifier: contact.value.reportedIdentifier });
@@ -1037,7 +1152,7 @@ export class Courier {
     const contact = this.contactBook.findContact(accountName);
 
     // Pictures of strangers are not kept, and a known picture is not needed twice.
-    if (contact.isPresent && computePictureName(contact.value.picture) !== pictureName) {
+    if (contact.isPresent && contact.value.isAccepted && computePictureName(contact.value.picture) !== pictureName) {
 
       // A person without a picture has nothing to send.
       if (pictureName === NO_PICTURE_NAME) {
@@ -1081,7 +1196,7 @@ export class Courier {
     const { picture } = this.contactBook.readState();
 
     // Nobody needs the same picture twice, and strangers do not get it.
-    if (picture !== NO_PICTURE && !this.suppliedNames.has(accountName) && this.contactBook.findContact(accountName).isPresent) {
+    if (picture !== NO_PICTURE && !this.suppliedNames.has(accountName) && this.isAccepted(accountName)) {
 
       // Remember the person.
       this.suppliedNames.add(accountName);
@@ -1186,8 +1301,12 @@ export class Courier {
    */
   private sendPictureName(screenName: string): void {
 
-    // The empty name tells that there is no picture any more.
-    this.sendWhisper(screenName, { kind: "picture-name", pictureName: computePictureName(this.contactBook.readState().picture) });
+    // Strangers get no pictures.
+    if (this.isAccepted(screenName)) {
+
+      // The empty name tells that there is no picture any more.
+      this.sendWhisper(screenName, { kind: "picture-name", pictureName: computePictureName(this.contactBook.readState().picture) });
+    }
   }
 
   /**

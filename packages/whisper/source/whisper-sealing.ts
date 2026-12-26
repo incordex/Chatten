@@ -12,6 +12,12 @@ import { decodeWhisper, encodeWhisper, type WhisperContent } from "./whisper-con
 const WHISPER_PURPOSE = "chatten/whisper/";
 
 /**
+ * Whispers grow in steps of this many bytes. The smallest box then fits into one line of IRC. That matters,
+ * because servers let everybody send only about two lines in a second.
+ */
+const WHISPER_PADDING_STEP = 192;
+
+/**
  * Seals a whisper.
  *
  * @param keys The keys of the chat.
@@ -22,7 +28,7 @@ const WHISPER_PURPOSE = "chatten/whisper/";
 export function sealWhisper(keys: LaneKeys, writerCard: KeyCard, content: WhisperContent): Uint8Array {
 
   // Bind the box to its writer.
-  return sealBytes(keys.contentKey, encodeWhisper(content), `${WHISPER_PURPOSE}${writerCard.agreementKey}`);
+  return sealBytes(keys.contentKey, encodeWhisper(content), `${WHISPER_PURPOSE}${writerCard.agreementKey}`, WHISPER_PADDING_STEP);
 }
 
 /**
