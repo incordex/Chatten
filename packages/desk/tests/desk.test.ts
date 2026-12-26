@@ -197,14 +197,15 @@ class Person {
    * Signs on and waits for the answer of the server.
    *
    * @param isRegistration Whether the screen name is new.
+   * @param incordexWorld The network of Incordex.
    * @returns A promise that resolves after the answer.
    */
-  async signOn(isRegistration: boolean): Promise<void> {
+  async signOn(isRegistration: boolean, incordexWorld = readElement(incordexWorlds, FIRST_POSITION)): Promise<void> {
 
     // Use the servers of the test.
     await this.run({
       kind: "change-settings",
-      settings: { ircHost: LOCAL_HOST, ircPort: readElement(ircWorlds, FIRST_POSITION).port, nodeHost: LOCAL_HOST, nodePort: readElement(incordexWorlds, FIRST_POSITION).port },
+      settings: { ircHost: LOCAL_HOST, ircPort: readElement(ircWorlds, FIRST_POSITION).port, nodeHost: LOCAL_HOST, nodePort: incordexWorld.port },
     });
 
     // Ask the doorman.
@@ -215,6 +216,24 @@ class Person {
 
     // Wait for the answer.
     await this.waitUntil("signing on ends", () => this.readSnapshot().phase !== "signing-on");
+  }
+
+  /**
+   * Uses the node of another network.
+   *
+   * @param incordexWorld The network.
+   * @returns A promise that resolves when the person is online again.
+   */
+  async moveTo(incordexWorld: IncordexWorld): Promise<void> {
+
+    // The settings count from the next visit on.
+    await this.run({ kind: "sign-off" });
+
+    // The IRC server stays.
+    await this.signOn(false, incordexWorld);
+
+    // Wait until everything is open.
+    await this.waitUntil("being online again", () => this.readSnapshot().phase === "online");
   }
 
   /**
@@ -1051,4 +1070,50 @@ test.skipIf(!hasIrcServer)("three people talk in a chat room, and a new computer
 
   // Everybody goes home.
   await Promise.all([firstGuest.run({ kind: "sign-off" }), secondGuest.run({ kind: "sign-off" }), newComputer.run({ kind: "sign-off" })]);
+}, TEST_LIMIT_IN_MILLISECONDS);
+
+// A network can start over, and then nothing that was saved before exists any more.
+test.skipIf(!hasIrcServer)("after the chain has started again, everything is saved once more", async () => {
+
+  // Two people talk.
+  const [paula, quinn] = [new Person("Paula"), new Person("Quinn")];
+
+  // Both sign on.
+  await Promise.all([paula.join(), quinn.join()]);
+
+  // They know each other.
+  await paula.befriend("Quinn");
+
+  // The words cost something.
+  await paula.earnCoins();
+
+  // Write something.
+  await paula.write("Quinn", "Still here?");
+
+  // It is saved.
+  await paula.waitUntil("a saved message", () => paula.readMessages("Quinn").length === ONE_MESSAGE && areAllPermanent(paula.readMessages("Quinn")));
+
+  // Another network begins.
+  const secondWorld = await startIncordexWorld();
+
+  // Paula gets the coins there too.
+  secondWorld.mineFor(paula.readSnapshot().archive.walletAddress);
+
+  // Both ask the new node.
+  await Promise.all([paula.moveTo(secondWorld), quinn.moveTo(secondWorld)]);
+
+  // The message is not saved there yet.
+  await paula.waitUntil("a message that waits again", () => !areAllPermanent(paula.readMessages("Quinn")));
+
+  // It is saved without any help.
+  await paula.waitUntil("a message that is saved again", () => areAllPermanent(paula.readMessages("Quinn")));
+
+  // The other side finds it there, and only once.
+  await quinn.waitUntil("a message from the new chain", () => quinn.readMessages("Paula").length === ONE_MESSAGE && areAllPermanent(quinn.readMessages("Paula")));
+
+  // Both leave.
+  await Promise.all([paula.desk.close(), quinn.desk.close()]);
+
+  // The second network ends.
+  secondWorld.close();
 }, TEST_LIMIT_IN_MILLISECONDS);

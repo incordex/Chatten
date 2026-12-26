@@ -821,7 +821,14 @@ class ChatView implements ChatPage {
       return translate('A different key! Click "Get Info" to check it. Until then, your messages wait here.');
     }
 
-    // Without a key card, nothing can be sealed.
+    // Two people who meet for the first time need a moment.
+    if (!buddy.hasKey && buddy.presence !== "offline") {
+
+      // The long keys take several seconds right after signing on.
+      return translate("Agreeing on keys with {name}. Your messages go out in a few seconds.", { name: nameBuddy(buddy) });
+    }
+
+    // Without keys, nothing can be sealed.
     if (!buddy.hasKey) {
 
       // The messages wait on this computer.

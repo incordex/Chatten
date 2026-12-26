@@ -11,23 +11,26 @@ import type { Chime, TextValues } from "@chatten/desk-protocol";
 import { areKeyCardsEqual, decodeKeyCard, encodeKeyCard, type Identity, type KeyCard } from "@chatten/identity";
 import { type LineUrgency, normalizeScreenName } from "@chatten/irc-client";
 import { type ChatMessage, decodePicture, encodePicture, NO_PICTURE } from "@chatten/messages";
-import { deriveConversationKeys, type LaneKeys } from "@chatten/sealing";
+import { deriveGreetingKeys, deriveRoomKeys } from "@chatten/sealing";
 import {
   type AssembledWhisper,
   createFrames,
   FrameAssembler,
   type FrameKind,
+  openRoomMessage,
   openWhisper,
   type PersonStatus,
   type ReceiptWhisper,
   type RoomMessageWhisper,
+  sealRoomMessage,
   sealWhisper,
   type StatusWhisper,
   type WhisperContent,
 } from "@chatten/whisper";
-import { ABSENT, createPresent, DecodingError, findFirst, lookUp, type Optional } from "@incordex/primitives";
+import { ABSENT, convertHexadecimalToBytes, createPresent, DecodingError, findFirst, lookUp, type Optional } from "@incordex/primitives";
 import type { ContactBook } from "./contact-book.ts";
 import { DoorKeeper } from "./door-keeper.ts";
+import { PairKeeper } from "./pair-keeper.ts";
 import { computePictureName, NO_PICTURE_NAME } from "./picture-name.ts";
 import { selectWaitingMessages } from "./postman.ts";
 import { findSeat, findSeatByCard, listNeighbours, selectRooms } from "./rooms.ts";
@@ -104,6 +107,27 @@ function chooseUrgency(kind: WhisperContent["kind"]): LineUrgency {
 }
 
 /**
+ * Tells whether a whisper may use keys that a later quantum computer could find out.
+ *
+ * @param kind What it is about.
+ * @returns True for the way to better keys, for the status, and for room messages, which have a box of their own.
+ */
+function isGreeting(kind: WhisperContent["kind"]): boolean {
+
+  // Everything that a person has written to somebody waits for better keys.
+  switch (kind) {
+    case "key-request":
+    case "long-key":
+    case "locked-secret":
+    case "room-message":
+    case "status":
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
  * Lists the messages that people can see as lines.
  *
  * @param messages The messages.
@@ -163,6 +187,9 @@ export class Courier {
   /** Who is online. */
   private readonly onlineNames = new Set<string>();
 
+  /** Agrees on a second secret with everybody. */
+  private readonly pairKeeper: PairKeeper;
+
   /** Decides whom the list shows. */
   private readonly doorKeeper: DoorKeeper;
 
@@ -209,6 +236,13 @@ export class Courier {
 
     // Keep the receiver.
     this.listener = listener;
+
+    // Protect everything against a later quantum computer.
+    this.pairKeeper = new PairKeeper(identity, contactBook, {
+      findCard: (accountName) => this.findCard(accountName),
+      sendGreeting: (accountName, content) => this.sendGreeting(accountName, content),
+      handleAgreement: (accountName) => this.processAgreement(accountName),
+    });
 
     // Let doors close slowly.
     this.doorKeeper = new DoorKeeper(doorPause, (accountName, isOpen, isQuiet) => this.processDoor(accountName, isOpen, isQuiet));
@@ -358,6 +392,9 @@ export class Courier {
 
     // Pictures on their way may be lost.
     this.suppliedNames.clear();
+
+    // So may questions about secrets.
+    this.pairKeeper.forgetQuestions();
 
     // The buddy list changes.
     this.listener.handleChange();
@@ -543,6 +580,9 @@ export class Courier {
 
       // The picture may have to be sent again.
       this.suppliedNames.delete(accountName);
+
+      // Nobody answers questions any more.
+      this.pairKeeper.forgetQuestion(accountName);
 
       // Remember when the person was here.
       this.noteLastSeen(accountName);
@@ -862,12 +902,53 @@ export class Courier {
   }
 
   /**
-   * Sends everything that a buddy may have missed.
+   * Goes on where the last visit of a buddy ended.
    *
    * @param contact The buddy.
    * @returns Nothing.
    */
   private welcomeBack(contact: StoredContact): void {
+
+    // Everything else waits until both have a second secret.
+    if (this.pairKeeper.requestSecret(normalizeScreenName(contact.screenName))) {
+
+      // Send what the buddy may have missed.
+      this.repeatEverything(contact);
+    }
+  }
+
+  /**
+   * Goes on after both sides have agreed on a second secret.
+   *
+   * @param accountName The person.
+   * @returns Nothing.
+   */
+  private processAgreement(accountName: string): void {
+
+    // Look into the book.
+    const contact = this.contactBook.findContact(accountName);
+
+    // A stranger writes first.
+    if (contact.isPresent) {
+
+      // Now the pages can be found.
+      this.listener.handleNewCard();
+
+      // The other side may have missed what was sealed with the secret.
+      this.repeatEverything(contact.value);
+
+      // The window does not say any more that the two have never met.
+      this.listener.handleChange();
+    }
+  }
+
+  /**
+   * Sends everything that a buddy may have missed.
+   *
+   * @param contact The buddy.
+   * @returns Nothing.
+   */
+  private repeatEverything(contact: StoredContact): void {
 
     // Send the status.
     this.sendStatus(contact);
@@ -907,13 +988,45 @@ export class Courier {
     const card = this.findCard(accountName);
 
     // Without a card, the box stays closed.
-    const content = card.isPresent ? openWhisper(this.deriveKeys(card.value), card.value, box) : ABSENT;
+    if (card.isPresent) {
 
-    // Ignore a box that does not open. The message also arrives over Incordex.
-    if (card.isPresent && content.isPresent) {
+      // Try the keys of both kinds.
+      this.openSealedWhisper(accountName, card.value, box);
+    }
+  }
+
+  /**
+   * Opens a sealed box.
+   *
+   * @param accountName The person who sent it.
+   * @param card The card of the person.
+   * @param box The box.
+   * @returns Nothing.
+   */
+  private openSealedWhisper(accountName: string, card: KeyCard, box: Uint8Array): void {
+
+    // Most boxes need the second secret.
+    const keys = this.pairKeeper.findKeys(accountName, card);
+
+    // Try it first.
+    const content = keys.isPresent ? openWhisper(keys.value, card, box) : ABSENT;
+
+    // Greetings use the keys of the cards alone.
+    const greeting = content.isPresent ? ABSENT : openWhisper(deriveGreetingKeys(this.identity, card), card, box);
+
+    // Everything else is refused when it comes with the weaker keys.
+    if (content.isPresent) {
 
       // Go on with the content.
-      this.processContent(accountName, card.value, content.value);
+      this.processContent(accountName, card, content.value);
+    } else if (greeting.isPresent && isGreeting(greeting.value.kind)) {
+
+      // Go on with the greeting.
+      this.processContent(accountName, card, greeting.value);
+    } else if (!keys.isPresent) {
+
+      // The other side has the secret already. Ask for it, and the message comes again.
+      this.pairKeeper.requestSecret(accountName);
     }
   }
 
@@ -931,20 +1044,8 @@ export class Courier {
     // A buddy whom the person has never met online can sit in the same room.
     const knownCard = contact.isPresent && contact.value.card.isPresent ? contact.value.card : this.findNeighbourCard(accountName);
 
-    // Strangers have a list of their own.
-    return knownCard.isPresent || contact.isPresent ? knownCard : lookUp(this.strangerCards, accountName);
-  }
-
-  /**
-   * Derives the keys of a chat.
-   *
-   * @param card The card of the other side.
-   * @returns The keys.
-   */
-  private deriveKeys(card: KeyCard): LaneKeys {
-
-    // The pages on Incordex use the same keys.
-    return deriveConversationKeys(this.identity, card);
+    // Strangers have a list of their own. Somebody who was just added is still there, and goes on without a gap.
+    return knownCard.isPresent ? knownCard : lookUp(this.strangerCards, accountName);
   }
 
   /**
@@ -986,6 +1087,15 @@ export class Courier {
       case "picture":
         this.processPicture(accountName, encodePicture(content.pictureBytes));
         break;
+      case "key-request":
+        this.pairKeeper.showLongKey(accountName);
+        break;
+      case "long-key":
+        this.pairKeeper.processLongKey(accountName, card, content.publicKey);
+        break;
+      case "locked-secret":
+        this.pairKeeper.processLockedSecret(accountName, card, content.lockedSecret);
+        break;
     }
   }
 
@@ -1004,6 +1114,9 @@ export class Courier {
 
       // Keep the card, so that the pages of the stranger can be found.
       this.contactBook.changeContactInDiary(this.spellName(accountName), (contact) => ({ ...contact, card: createPresent(card), isAccepted: false }));
+
+      // Keep the second secret too, because the pages need both.
+      this.pairKeeper.keepSecret(accountName, card);
 
       // There may be more pages.
       this.listener.handleNewCard();
@@ -1040,11 +1153,32 @@ export class Courier {
     // Whoever has left does not listen any more.
     if (contact.isPresent && contact.value.room.isPresent && !contact.value.room.value.hasLeft && seat.isPresent) {
 
+      // Open the box with the keys of the room.
+      const message = openRoomMessage(deriveRoomKeys(convertHexadecimalToBytes(contact.value.room.value.secret)), card, whisper);
+
+      // Hand over the message.
+      this.addRoomMessage(whisper.roomName, seat.value, message);
+    }
+  }
+
+  /**
+   * Adds a message to a chat room.
+   *
+   * @param roomName The room.
+   * @param seat The writer.
+   * @param message The message, or an absent value for a box that stayed closed.
+   * @returns Nothing.
+   */
+  private addRoomMessage(roomName: string, seat: RoomSeat, message: Optional<ChatMessage>): void {
+
+    // Somebody could send nonsense.
+    if (message.isPresent) {
+
       // Add the message, unless it was known already.
-      const newMessages = this.contactBook.addMessages(whisper.roomName, [{ message: whisper.message, isOwn: false, blockHeight: NO_BLOCK, writerName: seat.value.screenName }]);
+      const newMessages = this.contactBook.addMessages(roomName, [{ message: message.value, isOwn: false, blockHeight: NO_BLOCK, writerName: seat.screenName }]);
 
       // Repeated messages make no sound.
-      this.processNewMessages(whisper.roomName, newMessages);
+      this.processNewMessages(roomName, newMessages);
     }
   }
 
@@ -1059,23 +1193,30 @@ export class Courier {
   sendRoomMessage(roomName: string, seats: readonly RoomSeat[], message: ChatMessage): void {
 
     // Everybody gets a box of their own, so nobody can pretend to be somebody else.
-    seats.forEach((seat) => this.sendToSeat(seat, { kind: "room-message", roomName, message }));
+    seats.forEach((seat) => this.sendToSeat(seat, roomName, message));
   }
 
   /**
-   * Sends a whisper to somebody in a chat room.
+   * Sends a message to somebody in a chat room.
    *
    * @param seat The person.
-   * @param content The whisper.
+   * @param roomName The room.
+   * @param message The message.
    * @returns Nothing.
    */
-  private sendToSeat(seat: RoomSeat, content: WhisperContent): void {
+  private sendToSeat(seat: RoomSeat, roomName: string, message: ChatMessage): void {
 
     // The person can also be a buddy.
     const contact = this.contactBook.findContact(seat.screenName);
 
+    // The room has the keys.
+    const room = this.contactBook.findContact(roomName);
+
     // Incordex carries the message to everybody else.
-    if (!seat.hasLeft && this.isOnline(seat.screenName) && !(contact.isPresent && contact.value.isBlocked)) {
+    if (room.isPresent && room.value.room.isPresent && !seat.hasLeft && this.isOnline(seat.screenName) && !(contact.isPresent && contact.value.isBlocked)) {
+
+      // Two people in a room may never have met, so the keys of the room protect the message.
+      const content = sealRoomMessage(deriveRoomKeys(convertHexadecimalToBytes(room.value.room.value.secret)), this.identity.keyCard, roomName, message);
 
       // The card came with the invitation.
       this.sendSealed(normalizeScreenName(seat.screenName), seat.card, content);
@@ -1125,7 +1266,7 @@ export class Courier {
   private sendAllToSeat(seat: RoomSeat, roomName: string, storedMessages: readonly StoredMessage[]): void {
 
     // Messages that arrive twice are recognized.
-    storedMessages.forEach(({ message }) => this.sendToSeat(seat, { kind: "room-message", roomName, message }));
+    storedMessages.forEach(({ message }) => this.sendToSeat(seat, roomName, message));
   }
 
   /**
@@ -1280,6 +1421,9 @@ export class Courier {
 
     // Nobody looks at the doors any more.
     this.doorKeeper.freeze();
+
+    // Nobody asks any more.
+    this.pairKeeper.forgetQuestions();
 
     // The next meeting sends them again.
     this.stopReceipts();
@@ -1502,6 +1646,26 @@ export class Courier {
   }
 
   /**
+   * Seals a whisper with the keys of the cards alone and sends it.
+   *
+   * @param accountName The receiver.
+   * @param content The whisper. It must be a greeting.
+   * @returns Nothing.
+   */
+  private sendGreeting(accountName: string, content: WhisperContent): void {
+
+    // Find the card of the receiver.
+    const card = this.findCard(accountName);
+
+    // Whoever has left gets nothing.
+    if (card.isPresent && this.isOnline(accountName)) {
+
+      // The other side may not have the second secret yet.
+      this.sendFrames(accountName, createFrames("sealed", sealWhisper(deriveGreetingKeys(this.identity, card.value), this.identity.keyCard, content)), chooseUrgency(content.kind));
+    }
+  }
+
+  /**
    * Seals a whisper and sends it.
    *
    * @param accountName The receiver.
@@ -1511,8 +1675,19 @@ export class Courier {
    */
   private sendSealed(accountName: string, card: KeyCard, content: WhisperContent): void {
 
-    // Only the receiver can open the box.
-    this.sendFrames(accountName, createFrames("sealed", sealWhisper(this.deriveKeys(card), this.identity.keyCard, content)), chooseUrgency(content.kind));
+    // Look for the better keys.
+    const keys = this.pairKeeper.findKeys(accountName, card);
+
+    // Without them, only greetings go out. Everything else waits, and is sent again when both sides have agreed.
+    if (keys.isPresent) {
+
+      // Only the receiver can open the box.
+      this.sendFrames(accountName, createFrames("sealed", sealWhisper(keys.value, this.identity.keyCard, content)), chooseUrgency(content.kind));
+    } else if (isGreeting(content.kind)) {
+
+      // The other side may not have the secret either.
+      this.sendGreeting(accountName, content);
+    }
   }
 
   /**

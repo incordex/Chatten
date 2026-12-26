@@ -5,10 +5,10 @@
 // The test runner and the whispers.
 import { expect, test } from "bun:test";
 import { createSeed, deriveIdentity } from "@chatten/identity";
-import { createIdentifier, PICTURE_SIDE_LENGTH } from "@chatten/messages";
-import { deriveConversationKeys } from "@chatten/sealing";
+import { createChatMessage, createIdentifier, PICTURE_SIDE_LENGTH, PLAIN_STYLE } from "@chatten/messages";
+import { deriveConversationKeys, deriveRoomKeys } from "@chatten/sealing";
 import { createTestPicture } from "@chatten/test-world";
-import { type AssembledWhisper, createFrames, decodeWhisper, encodeWhisper, FrameAssembler, sealWhisper, type WhisperContent } from "@chatten/whisper";
+import { type AssembledWhisper, createFrames, decodeWhisper, encodeWhisper, FrameAssembler, openRoomMessage, sealRoomMessage, sealWhisper, type WhisperContent } from "@chatten/whisper";
 import { ABSENT, createPresent, DecodingError, type Optional } from "@incordex/primitives";
 
 /** The sender. */
@@ -22,6 +22,12 @@ const LAST_FRAME_COUNT = 1;
 
 /** The most characters that every IRC server lets through in one text. */
 const MAXIMUM_LINE_LENGTH = 400;
+
+/** How many bytes a secret has. */
+const SECRET_BYTE_LENGTH = 32;
+
+/** The second secret of two people. */
+const PAIR_SECRET = "1f".repeat(SECRET_BYTE_LENGTH);
 
 /** A content that needs several lines. */
 const CONTENT = Uint8Array.from({ length: CONTENT_LENGTH }, (_byte, position) => position);
@@ -147,7 +153,7 @@ test("a short whisper fits into one line and does not tell how much was written"
   const reader = deriveIdentity(createSeed());
 
   // The keys of their chat.
-  const keys = deriveConversationKeys(writer, reader.keyCard);
+  const keys = deriveConversationKeys(writer, reader.keyCard, PAIR_SECRET);
 
   // A typing sign is the shortest whisper.
   const shortBox = sealWhisper(keys, writer.keyCard, { kind: "typing", isTyping: true });
@@ -160,4 +166,29 @@ test("a short whisper fits into one line and does not tell how much was written"
 
   // Both look the same from outside.
   expect(longerBox).toHaveLength(shortBox.length);
+});
+
+// Two people in a room may never have met.
+test("only people with the secret of the room can read its messages, and nobody can write for somebody else", () => {
+
+  // The writer and another member.
+  const [writer, member] = [deriveIdentity(createSeed()), deriveIdentity(createSeed())];
+
+  // The secret came with the invitation.
+  const roomKeys = deriveRoomKeys(crypto.getRandomValues(new Uint8Array(SECRET_BYTE_LENGTH)));
+
+  // Write into the room.
+  const message = createChatMessage("Who is in?", PLAIN_STYLE);
+
+  // Everybody gets the same whisper.
+  const whisper = sealRoomMessage(roomKeys, writer.keyCard, SENDER, message);
+
+  // The keys of the room open it.
+  expect(openRoomMessage(roomKeys, writer.keyCard, whisper)).toEqual(createPresent(message));
+
+  // The box belongs to its writer.
+  expect(openRoomMessage(roomKeys, member.keyCard, whisper).isPresent).toBe(false);
+
+  // Another secret opens nothing.
+  expect(openRoomMessage(deriveRoomKeys(CONTENT), writer.keyCard, whisper).isPresent).toBe(false);
 });

@@ -107,6 +107,13 @@ export function describeSaving(messages: readonly MessageView[], buddy: BuddyVie
     return { text: translate("Not sent yet: {count}. Please check the new key of {name}.", values), help: "key" };
   }
 
+  // Two people who meet for the first time need a moment.
+  if (!buddy.hasKey && buddy.presence !== "offline") {
+
+    // It happens by itself.
+    return { text: translate("Not sent yet: {count}. It goes out as soon as you and {name} have agreed on keys.", values), help: "none" };
+  }
+
   // Without a key, nothing can be sealed.
   if (!buddy.hasKey) {
 

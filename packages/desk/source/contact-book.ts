@@ -9,6 +9,7 @@ import { NO_PICTURE } from "@chatten/messages";
 import { findFirst, type Optional } from "@incordex/primitives";
 import type { KeyCard } from "@chatten/identity";
 import { applyDiary, createDiaryContent, type DiaryContent } from "./diary.ts";
+import { startOnNewChain } from "./new-chain.ts";
 import { applyRoomMessages, changeRoom, containRoomFacts } from "./rooms.ts";
 
 /** The first page of a lane. */
@@ -390,6 +391,42 @@ export class ContactBook {
 
     // The caller may want to ring a bell.
     return newMessages;
+  }
+
+  /**
+   * Tells the windows that all chats have changed.
+   *
+   * @returns Nothing.
+   */
+  private reportAllConversations(): void {
+
+    // Any of them may be open.
+    this.state.contacts.forEach((contact) => this.listener.handleConversationChange(contact.screenName));
+  }
+
+  /**
+   * Notes which chain the pages come from. On another chain, nothing is saved yet, so everything goes out again.
+   *
+   * @param chainIdentifier The first mined block of the chain.
+   * @returns True when it is another chain than before.
+   */
+  noteChain(chainIdentifier: string): boolean {
+
+    // Most of the time, it is still the same chain.
+    const isNewChain = this.state.chainIdentifier !== chainIdentifier;
+
+    // Everything else is lost.
+    if (isNewChain) {
+
+      // Read and write from the start.
+      this.replaceState(startOnNewChain(this.state, chainIdentifier));
+
+      // The windows show how far each message is.
+      this.reportAllConversations();
+    }
+
+    // The caller remembers things about the chain too.
+    return isNewChain;
   }
 
   /**

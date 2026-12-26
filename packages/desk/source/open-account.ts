@@ -460,7 +460,7 @@ export class OpenAccount {
 
     // The new key has new lanes, so reading and writing start over.
     this.contactBook.changeContactInDiary(screenName, (contact) =>
-      contact.offeredCard.isPresent ? { ...contact, card: contact.offeredCard, offeredCard: ABSENT, ownPageCount: FIRST_PAGE, buddyPageCount: FIRST_PAGE } : contact,
+      contact.offeredCard.isPresent ? { ...contact, card: contact.offeredCard, pairSecret: ABSENT, offeredCard: ABSENT, ownPageCount: FIRST_PAGE, buddyPageCount: FIRST_PAGE } : contact,
     );
 
     // Exchange cards and read missed pages.

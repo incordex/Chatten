@@ -23,8 +23,8 @@ const SECRET_BYTE_LENGTH = 32;
 /** A secret has exactly this form. */
 const SECRET_PATTERN = /^[0-9a-f]{64}$/u;
 
-/** A key card has three keys of 32 bytes, which need exactly so many letters. */
-const CARD_PATTERN = /^[A-Za-z0-9+/]{128}$/u;
+/** A key card has four keys of 32 bytes, which need exactly so many letters. */
+const CARD_PATTERN = /^[A-Za-z0-9+/]{171}=$/u;
 
 /** Signs that would break a line or turn the direction of a text. */
 const UNSAFE_TITLE_SIGNS = /[\p{C}\p{Zl}\p{Zp}]/gu;

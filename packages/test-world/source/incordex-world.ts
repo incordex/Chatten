@@ -26,6 +26,9 @@ const MAXIMUM_ATTEMPT_COUNT = 100_000;
 /** Nobody receives the rewards yet. */
 const NO_ADDRESS = "";
 
+/** Two networks almost never choose the same of so many seconds. */
+const LONGEST_HEAD_START_IN_SECONDS = 1_000_000;
+
 /** A running node. */
 export interface IncordexWorld {
 
@@ -46,8 +49,11 @@ export interface IncordexWorld {
  */
 function createSteppingClock(): () => bigint {
 
-  // Start at the time of the first block.
-  let currentTime = DEVELOPMENT_NETWORK_PARAMETERS.genesisTimestampInSeconds;
+  // Two networks never begin in the same second, so their first blocks are different.
+  const headStart = BigInt(Math.floor(Math.random() * LONGEST_HEAD_START_IN_SECONDS));
+
+  // Start shortly after the time of the first block.
+  let currentTime = DEVELOPMENT_NETWORK_PARAMETERS.genesisTimestampInSeconds + headStart;
 
   // Every reading takes some time.
   return () => {

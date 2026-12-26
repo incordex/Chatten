@@ -9,6 +9,7 @@ Every chat is kept forever, and outsiders cannot tell who talks to whom.
 ## How it works
 
 - Everybody has a small contract on Incordex, the cabinet. Only its owner can fill drawers, and a full drawer never changes.
+- The state remembers the first mined block. On another chain, everything is read and saved from the start.
 - Several messages share a page. The page is sealed and lies in a drawer whose number only the two buddies can compute.
 - The one who writes pays the postage. Coins can be sent to buddies.
 - The postman works in rounds: first read, then send at most one transaction. A message counts as saved only after it was read back from a block with another block on top.

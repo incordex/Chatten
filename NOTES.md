@@ -9,6 +9,7 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - There is no public Incordex network and no public IRC server for Chatten. Both have to run on your own computers.
 - Nobody is signed off by a problem of the network or the server. A crash of the desk and a new language do not end the visit either. The long test of `plans/staying-connected.md` is still open.
 - Nobody has audited the encryption.
+- Chats need two secrets, X25519 and ML-KEM-1024. Say "made to withstand quantum computers", and never "unbreakable".
 
 ## Good to know
 
@@ -46,7 +47,10 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - **A key is made without a question only right after a new name was registered.** For a name that exists already, it would hide the old chats.
 - **Links open through the desk,** and only addresses with http or https. The window asks first.
 - **Commands carry the name of their window.** The desk sends problems back to it.
-- **The number of a whisper is taken forever:** 1 message, 2 status, 3 warning, 4 typing, 5 picture name, 6 picture request, 7 picture, 8 message with special parts, 9 receipt, 10 message in a chat room. New work starts at 11.
+- **The number of a whisper is taken forever:** 1 message, 2 status, 3 warning, 4 typing, 5 picture name, 6 picture request, 7 picture, 8 message with special parts, 9 receipt, 11 request for the long key, 12 long key, 13 locked secret, 14 message in a chat room. Number 10 was an older kind of room message and stays unused. New work starts at 15.
+- **`PairKeeper` agrees on the second secret,** once for each pair of people. Only greetings may use `deriveGreetingKeys`: see `isGreeting` in `courier.ts`. Everything else is refused when it comes with these weaker keys.
+- **`pairSecret` belongs to `card`.** Whoever changes the card of a contact has to drop the secret.
+- **The state knows its chain.** `chainIdentifier` is the first mined block. Another one makes `startOnNewChain` forget all page counts. New counts of pages belong there too.
 - **A program without `ERGO_PATH` looks tested, but is not.** The most important tests are skipped then.
 
 - **Incordex is pinned.** `tools/setup/setup.ts` names the commit. A newer one can bring a new chain, and then all addresses and saved chats of tests are gone. Run the whole check after moving it.

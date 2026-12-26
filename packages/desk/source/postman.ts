@@ -265,6 +265,9 @@ export class Postman {
   /** Whether the lanes have to be read even without a new block. */
   private isReadingDue = true;
 
+  /** Whether the chain of the node was recognized since the start. */
+  private isChainKnown = false;
+
   /** Whether arriving messages ring a bell. Old messages on a new computer do not. */
   private isBellOn: boolean;
 
@@ -412,6 +415,9 @@ export class Postman {
     // The whole round works with the same height.
     const { blockHeight } = await this.client.readStatus();
 
+    // The node may follow another chain than the last time.
+    await this.recognizeChain(blockHeight);
+
     // Look after the transaction on its way.
     await this.checkShipment(blockHeight - REQUIRED_BLOCKS_ON_TOP);
 
@@ -439,6 +445,41 @@ export class Postman {
 
       // Send what is waiting.
       await this.sendWaitingPages(ownCabinet);
+    }
+  }
+
+  /**
+   * Finds out whether the chain has started again. Then nothing that was saved before exists any more.
+   *
+   * @param blockHeight The newest block.
+   * @returns A promise that resolves after the check.
+   */
+  private async recognizeChain(blockHeight: number): Promise<void> {
+
+    // A chain never gets shorter. The first block of a very young one can still be replaced.
+    if ((this.isChainKnown && blockHeight >= this.view.blockHeight) || blockHeight < REQUIRED_BLOCKS_ON_TOP) {
+
+      // Nothing has changed.
+      return;
+    }
+
+    // Ask for the first block.
+    const chainIdentifier = await this.client.identifyChain();
+
+    // Once is enough while the chain grows.
+    this.isChainKnown = chainIdentifier.isPresent;
+
+    // Start again on another chain.
+    if (chainIdentifier.isPresent && this.contactBook.noteChain(chainIdentifier.value)) {
+
+      // The cabinets of everybody have new addresses.
+      this.cabinetAddresses.clear();
+
+      // Nobody knows the last transaction any more.
+      this.changeShipment(ABSENT);
+
+      // Read everything again.
+      this.isReadingDue = true;
     }
   }
 
@@ -770,15 +811,15 @@ export class Postman {
       return this.readRoom(contact, contact.room.value, ownCabinet, trustedHeight);
     }
 
-    // Without a card, there are no lanes.
-    if (!contact.card.isPresent) {
+    // Without a card and the second secret, there are no lanes.
+    if (!contact.card.isPresent || !contact.pairSecret.isPresent) {
 
-      // Wait until the buddy shows the card.
+      // Wait until both are online together.
       return;
     }
 
     // Both lanes use the same keys.
-    const keys = deriveConversationKeys(this.identity, contact.card.value);
+    const keys = deriveConversationKeys(this.identity, contact.card.value, contact.pairSecret.value);
 
     // The own pages tell which messages are permanent.
     if (ownCabinet.isPresent) {
@@ -913,7 +954,7 @@ export class Postman {
    * Finds the keys of a chat.
    *
    * @param contact The buddy or the room.
-   * @returns The keys. They are absent until the buddy has shown a key card that the person trusts.
+   * @returns The keys. They are absent until both were online together, and while a new key card waits for the person.
    */
   private findKeys(contact: StoredContact): Optional<LaneKeys> {
 
@@ -925,7 +966,9 @@ export class Postman {
     }
 
     // A doubtful card has to be checked by the person first.
-    return contact.card.isPresent && !contact.offeredCard.isPresent ? createPresent(deriveConversationKeys(this.identity, contact.card.value)) : ABSENT;
+    return contact.card.isPresent && contact.pairSecret.isPresent && !contact.offeredCard.isPresent
+      ? createPresent(deriveConversationKeys(this.identity, contact.card.value, contact.pairSecret.value))
+      : ABSENT;
   }
 
   /**
