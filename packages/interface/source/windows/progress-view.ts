@@ -70,14 +70,14 @@ export function createKeyChoiceView(context: WindowContext, snapshot: DeskSnapsh
     createBanner(),
     createElement("div", { className: "key-choice", identifier: "key-choice" }, [
       createParagraph(snapshot.hasLockedKey ? LOCKED_KEY_TEXT : NEW_COMPUTER_TEXT),
-      createElement("fieldset", { className: "group-box", identifier: "restore-group" }, [
-        createElement("legend", { text: "I have used Chatten before" }),
+      createElement("section", { className: "group-box", identifier: "restore-group" }, [
+        createElement("h2", { className: "group-title", text: "I have used Chatten before" }),
         wordsArea,
         createElement("p", { className: "problem", identifier: "problem", text: snapshot.problem, attributes: { role: "alert" } }),
         createTextButton("restore-button", "Bring back my chats", () => context.sendCommand({ kind: "restore-key", recoveryWords: wordsArea.value })),
       ]),
-      createElement("fieldset", { className: "group-box", identifier: "create-group" }, [
-        createElement("legend", { text: "I am new here" }),
+      createElement("section", { className: "group-box", identifier: "create-group" }, [
+        createElement("h2", { className: "group-title", text: "I am new here" }),
         createTextButton("create-key-button", "Make me a new key", () => context.sendCommand({ kind: "create-key" })),
       ]),
     ]),

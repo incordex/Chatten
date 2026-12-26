@@ -1,8 +1,11 @@
 # Chatten
 
-An instant messenger that looks and feels like the late nineties. An IRC server signs you on, and [Incordex](https://github.com/incordex/incordex) keeps every chat forever.
+An instant messenger with the windows of the late nineties and the finish of today. An IRC server signs you on, and [Incordex](https://github.com/incordex/incordex) keeps every chat forever.
 
-![Two windows of Chatten](documentation/chatten.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="documentation/chatten-dark.png" />
+  <img alt="Two windows of Chatten" src="documentation/chatten.png" />
+</picture>
 
 Chatten is written in TypeScript and runs in [Tauri](https://tauri.app) 2 with [Bun](https://bun.sh).
 
@@ -51,7 +54,7 @@ bun run desktop         # starts Chatten
 bun run desktop:build   # builds the installer
 ```
 
-Chatten looks for an IRC server on `127.0.0.1:6667` and for an Incordex node on `127.0.0.1:7332`. "Setup" on the sign-on window changes both.
+Chatten looks for an IRC server on `127.0.0.1:6667` and for an Incordex node on `127.0.0.1:7332`. "Setup" on the sign-on window changes both, and also the theme: light, dark, or the one of the system.
 
 - **IRC server:** it needs accounts (SASL), `account-tag`, and for "Get a Screen Name" also `draft/account-registration`. Ergo has all of them. Every server that is not on your own computer must offer TLS.
 - **Incordex node:** follow the README of Incordex. To earn postage, start the node with `--mine` and the address from the postage window. The interface of the node has no password, so keep it on your own computer.

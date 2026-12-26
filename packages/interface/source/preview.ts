@@ -6,6 +6,7 @@
 import "./styles/chatten.css";
 import { findFirst, type Optional } from "@incordex/primitives";
 import { createElement } from "./foundation/elements.ts";
+import { followTheme } from "./foundation/theme.ts";
 import { createWindowAddress, createWindowLabel, WINDOW_SIZES, type WindowRequest } from "./foundation/window-catalog.ts";
 import type { PreviewMessage } from "./foundation/window-host.ts";
 
@@ -16,7 +17,7 @@ const FIRST_OFFSET = 24;
 const OFFSET_STEP = 28;
 
 /** The width of the main window with some space beside it. */
-const MAIN_WINDOW_SPACE = 240;
+const MAIN_WINDOW_SPACE = 276;
 
 /** The number of windows on an empty desktop. */
 const NO_WINDOWS = 0;
@@ -195,6 +196,9 @@ addEventListener("message", (messageEvent: MessageEvent<PreviewMessage>) => {
     }
   }
 });
+
+// The desktop has a day and a night too.
+followTheme();
 
 // Start with the sign-on.
 openWindow({ view: "main", screenName: "" });

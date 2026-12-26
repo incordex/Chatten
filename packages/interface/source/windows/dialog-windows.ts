@@ -7,6 +7,7 @@ import type { BuddyView, DeskEvent, DeskSnapshot } from "@chatten/desk-protocol"
 import { createButtonRow, createLabelledField, createParagraph, createTextButton, showMessageBox } from "../components/controls.ts";
 import { createWindowFrame } from "../components/window-frame.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
+import { changeTheme, readThemeChoice, type ThemeChoice } from "../foundation/theme.ts";
 import { findBuddy, type OpenWindow, type WindowContext } from "../foundation/window-context.ts";
 import { describeArchive } from "./buddy-list-view.ts";
 
@@ -262,6 +263,55 @@ export function openAddBuddyWindow(context: WindowContext): OpenWindow {
 }
 
 /**
+ * Creates one button for a theme.
+ *
+ * @param choice The theme.
+ * @param label The name for people.
+ * @param showChoice Is called after a click.
+ * @returns The button.
+ */
+function createThemeButton(choice: ThemeChoice, label: string, showChoice: () => void): HTMLElement {
+
+  // The chosen button stays down.
+  return createButton({ className: "choice-button", text: label, attributes: { "data-theme-choice": choice, "aria-pressed": String(readThemeChoice() === choice) } }, () => {
+
+    // All windows change at once.
+    changeTheme(choice);
+
+    // Press the right button.
+    showChoice();
+  });
+}
+
+/**
+ * Creates the choice between the themes. It counts at once.
+ *
+ * @returns The row.
+ */
+function createThemeRow(): HTMLElement {
+
+  // The buttons look like one control.
+  const choiceElement = createElement("div", { className: "choice", identifier: "theme-choice", attributes: { role: "group", "aria-label": "Theme" } });
+
+  /**
+   * Draws the buttons.
+   *
+   * @returns Nothing.
+   */
+  function showChoice(): void {
+
+    // The current choice is read each time.
+    choiceElement.replaceChildren(createThemeButton("system", "System", showChoice), createThemeButton("light", "Light", showChoice), createThemeButton("dark", "Dark", showChoice));
+  }
+
+  // Draw them for the first time.
+  showChoice();
+
+  // The name stands in front.
+  return createElement("div", { className: "choice-row" }, [createElement("span", { text: "Theme" }), choiceElement]);
+}
+
+/**
  * Opens the window for the servers.
  *
  * @param context The window.
@@ -293,13 +343,14 @@ export function openSetupWindow(context: WindowContext): OpenWindow {
 
       // Combine everything.
       frame.replaceContent([
-        createElement("fieldset", { className: "group-box", identifier: "irc-group" }, [
-          createElement("legend", { text: "IRC server: checks your password" }),
+        createThemeRow(),
+        createElement("section", { className: "group-box", identifier: "irc-group" }, [
+          createElement("h2", { className: "group-title", text: "IRC server: checks your password" }),
           createElement("div", { className: "field-row" }, [ircHost.element, ircPort.element]),
           createElement("p", { className: "small-text", text: "Usually port 6697. The connection is encrypted unless the server runs on this computer." }),
         ]),
-        createElement("fieldset", { className: "group-box", identifier: "node-group" }, [
-          createElement("legend", { text: "Incordex node: keeps your chats" }),
+        createElement("section", { className: "group-box", identifier: "node-group" }, [
+          createElement("h2", { className: "group-title", text: "Incordex node: keeps your chats" }),
           createElement("div", { className: "field-row" }, [nodeHost.element, nodePort.element]),
           createElement("p", { className: "small-text", text: "Best is a node of your own on this computer. Changes count from the next sign-on." }),
         ]),
@@ -459,8 +510,8 @@ function createGiftControls(context: WindowContext): readonly Node[] {
 
   // One coin is enough for a very long friendship.
   return [
-    createElement("fieldset", { className: "group-box", identifier: "gift-group" }, [
-      createElement("legend", { text: `A gift for ${context.screenName}` }),
+    createElement("section", { className: "group-box", identifier: "gift-group" }, [
+      createElement("h2", { className: "group-title", text: `A gift for ${context.screenName}` }),
       createElement("div", { className: "field-row" }, [
         amountField.element,
         createTextButton("gift-button", "Send Postage", () => context.sendCommand({ kind: "send-postage", screenName: context.screenName, amountText: amountField.input.value })),

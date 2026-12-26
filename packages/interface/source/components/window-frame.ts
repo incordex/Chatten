@@ -1,5 +1,5 @@
 /**
- * The frame of every window: a title bar with buttons, as it looked in the late nineties.
+ * The frame of every window: a title bar with buttons, in the places where the late nineties had them.
  */
 
 // The elements and the window itself.
@@ -8,13 +8,13 @@ import type { WindowHost } from "../foundation/window-host.ts";
 import { KITTEN_DRAWING } from "./drawings.ts";
 
 /** The sign on the button that hides the window. */
-const MINIMIZE_DRAWING = `<svg viewBox="0 0 8 8"><path d="M1 6h5v1.500H1z"/></svg>`;
+const MINIMIZE_DRAWING = `<svg viewBox="0 0 10 10"><path d="M1 5h8" fill="none" stroke="currentColor" stroke-width="1.100" stroke-linecap="round"/></svg>`;
 
 /** The sign on the button that makes the window large. */
-const MAXIMIZE_DRAWING = `<svg viewBox="0 0 8 8"><path d="M0 0h8v8H0zM1 2v5h6V2z" fill-rule="evenodd"/></svg>`;
+const MAXIMIZE_DRAWING = `<svg viewBox="0 0 10 10"><rect x="1.500" y="1.500" width="7" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.100" stroke-linecap="round"/></svg>`;
 
 /** The sign on the button that closes the window. */
-const CLOSE_DRAWING = `<svg viewBox="0 0 8 8"><path d="m.500 0 3.500 3L7.500 0H8v.800L5 4l3 3v1h-.800L4 5 1 8H0V7l3-3L0 1V0z"/></svg>`;
+const CLOSE_DRAWING = `<svg viewBox="0 0 10 10"><path d="m1.500 1.500 7 7m0-7-7 7" fill="none" stroke="currentColor" stroke-width="1.100" stroke-linecap="round"/></svg>`;
 
 /** A frame whose title can change. */
 export interface WindowFrame {
