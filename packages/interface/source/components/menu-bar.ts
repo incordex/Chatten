@@ -1,5 +1,5 @@
 /**
- * Menus with sunken and raised edges.
+ * Menus in a bar below the title.
  */
 
 // The elements of the menu.

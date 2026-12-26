@@ -43,6 +43,18 @@ const STATE_HINTS: Readonly<Record<MessageState, string>> = {
 type StyleSwitch = "isBold" | "isItalic" | "isUnderlined";
 
 /**
+ * Names a text color. The style sheet has a version of each color for both themes.
+ *
+ * @param colorIndex The position of the color in the list of colors.
+ * @returns The color for a style.
+ */
+function createColorReference(colorIndex: number): string {
+
+  // The numbers in the style sheet are the same.
+  return `var(--text-color-${colorIndex})`;
+}
+
+/**
  * Applies the look of a message to an element.
  *
  * @param element The element.
@@ -61,7 +73,7 @@ function applyStyle(element: HTMLElement, style: TextStyle): void {
   element.style.textDecoration = style.isUnderlined ? "underline" : "none";
 
   // Set the color, which was checked when the message arrived.
-  element.style.color = readElement(TEXT_COLORS, style.colorIndex);
+  element.style.color = createColorReference(style.colorIndex);
 }
 
 /**
@@ -477,7 +489,7 @@ class ConversationWindow implements OpenWindow {
       this.changeStyle({ colorIndex: Number(colorSelect.value) });
 
       // Show the color in the control.
-      colorSelect.style.color = readElement(TEXT_COLORS, this.style.colorIndex);
+      colorSelect.style.color = createColorReference(this.style.colorIndex);
     });
 
     // The three switches come first.
@@ -498,7 +510,7 @@ class ConversationWindow implements OpenWindow {
   private createColorOptions(): readonly HTMLElement[] {
 
     // Each entry has its own color.
-    return TEXT_COLORS.map((color, position) => createElement("option", { text: "■ A", attributes: { value: String(position), style: `color:${color}` } }));
+    return TEXT_COLORS.map((_color, position) => createElement("option", { text: "■ A", attributes: { value: String(position), style: `color:${createColorReference(position)}` } }));
   }
 
   /**

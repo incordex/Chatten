@@ -5,12 +5,10 @@
 // The native windows.
 import { readElement } from "@incordex/primitives";
 import { isTauri } from "@tauri-apps/api/core";
-import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { getCurrentWebviewWindow, WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getAllWindows, getCurrentWindow, UserAttentionType, type Window as NativeWindow } from "@tauri-apps/api/window";
+import { readFaceColor } from "./theme.ts";
 import { createWindowAddress, createWindowLabel, WINDOW_SIZES, type WindowRequest } from "./window-catalog.ts";
-
-/** The color of a window before its page is drawn. It is the face color of the style sheet, so that nothing flashes. */
-const WINDOW_COLOR = "#eceff4";
 
 /** The number of elements in an empty list. */
 const NO_WINDOWS = 0;
@@ -66,6 +64,9 @@ export interface WindowHost {
 
   /** Opens a window, or brings it to the front. */
   readonly openWindow: (request: WindowRequest) => void;
+
+  /** Shows this window for the first time, in the color of the theme. */
+  readonly revealWindow: () => void;
 
   /** Closes this window. */
   readonly closeWindow: () => void;
@@ -136,7 +137,7 @@ function createNativeWindow(label: string, request: WindowRequest): void {
   const { width, height, isResizable } = WINDOW_SIZES[request.view];
 
   // Every window draws its own frame, as it was at the time.
-  const newWindow = new WebviewWindow(label, { url: createWindowAddress(request), title: "Chatten", width, height, resizable: isResizable, decorations: false, backgroundColor: WINDOW_COLOR });
+  const newWindow = new WebviewWindow(label, { url: createWindowAddress(request), title: "Chatten", width, height, resizable: isResizable, decorations: false, backgroundColor: readFaceColor() });
 
   // The native side reports problems with an event.
   waitForNative(newWindow.once("tauri://error", reportFailure));
@@ -184,6 +185,20 @@ async function raiseNativeWindow(openWindow: NativeWindow): Promise<void> {
 }
 
 /**
+ * Shows this native window for the first time.
+ *
+ * @returns A promise that resolves when the window is visible.
+ */
+async function revealNativeWindow(): Promise<void> {
+
+  // Paint the empty window first, so that nothing flashes.
+  await getCurrentWebviewWindow().setBackgroundColor(readFaceColor());
+
+  // Show it.
+  await getCurrentWindow().show();
+}
+
+/**
  * Works with native windows.
  *
  * @returns The host.
@@ -196,6 +211,7 @@ function createNativeHost(): WindowHost {
   // Each function passes the work on.
   return {
     openWindow: (request) => waitForNative(openNativeWindow(request)),
+    revealWindow: () => waitForNative(revealNativeWindow()),
     closeWindow: () => waitForNative(ownWindow.close()),
     minimizeWindow: () => waitForNative(ownWindow.minimize()),
     toggleSize: () => waitForNative(ownWindow.toggleMaximize()),
@@ -254,6 +270,10 @@ function createPreviewHost(): WindowHost {
   // The desktop around this page does the work.
   return {
     openWindow: (request) => tellDesktop({ kind: "open-window", request }),
+    revealWindow: () => {
+
+      // The frames of the preview are always visible.
+    },
     closeWindow: () => tellDesktop({ kind: "close-window" }),
     minimizeWindow: () => tellDesktop({ kind: "minimize-window" }),
     toggleSize: () => {

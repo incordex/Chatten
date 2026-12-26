@@ -8,6 +8,7 @@ import { createBanner, createPictureButton } from "../components/controls.ts";
 import { ADD_DRAWING, AWAY_DRAWING, DELETE_DRAWING, FOLD_DRAWING, INFO_DRAWING, MESSAGE_DRAWING, POSTAGE_DRAWING } from "../components/drawings.ts";
 import { createMenuBar } from "../components/menu-bar.ts";
 import { createButton, createDrawing, createElement } from "../foundation/elements.ts";
+import { changeTheme } from "../foundation/theme.ts";
 import type { WindowContext } from "../foundation/window-context.ts";
 import type { WindowView } from "../foundation/window-catalog.ts";
 
@@ -344,6 +345,14 @@ class BuddyList {
           { label: "Get Buddy Info", handleClick: () => this.openForSelection("buddy-info") },
           { label: "Send Postage", handleClick: () => this.openForSelection("postage") },
           { label: "Add a Buddy...", handleClick: () => this.open("add-buddy", NOBODY) },
+        ],
+      },
+      {
+        label: "View",
+        entries: [
+          { label: "Light Theme", handleClick: () => changeTheme("light") },
+          { label: "Dark Theme", handleClick: () => changeTheme("dark") },
+          { label: "Theme of the System", handleClick: () => changeTheme("system") },
         ],
       },
       { label: "Help", entries: [{ label: "About Chatten", handleClick: () => this.showMessage(ABOUT_TEXT) }] },

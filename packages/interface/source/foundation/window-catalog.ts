@@ -34,7 +34,7 @@ export const WINDOW_SIZES: Readonly<Record<WindowView, WindowSize>> = {
   conversation: { width: 500, height: 440, isResizable: true },
   away: { width: 350, height: 290, isResizable: false },
   "buddy-info": { width: 400, height: 390, isResizable: true },
-  setup: { width: 390, height: 350, isResizable: false },
+  setup: { width: 390, height: 385, isResizable: false },
   "recovery-words": { width: 450, height: 340, isResizable: false },
   "add-buddy": { width: 320, height: 215, isResizable: false },
   postage: { width: 400, height: 340, isResizable: false },

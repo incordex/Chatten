@@ -3,8 +3,11 @@
  * bubble is the mascot, because "Chatten" sounds like chatting and like a small cat.
  */
 
-/** The mascot, a speech bubble with ears and a tail. */
-export const KITTEN_DRAWING = `<svg viewBox="0 0 64 64"><path d="M46 47c11 1 14-6 11-14" fill="none" stroke="#ffae1a" stroke-width="5" stroke-linecap="round"/><path d="M12 24 9.500 8.500c-.300-2 1.700-3.300 3.300-2.400L22 11.500c5-1.400 11-1.400 16 0l9.200-5.400c1.600-.900 3.600.400 3.300 2.400L48 24c6 12-1 24-14 25l-8.300 8.300c-1 1-2.600.200-2.500-1.200L24 49C11 47 5 36 12 24z" fill="#ffc628"/><path d="m14.300 12.600 1.200 6.600 5-3.300zM45.700 12.600l-1.200 6.600-5-3.300z" fill="#ff8a3d"/><circle cx="22" cy="29" r="3.300" fill="#16244f"/><circle cx="38" cy="29" r="3.300" fill="#16244f"/><path d="M24.500 36c1.200 3 4.700 3 5.500 0 .800 3 4.300 3 5.500 0" fill="none" stroke="#16244f" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+/** The mascot, a speech bubble with ears. */
+export const KITTEN_DRAWING = `<svg viewBox="4 3 56 58"><path d="M9 30c0-6 .500-16 1.400-21.100.400-2.700 3.200-3.600 5.200-1.900l8 6.900c5.400-1.400 11.400-1.400 16.800 0l8-6.900c2-1.700 4.800-.800 5.200 1.900C54.500 14 55 24 55 30c3 13-8 22.300-23 22.300-1.500 0-3-.100-4.400-.300l-8.700 6.800c-1.600 1.200-3.900.100-3.900-1.900v-8.600C8 44 5.500 37.500 9 30z" fill="#ffc628"/><path d="m14.600 12.800.400 8 6-4.800zM49.400 12.800l-.400 8-6-4.800z" fill="#ff8f5a" stroke="#ff8f5a" stroke-width="1.500" stroke-linejoin="round"/><path d="M32 15v7M25.500 16.500l1 4M38.500 16.500l-1 4" fill="none" stroke="#f79a17" stroke-width="3" stroke-linecap="round"/><ellipse cx="15.500" cy="40" rx="3.400" ry="2.500" fill="#ffa04d"/><ellipse cx="48.500" cy="40" rx="3.400" ry="2.500" fill="#ffa04d"/><ellipse cx="22.500" cy="32.500" rx="3.500" ry="4.400" fill="#16244f"/><ellipse cx="41.500" cy="32.500" rx="3.500" ry="4.400" fill="#16244f"/><circle cx="23.700" cy="30.800" r="1.300" fill="#fff"/><circle cx="42.700" cy="30.800" r="1.300" fill="#fff"/><path d="M30.400 37.600h3.200L32 39.400z" fill="#f4475f" stroke="#f4475f" stroke-width="1.300" stroke-linejoin="round"/><path d="M26.800 41.800c.400 3.600 4.900 3.600 5.200 0 .300 3.600 4.800 3.600 5.200 0" fill="none" stroke="#16244f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+/** The name of the program. It is drawn, so that it looks the same on every computer. */
+export const NAME_DRAWING = `<svg viewBox="0 0 145 34"><path d="M15.700 16.300a8 8 0 1 0 0 11.400M25.500 4v26M25.500 21a7 7 0 0 1 14 0v9M62.500 14v16M62.500 22a8 8 0 1 1-16 0 8 8 0 0 1 16 0M74 7v18a5 5 0 0 0 5 5M88 7v18a5 5 0 0 0 5 5M69.500 14H93M101 22h16a8 8 0 1 0-2.300 5.700M127 14v16M127 21a7 7 0 0 1 14 0v9" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 /** A key, for the sign-on. */
 export const KEY_DRAWING = `<svg viewBox="0 0 24 24"><circle cx="8" cy="16" r="4.500" fill="none" stroke="#ffc628" stroke-width="3.200"/><path d="m11.500 12.500 8-8M16 8l3 3" fill="none" stroke="#ffc628" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -43,7 +46,7 @@ export const WARN_DRAWING = `<svg viewBox="0 0 24 24"><path d="M9.700 3.800a2.65
 export const BLOCK_DRAWING = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#f4475f"/><path d="m8 8 8 8" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 /** A paper plane. */
-export const SEND_DRAWING = `<svg viewBox="0 0 24 24"><path d="M20.300 2.600 3 8.700c-1.100.400-1.200 1.900-.200 2.400L9 14.200z" fill="#6d9cff"/><path d="M21.400 3.700 15.300 21c-.400 1.100-1.900 1.200-2.400.200L9.800 15z" fill="#2563eb"/><path d="M20.300 2.600c.700-.200 1.300.400 1.100 1.100L9.800 15 9 14.200z" fill="#16244f"/></svg>`;
+export const SEND_DRAWING = `<svg viewBox="0 0 24 24"><path d="M20.300 2.600 3 8.700c-1.100.400-1.200 1.900-.200 2.400L9 14.200z" fill="#6d9cff"/><path d="M21.400 3.700 15.300 21c-.400 1.100-1.900 1.200-2.400.200L9.800 15z" fill="#2563eb"/><path d="M20.300 2.600c.700-.200 1.300.400 1.100 1.100L9.800 15 9 14.200z" fill="#1742a8"/></svg>`;
 
 /** An angle that points down, beside the name of an open group. */
 export const FOLD_DRAWING = `<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="#64748b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;

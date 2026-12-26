@@ -4,7 +4,7 @@
 
 // The elements and the drawings.
 import { createButton, createDrawing, createElement } from "../foundation/elements.ts";
-import { KITTEN_DRAWING } from "./drawings.ts";
+import { KITTEN_DRAWING, NAME_DRAWING } from "./drawings.ts";
 
 /** What a text field has. */
 export interface FieldOptions {
@@ -90,8 +90,11 @@ export function createLabelledField(options: FieldOptions): LabelledField {
  */
 export function createBanner(): HTMLElement {
 
-  // The name leans forward, as if it were in a hurry.
-  return createElement("div", { className: "banner", identifier: "banner" }, [createDrawing(KITTEN_DRAWING, "banner-kitten"), createElement("span", { className: "banner-name", text: "chatten" })]);
+  // The drawings are one picture for people who cannot see them.
+  return createElement("div", { className: "banner", identifier: "banner", attributes: { role: "img", "aria-label": "Chatten" } }, [
+    createDrawing(KITTEN_DRAWING, "banner-kitten"),
+    createDrawing(NAME_DRAWING, "banner-name"),
+  ]);
 }
 
 /**
