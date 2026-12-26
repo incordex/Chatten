@@ -4,7 +4,7 @@
 
 // The payload format comes from Incordex.
 import { type ContractPayload, type ContractValue } from "@incordex/contract-bytecode";
-import { convertHexadecimalToBytes } from "@incordex/primitives";
+import { ABSENT, convertHexadecimalToBytes } from "@incordex/primitives";
 import { CABINET_BYTECODE } from "./cabinet-bytecode.ts";
 
 /** The compiled cabinet. */
@@ -24,7 +24,7 @@ export type CabinetQuestion = "readContentHash" | "readFillingHeight" | "readOwn
 export function createDeployment(): PayloadFactory {
 
   // The constructor needs no values.
-  return (gasLimit) => ({ kind: "deployment", gasLimit, encodedModule: CABINET_MODULE, parameters: [] });
+  return (gasLimit) => ({ kind: "deployment", gasLimit, tokenSymbol: ABSENT, encodedModule: CABINET_MODULE, parameters: [] });
 }
 
 /**

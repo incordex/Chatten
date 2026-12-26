@@ -11,8 +11,9 @@ import type { Identity, KeyCard } from "@chatten/identity";
 import type { Coin } from "@incordex/coins";
 import { type ContractValue, encodeContractPayload } from "@incordex/contract-bytecode";
 import { computeContractAddress, type SuccessReceipt } from "@incordex/contract-engine";
-import { schnorrSignatureScheme } from "@incordex/cryptography";
+import { spendingSignatureScheme } from "@incordex/cryptography";
 import { computeDataBlobHash } from "@incordex/data-availability";
+import { computePayment } from "@incordex/fee-prices";
 import type { StatusResponse, TransactionResponse } from "@incordex/interface-protocol";
 import {
   ABSENT,
@@ -23,7 +24,7 @@ import {
   type Optional,
   sumAmounts,
 } from "@incordex/primitives";
-import { computeTransactionIdentifier, type ContractCall, type DataCommitment, type TransactionOutput } from "@incordex/transactions";
+import { computeBlobStorageFee, computeTransactionIdentifier, type ContractCall, type DataCommitment, NO_DESCRIPTION, type TransactionOutput } from "@incordex/transactions";
 import { Wallet } from "@incordex/wallet";
 import { ArchiveFailure } from "./archive-failure.ts";
 import { CABINET_MODULE, type CabinetQuestion, createDeployment, createFilling, createQuestion, type PayloadFactory } from "./cabinet-calls.ts";
@@ -43,6 +44,9 @@ const CABINET_CALL_INDEX = 0;
 
 /** What a miner receives on top of the price of the work. */
 const MINER_TIP = 1_000n;
+
+/** What a transaction with one page weighs besides its signature. */
+const PLAIN_TRANSACTION_BYTE_LENGTH = 600;
 
 /** The work limit gets one part in this number on top, because the state can change before the call runs. */
 const GAS_RESERVE_DIVISOR = 4n;
@@ -154,8 +158,8 @@ function listCabinetCandidates(coins: readonly Coin[]): readonly string[] {
  */
 function createDataCommitments(dataBlobs: readonly Uint8Array[]): readonly DataCommitment[] {
 
-  // Each announcement has the hash and the length.
-  return dataBlobs.map((dataBlob) => ({ contentHash: computeDataBlobHash(dataBlob), byteLength: dataBlob.length }));
+  // Everybody can read a description, so the pages have none.
+  return dataBlobs.map((dataBlob) => ({ contentHash: computeDataBlobHash(dataBlob), byteLength: dataBlob.length, description: NO_DESCRIPTION, streamAnnouncement: ABSENT }));
 }
 
 /**
@@ -166,8 +170,8 @@ function createDataCommitments(dataBlobs: readonly Uint8Array[]): readonly DataC
  */
 function createPayments(gifts: readonly PostageGift[]): readonly TransactionOutput[] {
 
-  // Each gift is one payment.
-  return gifts.map((gift) => ({ amount: gift.amount, ownerPublicKeyHash: convertHexadecimalToBytes(gift.receiverOwner) }));
+  // Postage is paid with ICDx, so a gift has to be ICDx as well.
+  return gifts.map((gift) => ({ asset: "ICDx", amount: gift.amount, ownerPublicKeyHash: convertHexadecimalToBytes(gift.receiverOwner) }));
 }
 
 /**
@@ -270,8 +274,8 @@ export class ArchiveClient {
     // The node adds the coins up.
     const answer = await this.connection.ask({ kind: "coin-request", ownerPublicKeyHash: convertHexadecimalToBytes(this.identity.keyCard.walletOwner) }, "coins");
 
-    // Only the total matters.
-    return answer.spendableAmount;
+    // The chain exchanges one coin for the other at any time, so the total matters.
+    return answer.spendableBalance.icd + answer.spendableBalance.icdx;
   }
 
   /**
@@ -339,7 +343,7 @@ export class ArchiveClient {
 
     // The beacon and the cabinet share one transaction.
     return this.sendTransaction({
-      payments: [{ amount: BEACON_AMOUNT, ownerPublicKeyHash: convertHexadecimalToBytes(this.identity.keyCard.beaconOwner) }],
+      payments: [{ asset: "ICDx", amount: BEACON_AMOUNT, ownerPublicKeyHash: convertHexadecimalToBytes(this.identity.keyCard.beaconOwner) }],
       dataBlobs: [],
       payloadFactories: [createDeployment()],
     });
@@ -441,6 +445,7 @@ export class ArchiveClient {
         callerPublicKeyHash: convertHexadecimalToBytes(this.identity.keyCard.walletOwner),
         payload: encodeContractPayload(createPayload(status.maximumGasPerBlock)),
         depositAmount: NO_DEPOSIT,
+        publishedBlobs: [],
       },
       "simulation",
     );
@@ -472,7 +477,7 @@ export class ArchiveClient {
     const gasLimit = usedGas + usedGas / GAS_RESERVE_DIVISOR;
 
     // The whole limit has to be paid.
-    return { call: { payload: encodeContractPayload(createPayload(gasLimit)), depositAmount: NO_DEPOSIT }, gasFee: gasLimit * status.feePerGas };
+    return { call: { payload: encodeContractPayload(createPayload(gasLimit)), depositAmount: NO_DEPOSIT }, gasFee: computePayment(gasLimit, status.highestGasPrice) };
   }
 
   /**
@@ -504,8 +509,14 @@ export class ArchiveClient {
     // Try to fill a drawer that nobody uses. The simulation changes nothing.
     const { gasFee } = await this.priceCall(createFilling(cabinetAddress, ANY_SLOT, ANY_SLOT), status);
 
+    // The file itself is the largest part.
+    const contentFee = computeBlobStorageFee({ contentHash: convertHexadecimalToBytes(ANY_SLOT), byteLength, description: NO_DESCRIPTION, streamAnnouncement: ABSENT }, status.highestStoragePrice);
+
+    // Each page travels in a transaction of its own, and the signature stays forever too.
+    const signatureFee = computePayment(BigInt(PLAIN_TRANSACTION_BYTE_LENGTH + spendingSignatureScheme.publicKeyByteLength + spendingSignatureScheme.signatureByteLength), status.highestStoragePrice);
+
     // The bytes and the work are paid separately.
-    return BigInt(byteLength) * status.storageFeePerByte + BigInt(partCount) * (gasFee + MINER_TIP);
+    return contentFee + BigInt(partCount) * (signatureFee + gasFee + MINER_TIP);
   }
 
   /**
@@ -517,7 +528,7 @@ export class ArchiveClient {
   private openWallet(networkName: string): Wallet {
 
     // The key never leaves this computer.
-    return new Wallet(this.identity.walletSecretKey, networkName, schnorrSignatureScheme);
+    return new Wallet(this.identity.walletSecretKey, networkName, spendingSignatureScheme);
   }
 
   /**
@@ -545,7 +556,9 @@ export class ArchiveClient {
         dataCommitments: createDataCommitments(plan.dataBlobs),
         contractCalls: listCalls(pricedCalls),
         minerTip: sumGasFees(pricedCalls) + MINER_TIP,
-        storageFeePerByte: status.storageFeePerByte,
+        exchange: ABSENT,
+        storagePrice: status.highestStoragePrice,
+        transactionVersion: status.transactionVersion,
       }),
     );
 

@@ -1,5 +1,7 @@
 # One coin lasts for a long time
 
+> **Outdated:** see [the newer measurement](2026-12-26-cost-of-saving-with-new-signatures.md).
+
 - **Date:** 2026-12-26
 
 ## What was found

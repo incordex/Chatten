@@ -49,6 +49,9 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - **The number of a whisper is taken forever:** 1 message, 2 status, 3 warning, 4 typing, 5 picture name, 6 picture request, 7 picture, 8 message with special parts, 9 receipt, 10 message in a chat room. New work starts at 11.
 - **A program without `ERGO_PATH` looks tested, but is not.** The most important tests are skipped then.
 
+- **Incordex is pinned.** `tools/setup/setup.ts` names the commit. A newer one can bring a new chain, and then all addresses and saved chats of tests are gone. Run the whole check after moving it.
+- **Incordex has two coins.** Fees need ICDx, so gifts and beacons are ICDx. Add both up for the balance, because the chain exchanges them.
+
 ## Waiting for an answer
 
 - Should chats stay encrypted, or should everybody be able to read them on Incordex? They are encrypted now. See `decisions/2026-12-25-sealed-chats.md`.

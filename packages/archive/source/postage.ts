@@ -6,10 +6,10 @@
 import { readPatternGroups } from "@chatten/foundation";
 
 /** How many units one coin has. */
-export const UNITS_PER_COIN = 100_000_000n;
+export const UNITS_PER_COIN = 1_000_000_000n;
 
 /** The number of digits behind the decimal point. */
-const FRACTION_LENGTH = 8;
+const FRACTION_LENGTH = 9;
 
 /** Fills short fractions. */
 const FILLING_DIGIT = "0";
@@ -17,8 +17,8 @@ const FILLING_DIGIT = "0";
 /** The zeros at the end of a fraction, and a point without a fraction. */
 const TRAILING_ZEROS = /\.?0+$/u;
 
-/** The form of an amount: digits, and at most eight more behind a point. */
-const AMOUNT_PATTERN = /^(?<whole>\d{1,8})(?:\.(?<fraction>\d{1,8}))?$/u;
+/** The form of an amount: digits, and at most nine more behind a point. */
+const AMOUNT_PATTERN = /^(?<whole>\d{1,8})(?:\.(?<fraction>\d{1,9}))?$/u;
 
 /** The amount zero. */
 export const NO_COINS = 0n;
