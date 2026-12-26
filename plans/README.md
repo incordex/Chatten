@@ -16,6 +16,7 @@ How each part is built, and what is still open. A plan describes what really exi
 | [Help with postage](help-with-postage.md) | The way to the first coins |
 | [Buddy pictures](buddy-pictures.md) | Round pictures of people |
 | [Sixty interface improvements](interface-improvements.md) | What the interface gets, in five rounds |
+| [Staying connected](staying-connected.md) | On the IRC server for as long as Chatten is online |
 
 ```md
 # <Part>
