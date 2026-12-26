@@ -3,19 +3,19 @@
  */
 
 // Only two words are not known by the system.
-import { translate } from "./language.ts";
+import { PRESENT_LOCALE, translate } from "./language.ts";
 
 /** The time of a message, with twelve or twenty-four hours. */
-const TIME_FORMAT = new Intl.DateTimeFormat(navigator.language, { hour: "numeric", minute: "2-digit" });
+const TIME_FORMAT = new Intl.DateTimeFormat(PRESENT_LOCALE, { hour: "numeric", minute: "2-digit" });
 
 /** The day and the exact time, for the text under the mouse. */
-const EXACT_FORMAT = new Intl.DateTimeFormat(navigator.language, { dateStyle: "full", timeStyle: "medium" });
+const EXACT_FORMAT = new Intl.DateTimeFormat(PRESENT_LOCALE, { dateStyle: "full", timeStyle: "medium" });
 
 /** A day of this year. */
-const NEAR_DAY_FORMAT = new Intl.DateTimeFormat(navigator.language, { weekday: "long", month: "long", day: "numeric" });
+const NEAR_DAY_FORMAT = new Intl.DateTimeFormat(PRESENT_LOCALE, { weekday: "long", month: "long", day: "numeric" });
 
 /** A day of another year. */
-const FAR_DAY_FORMAT = new Intl.DateTimeFormat(navigator.language, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+const FAR_DAY_FORMAT = new Intl.DateTimeFormat(PRESENT_LOCALE, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 
 /** One day back. */
 const ONE_DAY = 1;

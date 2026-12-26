@@ -25,6 +25,12 @@ const NO_TEXT = "";
 /** Nothing is new. */
 const NOTHING = 0;
 
+/** Where a restart leaves a mark for the next program. */
+const RESTART_KEY = "chatten-restart";
+
+/** The mark. */
+const RESTART_MARK = "wanted";
+
 /** What happens when somebody closes the buddy list. */
 export type CloseDecision = "close" | "hide" | "wait";
 
@@ -82,6 +88,9 @@ export interface ProgramHost {
 
   /** Tells whether the computer has started Chatten, and not the person. */
   readonly wasStartedQuietly: () => Promise<boolean>;
+
+  /** Starts the program again, so that every window speaks the new language. */
+  readonly restartProgram: () => void;
 
   /** Ends the program. */
   readonly quitProgram: () => void;
@@ -157,6 +166,23 @@ function handleTrayEvent(trayEvent: TrayIconEvent): void {
     // Bring the buddy list back.
     waitForNative(showThisWindow());
   }
+}
+
+/**
+ * Finds out whether the person has just restarted the program, and forgets it.
+ *
+ * @returns True for the first question after a restart.
+ */
+function takeRestartMark(): boolean {
+
+  // A program that starts again gets the same arguments as before, also the one for a quiet start.
+  const isRestarted = localStorage.getItem(RESTART_KEY) === RESTART_MARK;
+
+  // The next start is an ordinary one.
+  localStorage.removeItem(RESTART_KEY);
+
+  // Tell it.
+  return isRestarted;
 }
 
 /** The icon in the tray, once it is there. The list has at most one element. */
@@ -363,7 +389,15 @@ function createNativeProgram(): ProgramHost {
     canStartItself: true,
     readSelfStart: () => invoke<boolean>("plugin:autostart|is_enabled"),
     changeSelfStart: (isStarting) => invoke(isStarting ? "plugin:autostart|enable" : "plugin:autostart|disable"),
-    wasStartedQuietly: () => invoke<boolean>("was_started_quietly"),
+    wasStartedQuietly: async () => !takeRestartMark() && (await invoke<boolean>("was_started_quietly")),
+    restartProgram: () => {
+
+      // The new program must not hide in the tray.
+      localStorage.setItem(RESTART_KEY, RESTART_MARK);
+
+      // The desk signs off and saves before that.
+      waitForNative(invoke("restart_program"));
+    },
     quitProgram: () => waitForNative(getCurrentWindow().destroy()),
   };
 }
@@ -401,6 +435,7 @@ function createPreviewProgram(): ProgramHost {
     readSelfStart: () => Promise.resolve(false),
     changeSelfStart: () => Promise.resolve(),
     wasStartedQuietly: () => Promise.resolve(false),
+    restartProgram: () => location.reload(),
     quitProgram: ignoreInPreview,
   };
 }

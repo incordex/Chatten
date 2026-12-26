@@ -27,7 +27,7 @@ import { clearTimers } from "../foundation/element-lists.ts";
 import { createButton, createDrawing, createElement } from "../foundation/elements.ts";
 import { nameBuddy } from "../foundation/buddy-names.ts";
 import type { PreparedFile } from "../foundation/file-reader.ts";
-import { translate } from "../foundation/language.ts";
+import { PRESENT_LOCALE, translate } from "../foundation/language.ts";
 import { describeLastSeen } from "../foundation/times.ts";
 import { findWallpaper, isSwitchedOn } from "../foundation/preferences.ts";
 import { SIGN_LIFETIME_IN_MILLISECONDS, TypingNotifier } from "../foundation/typing-notifier.ts";
@@ -101,7 +101,7 @@ function showMessageDetails(view: MessageView): void {
   const blockLines = view.state === "permanent" ? [translate("Incordex block: {height}", { height: String(view.blockHeight) })] : [];
 
   // The name helps when two people compare their messages.
-  const lines = [translate("Written: {time}", { time: new Date(view.message.sentAt).toLocaleString() }), translate(STATE_HINTS[view.state]), ...blockLines, translate("Name of the message: {identifier}", { identifier: view.message.identifier })];
+  const lines = [translate("Written: {time}", { time: new Date(view.message.sentAt).toLocaleString(PRESENT_LOCALE) }), translate(STATE_HINTS[view.state]), ...blockLines, translate("Name of the message: {identifier}", { identifier: view.message.identifier })];
 
   // One line for each fact.
   showMessageBox(lines.join("\n"));

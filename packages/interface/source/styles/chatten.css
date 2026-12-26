@@ -220,6 +220,11 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 
 .choice-row { align-items: center; display: flex; flex: none; font-weight: 600; gap: 12px; justify-content: space-between; padding: 0 2px; }
 
+/* The lists of the web view on Linux cut the words. */
+select.text-field { -webkit-appearance: none; appearance: none; background: var(--light) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6' fill='none' stroke='%2364748b' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 8px center / 14px; padding-right: 28px; }
+
+.choice-row select { width: auto; }
+
 .choice { background: var(--track); border-radius: var(--round); display: flex; gap: 2px; padding: 2px; }
 
 .choice-button { background: transparent; border: 0; border-radius: var(--small-round); min-width: 62px; padding: 4px 10px; }

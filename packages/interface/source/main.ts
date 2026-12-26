@@ -10,7 +10,7 @@ import { prepareContextMenus } from "./components/context-menu.ts";
 import { preparePopovers } from "./components/popover.ts";
 import { rememberPictures } from "./components/portrait.ts";
 import { connectToDesk, type DeskBridge } from "./foundation/desk-bridge.ts";
-import { translate } from "./foundation/language.ts";
+import { readLanguageCode, translate } from "./foundation/language.ts";
 import { readScale, showColors } from "./foundation/look.ts";
 import { addOpenChat } from "./foundation/open-chats.ts";
 import { chatWindows, followPreferences } from "./foundation/preferences.ts";
@@ -129,6 +129,9 @@ function showLook(windowHost: WindowHost): void {
  * @returns A promise that resolves when the window is ready.
  */
 async function openThisWindow(): Promise<void> {
+
+  // Screen readers speak each language differently.
+  document.documentElement.lang = readLanguageCode();
 
   // Choose the colors before anything is drawn.
   followTheme();

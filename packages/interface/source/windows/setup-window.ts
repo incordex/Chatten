@@ -5,13 +5,13 @@
 // The protocol, the controls and the settings.
 import type { ServerSettings, ServersTestedEvent } from "@chatten/desk-protocol";
 import { findFirst } from "@incordex/primitives";
-import { showToast } from "../components/boxes.ts";
+import { askFirst, showToast } from "../components/boxes.ts";
 import { createButtonRow, createTextButton } from "../components/controls.ts";
 import { createServerForm, type ServerForm } from "../components/server-form.ts";
 import { createWindowFrame } from "../components/window-frame.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
-import { translate } from "../foundation/language.ts";
-import { accentColor, automaticAway, changeSwitch, chatWindows, colorSet, emptyGroups, isSwitchedOn, listAtEdge, listDensity, listInFront, messageLayout, type Preference, quietTime, soundVolume, stayingOn, type SwitchName, textSize } from "../foundation/preferences.ts";
+import { ALL_LANGUAGES, LANGUAGE_NAMES, translate } from "../foundation/language.ts";
+import { accentColor, automaticAway, changeSwitch, chatWindows, colorSet, emptyGroups, isSwitchedOn, language, listAtEdge, listDensity, listInFront, messageLayout, type Preference, quietTime, soundVolume, stayingOn, type SwitchName, textSize } from "../foundation/preferences.ts";
 import { endStaying } from "../foundation/staying-on.ts";
 import { changeTheme, readThemeChoice, type ThemeChoice } from "../foundation/theme.ts";
 import type { OpenWindow, WindowContext } from "../foundation/window-context.ts";
@@ -390,6 +390,62 @@ function createStayingRow(context: WindowContext): readonly HTMLElement[] {
 }
 
 /**
+ * Lists the languages for the choice.
+ *
+ * @returns The options in order.
+ */
+function createLanguageOptions(): readonly HTMLElement[] {
+
+  // Each language has its own name.
+  return ALL_LANGUAGES.map((languageName) => createElement("option", { text: LANGUAGE_NAMES[languageName], attributes: { value: languageName } }));
+}
+
+/**
+ * Creates the choice of the language. Texts that are on the screen already do not change, so the program starts again.
+ *
+ * @param context The window.
+ * @returns The row.
+ */
+function createLanguageRow(context: WindowContext): HTMLElement {
+
+  // More languages can come, so this is a list and no row of buttons.
+  const languageSelect = createElement("select", { className: "text-field", identifier: "language-choice", attributes: { name: "language-choice", "aria-label": translate("Language") } }, [
+    createElement("option", { text: translate("System"), attributes: { value: "system" } }),
+    ...createLanguageOptions(),
+  ]);
+
+  // Show the present choice.
+  languageSelect.value = language.read();
+
+  // Ask before everything closes.
+  languageSelect.addEventListener("change", () => {
+
+    // Look for the choice.
+    const wantedLanguage = findFirst(["system", ...ALL_LANGUAGES] as const, (languageName) => languageName === languageSelect.value);
+
+    // Nothing has changed until the answer.
+    languageSelect.value = language.read();
+
+    // The list contains only known languages.
+    if (wantedLanguage.isPresent) {
+
+      // Texts that nobody has sent yet are lost.
+      askFirst(translate("Chatten starts again to change its language. Messages that are still in a text field get lost, and without a kept password you sign on again."), translate("Start Again"), () => {
+
+        // The next start reads it.
+        language.change(wantedLanguage.value);
+
+        // Begin with the new words.
+        context.restartProgram();
+      });
+    }
+  });
+
+  // The label stands on the left.
+  return createElement("div", { className: "choice-row" }, [createElement("label", { text: translate("Language"), attributes: { for: "language-choice" } }), languageSelect]);
+}
+
+/**
  * Draws the page about the program.
  *
  * @param context The window.
@@ -399,6 +455,7 @@ function createGeneralSection(context: WindowContext): readonly Node[] {
 
   // Some rows depend on the system.
   return [
+    createLanguageRow(context),
     ...createStayingRow(context),
     ...createStartRow(context),
     createPreferenceRow("chat-windows", translate("Chats"), chatWindows, [

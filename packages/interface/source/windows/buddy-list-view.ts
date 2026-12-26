@@ -18,6 +18,7 @@ import { createPortrait } from "../components/portrait.ts";
 import { clickFirst, focusFirst, takeFirst } from "../foundation/element-lists.ts";
 import { createButton, createDrawing, createElement } from "../foundation/elements.ts";
 import { type KeyedEntry, KeyedList } from "../foundation/keyed-list.ts";
+import { readGroupName, showGroupName } from "../foundation/group-names.ts";
 import { translate } from "../foundation/language.ts";
 import { buddyOrder, changeQuietTime, emptyGroups, followPreferences, isQuietNow, isSwitchedOn, listDensity, readFoldedGroups, toggleFoldedGroup } from "../foundation/preferences.ts";
 import { endStaying } from "../foundation/staying-on.ts";
@@ -658,7 +659,8 @@ class BuddyList {
           createEntry(translate("Edit Profile..."), () => this.open("profile", NOBODY)),
           createEntry(translate("Recovery Words..."), () => this.open("recovery-words", NOBODY)),
           createEntry(translate("Postage..."), () => this.open("postage", NOBODY)),
-          createEntry(translate("Sign Off"), () => this.signOff()),
+          separateEntry(createEntry(translate("Setup..."), () => this.open("setup", NOBODY))),
+          separateEntry(createEntry(translate("Sign Off"), () => this.signOff())),
           createEntry(translate("Quit Chatten"), this.context.quitProgram),
         ],
       },
@@ -1085,7 +1087,7 @@ class BuddyList {
     const groupLine = createButton(
       { className: "group-label", attributes: { role: "treeitem", "aria-level": GROUP_LEVEL, "aria-expanded": String(!isFolded), "data-group": group.name, ...dragAttributes } },
       () => this.changeView(() => toggleFoldedGroup(group.name)),
-      [createDrawing(FOLD_DRAWING, "fold-picture"), createElement("span", { text: `${translate(group.name)} ${group.countText}` })],
+      [createDrawing(FOLD_DRAWING, "fold-picture"), createElement("span", { text: `${group.isOwn ? showGroupName(group.name) : translate(group.name)} ${group.countText}` })],
     );
 
     // Fixed groups have nothing to change.
@@ -1135,7 +1137,7 @@ class BuddyList {
   private askGroupName(groupName: string): void {
 
     // Start with the present name.
-    askTexts([{ identifier: "new-group-name", label: translate("Name of the group"), type: "text", value: groupName }], translate("Rename"), ([newName = NOBODY]) => this.context.sendCommand({ kind: "rename-group", groupName, newName }));
+    askTexts([{ identifier: "new-group-name", label: translate("Name of the group"), type: "text", value: showGroupName(groupName) }], translate("Rename"), ([newName = NOBODY]) => this.context.sendCommand({ kind: "rename-group", groupName, newName: readGroupName(newName) }));
   }
 
   /**
@@ -1146,7 +1148,7 @@ class BuddyList {
   private askNewGroup(): void {
 
     // The new group stands at the top, where the person sees it.
-    askTexts([{ identifier: "new-group-name", label: translate("Name of the group"), type: "text", value: NOBODY }], translate("Create"), ([newName = NOBODY]) => this.context.sendCommand({ kind: "arrange-groups", groupNames: [newName, ...this.snapshot.groupNames] }));
+    askTexts([{ identifier: "new-group-name", label: translate("Name of the group"), type: "text", value: NOBODY }], translate("Create"), ([newName = NOBODY]) => this.context.sendCommand({ kind: "arrange-groups", groupNames: [readGroupName(newName), ...this.snapshot.groupNames] }));
   }
 
   /**
@@ -1158,7 +1160,7 @@ class BuddyList {
   private askGroupDeletion(groupName: string): void {
 
     // The members would be hard to collect again.
-    askFirst(translate("Delete the group {name}? Its buddies move to the first group.", { name: translate(groupName) }), translate("Delete"), () => this.context.sendCommand({ kind: "delete-group", groupName }));
+    askFirst(translate("Delete the group {name}? Its buddies move to the first group.", { name: showGroupName(groupName) }), translate("Delete"), () => this.context.sendCommand({ kind: "delete-group", groupName }));
   }
 
   /**

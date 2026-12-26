@@ -6,6 +6,7 @@
 // The rules for files, and the pens of the web view.
 import { encodePicture, MAXIMUM_FILE_BYTE_LENGTH } from "@chatten/messages";
 import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
+import { PRESENT_LOCALE } from "./language.ts";
 import { listPens } from "./picture-file.ts";
 
 /** The longest side of a photo after the change. */
@@ -198,7 +199,7 @@ const KILOBYTE = 1_000;
 const MEGABYTE = 1_000_000;
 
 /** One digit behind the point is enough. */
-const SIZE_FORMAT = new Intl.NumberFormat(navigator.language, { maximumFractionDigits: 1 });
+const SIZE_FORMAT = new Intl.NumberFormat(PRESENT_LOCALE, { maximumFractionDigits: 1 });
 
 /**
  * Writes the size of a file for people.
