@@ -168,6 +168,9 @@ class MainWindow implements OpenWindow {
       case "chime":
         this.playSound(event.chime);
         break;
+      case "connection-lost":
+        this.announceLostConnection();
+        break;
       case "buddy-online":
         this.announceBuddy(event);
         break;
@@ -535,6 +538,21 @@ class MainWindow implements OpenWindow {
 
       // Play it.
       playChime(chime);
+    }
+  }
+
+  /**
+   * Tells that the server has been away for a long time.
+   *
+   * @returns Nothing.
+   */
+  private announceLostConnection(): void {
+
+    // The line in the list says the same, so only somebody who looks elsewhere needs this.
+    if (isSwitchedOn("notifications") && !isQuietNow()) {
+
+      // Chatten goes on trying.
+      this.context.notifyPerson(PROGRAM_NAME, translate("Chatten has had no connection for some minutes. It keeps trying."), NOT_AWAY);
     }
   }
 

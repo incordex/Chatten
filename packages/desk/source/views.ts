@@ -47,7 +47,7 @@ function describeSafetyNumber(ownCard: KeyCard, buddyCard: Optional<KeyCard>): s
 function describePresence(contact: StoredContact, courier: Courier): Presence {
 
   // Blocked people look offline, as in the original messenger.
-  if (contact.isBlocked || !courier.isOnline(contact.screenName)) {
+  if (contact.isBlocked || !courier.isShownOnline(contact.screenName)) {
 
     // Nobody can be reached.
     return "offline";
@@ -78,7 +78,7 @@ function createMemberViews(seats: readonly RoomSeat[], contacts: readonly Stored
       screenName: seat.screenName,
       shownName: contact.isPresent ? nameContact(contact.value) : seat.screenName,
       pictureName: contact.isPresent ? computePictureName(contact.value.picture) : NO_PICTURE_NAME,
-      presence: contact.isPresent ? describePresence(contact.value, courier) : courier.isOnline(seat.screenName) ? "online" : "offline",
+      presence: contact.isPresent ? describePresence(contact.value, courier) : courier.isShownOnline(seat.screenName) ? "online" : "offline",
       hasLeft: seat.hasLeft,
     };
   });

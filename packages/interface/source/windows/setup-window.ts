@@ -3,9 +3,10 @@
  */
 
 // The protocol, the controls and the settings.
-import type { ServerSettings, ServersTestedEvent } from "@chatten/desk-protocol";
+import type { ConnectionView, ServerSettings, ServersTestedEvent } from "@chatten/desk-protocol";
 import { findFirst } from "@incordex/primitives";
 import { askFirst, showToast } from "../components/boxes.ts";
+import { createConnectionReport } from "../components/connection-status.ts";
 import { createButtonRow, createTextButton } from "../components/controls.ts";
 import { createServerForm, type ServerForm } from "../components/server-form.ts";
 import { createWindowFrame } from "../components/window-frame.ts";
@@ -28,7 +29,7 @@ const ACCENTS = [
 ] as const;
 
 /** The name of a page of the settings. */
-type SectionName = "general" | "look" | "notifications" | "privacy" | "servers";
+type SectionName = "general" | "look" | "notifications" | "privacy" | "connection" | "servers";
 
 /** A page of the settings. */
 interface Section {
@@ -487,6 +488,7 @@ export function openSetupWindow(context: WindowContext): OpenWindow {
     { name: "look", label: translate("Look"), createContent: createLookSection },
     { name: "notifications", label: translate("Notifications"), createContent: createNotificationSection },
     { name: "privacy", label: translate("Privacy"), createContent: createPrivacySection },
+    { name: "connection", label: translate("Connection"), createContent: () => [connectionReport] },
     { name: "servers", label: translate("Servers"), createContent: (settings) => showServers(settings) },
   ];
 
@@ -549,6 +551,9 @@ export function openSetupWindow(context: WindowContext): OpenWindow {
     tabList.replaceChildren(...sections.map((section) => createTab(section, settings)));
   }
 
+  // The report about the connection has a page of its own.
+  const connectionReport = createElement("section", { className: "group-box connection-report", identifier: "connection-report" });
+
   // The fields of the servers, when their page is open. The list has at most one element.
   let serverForms: readonly ServerForm[] = [];
 
@@ -596,6 +601,18 @@ export function openSetupWindow(context: WindowContext): OpenWindow {
     serverForms.forEach((form) => form.showResults(testEvent));
   }
 
+  /**
+   * Shows how the connection is.
+   *
+   * @param connection The connection.
+   * @returns Nothing.
+   */
+  function showConnection(connection: ConnectionView): void {
+
+    // The place is only visible on its page.
+    connectionReport.replaceChildren(createElement("h2", { className: "group-title", text: translate("Connection") }), ...createConnectionReport(connection));
+  }
+
   // The window is drawn once, so that nothing disappears while somebody types.
   let isDrawn = false;
 
@@ -608,6 +625,13 @@ export function openSetupWindow(context: WindowContext): OpenWindow {
 
         // Show how it went.
         showResults(event);
+      }
+
+      // The connection can change at any time.
+      if (event.kind === "snapshot") {
+
+        // Show it.
+        showConnection(event.snapshot.connection);
       }
 
       // Everything else is not important here.

@@ -7,7 +7,7 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - Everything in `changelog/` is on `main`.
 - Runs on Linux. The Windows program is built, but nobody has run it on Windows yet. macOS was never tried.
 - There is no public Incordex network and no public IRC server for Chatten. Both have to run on your own computers.
-- Nobody is signed off by a problem of the network or the server. Three more stages of `plans/staying-connected.md` are open: the windows say too little about the connection, and buddies hear a door at every gap.
+- Nobody is signed off by a problem of the network or the server. Two more stages of `plans/staying-connected.md` are open: a crash of the desk ends the program, and a new language ends the visit.
 - Nobody has audited the encryption.
 
 ## Good to know
@@ -15,6 +15,7 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - **Programs are not published.** They contain compiled code of Incordex, which is private.
 - **The interface has no framework.** Every window is one page with plain elements. The address of the page says which window it is.
 - **`ConnectionKeeper` holds a visit, `IrcSession` is one connection.** A session ends with a reason, and the reason decides when the keeper tries again. Before the first sign-on a refusal ends the visit, afterwards never.
+- **The list shows a little less than the truth.** `Courier.isOnline` is exact and decides whether something can be sent. `Courier.isShownOnline` closes doors 30 seconds later, and is only for the windows.
 - **Two connections can be open for a moment.** When the server does not answer, the keeper opens a second one, which takes over once it is signed on. Only the present session makes gaps.
 - **A session can have another name for a moment.** `NameRecovery` then takes the own one back. The desk only hears about the session when the name is right. `isByHand` decides whether another own computer may keep it.
 - **Every line after the sign-on goes through `LineQueue`.** The server sets the pace by answering `PING`. New kinds of whispers need an urgency in `chooseUrgency`.

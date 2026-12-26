@@ -9,7 +9,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Desk } from "@chatten/desk";
+import { Desk, STANDARD_DESK_RHYTHM } from "@chatten/desk";
 import type { BuddyView, DeskCommand, DeskEvent, DeskSnapshot, MessageView, PictureView, ReactionView, RoomMemberView } from "@chatten/desk-protocol";
 import { NO_PROBLEM } from "@chatten/foundation";
 import { encodePicture, NO_PICTURE, PICTURE_SIDE_LENGTH, PLAIN_STYLE } from "@chatten/messages";
@@ -18,6 +18,9 @@ import { findFirst, readElement } from "@incordex/primitives";
 
 /** Every test takes less time than this. */
 const TEST_LIMIT_IN_MILLISECONDS = 60_000;
+
+/** Doors close sooner than in the finished program. */
+const DOOR_PAUSE_IN_MILLISECONDS = 100;
 
 /** The pause between two looks at the state. */
 const LOOK_PAUSE_IN_MILLISECONDS = 50;
@@ -98,7 +101,7 @@ class Person {
   readonly directory = mkdtempSync(join(tmpdir(), "chatten-person-"));
 
   /** The desk. */
-  readonly desk = new Desk(this.directory, (event) => this.events.push(event));
+  readonly desk = new Desk(this.directory, (event) => this.events.push(event), { ...STANDARD_DESK_RHYTHM, doorPause: DOOR_PAUSE_IN_MILLISECONDS });
 
   /** The screen name. */
   readonly screenName: string;

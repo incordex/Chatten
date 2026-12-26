@@ -158,11 +158,61 @@ export interface ArchiveView {
   readonly waitingMessageCount: number;
 }
 
+/**
+ * How the connection to the IRC server is.
+ *
+ * - `none`: nobody is signed on.
+ * - `connecting`: an attempt is running.
+ * - `steady`: everything works.
+ * - `unsteady`: the server is late with an answer.
+ * - `waiting`: Chatten tries again later.
+ * - `elsewhere`: another computer of the person has the screen name.
+ */
+export type ConnectionState = "none" | "connecting" | "steady" | "unsteady" | "waiting" | "elsewhere";
+
+/** A time without a connection. */
+export interface ConnectionGapView {
+
+  /** When it started, in milliseconds since 1970. */
+  readonly startedAt: number;
+
+  /** When it ended, or zero while it lasts. */
+  readonly endedAt: number;
+
+  /** What went wrong. */
+  readonly problem: Problem;
+}
+
+/** How the connection went since the person signed on. */
+export interface ConnectionView {
+
+  /** How it is now. */
+  readonly state: ConnectionState;
+
+  /** When Chatten tries again, in milliseconds since 1970, or zero. */
+  readonly nextAttemptAt: number;
+
+  /** Since when the present connection exists, or zero. */
+  readonly connectedAt: number;
+
+  /** How many gaps there were. */
+  readonly gapCount: number;
+
+  /** How long all finished gaps were together. */
+  readonly gapMilliseconds: number;
+
+  /** The newest gaps in order. */
+  readonly gaps: readonly ConnectionGapView[];
+}
+
 /** The whole state, except for the messages. */
 export interface DeskSnapshot {
 
   /** Where the person stands. */
   readonly phase: DeskPhase;
+
+  /** How the connection to the IRC server is. */
+  readonly connection: ConnectionView;
 
   /** What went wrong most recently, for the sign-on window. */
   readonly problem: Problem;
@@ -304,6 +354,13 @@ export interface MessageArrivedEvent {
   readonly isRoom: boolean;
 }
 
+/** Tells that the server has been out of reach for a long time. This comes once for each gap. */
+export interface ConnectionLostEvent {
+
+  /** Identifies this event. */
+  readonly kind: "connection-lost";
+}
+
 /** Tells that somebody for whom the person waits has come online. */
 export interface BuddyOnlineEvent {
 
@@ -441,4 +498,4 @@ export interface PhotoLoadedEvent {
 }
 
 /** Every possible event. */
-export type DeskEvent = SnapshotEvent | RoomOpenedEvent | FilePricedEvent | PhotoLoadedEvent | ChatWantedEvent | ServersTestedEvent | BuddyOnlineEvent | ConversationEvent | ChimeEvent | MessageArrivedEvent | RecoveryWordsEvent | NoticeEvent | TypingEvent | PicturesEvent;
+export type DeskEvent = SnapshotEvent | RoomOpenedEvent | FilePricedEvent | PhotoLoadedEvent | ChatWantedEvent | ServersTestedEvent | BuddyOnlineEvent | ConnectionLostEvent | ConversationEvent | ChimeEvent | MessageArrivedEvent | RecoveryWordsEvent | NoticeEvent | TypingEvent | PicturesEvent;

@@ -9,9 +9,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Desk } from "@chatten/desk";
+import { Desk, STANDARD_DESK_RHYTHM } from "@chatten/desk";
 import type { DeskEvent, DeskPhase, ServerSettings } from "@chatten/desk-protocol";
-import { STANDARD_RHYTHM } from "@chatten/irc-client";
 import { PLAIN_STYLE } from "@chatten/messages";
 import { BreakableNetwork, ERGO_PATH, type IrcWorld, LOCAL_HOST, startIrcWorld } from "@chatten/test-world";
 import { findFirst, readElement } from "@incordex/primitives";
@@ -110,7 +109,7 @@ async function welcomeVisitor(screenName: string): Promise<Visitor> {
 
   // Open a desk that tries again quickly.
   const desk = new Desk(mkdtempSync(join(tmpdir(), "chatten-visitor-")), noteEvent, {
-    ...STANDARD_RHYTHM,
+    ...STANDARD_DESK_RHYTHM,
     brokenPauses: [QUICK_PAUSE_IN_MILLISECONDS],
     limits: [],
     heartbeatPause: LONG_ENOUGH_IN_MILLISECONDS,

@@ -77,6 +77,9 @@ export interface AccountHost {
   /** Something deserves a sound. */
   readonly handleChime: (chime: Chime) => void;
 
+  /** How long somebody who has vanished is still shown, in milliseconds. */
+  readonly doorPause: number;
+
   /** Somebody has come for whom the person waits. */
   readonly handleAwaited: (screenName: string) => void;
 
@@ -227,7 +230,7 @@ export class OpenAccount {
     this.contactBook = new ContactBook(this.identity.keyCard, state, { handleChange: () => this.scheduleSaving(), handleConversationChange: host.handleConversationChange });
 
     // Prepare the way through IRC.
-    this.courier = new Courier(this.identity, this.contactBook, host.sendNotice, { ...host, handleNewCard: () => this.postman.requestReading() });
+    this.courier = new Courier(this.identity, this.contactBook, host.sendNotice, { ...host, handleNewCard: () => this.postman.requestReading() }, host.doorPause);
 
     // Everything about rooms has a place of its own.
     this.roomKeeper = new RoomKeeper(screenName, this.identity.keyCard, this.contactBook, { deliverMessage: (name, message) => this.deliverMessage(name, message), handleNotice: host.handleNotice });
@@ -746,7 +749,7 @@ export class OpenAccount {
     this.courier.noteEverybodySeen();
 
     // Receipts can wait for the next meeting.
-    this.courier.stopReceipts();
+    this.courier.close();
 
     // Keep everything that has not been written yet.
     this.save();
