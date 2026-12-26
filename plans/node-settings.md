@@ -37,6 +37,7 @@ An icon in the lower part of the buddy list opens the node settings. One switch 
 - It has to be a process of its own. Checking the work of a block takes up to 65 ms and would make typing and the IRC connection stutter.
 - The desk starts and stops it. When the desk ends, the input of the child closes, and the child ends too. When the child ends by accident, the desk starts it again after 1 second, 10 seconds, 1 minute, and then every 5 minutes. It never gives up. After 5 healthy minutes, the pauses begin again.
 - Every change of a choice starts it again, because all choices are words of its command. Only the people are in a file, which it reads every few seconds.
+- After a restart of the chain, the kept blocks and data belong to nothing any more. The node notices this at its start, removes them and begins again. The key of a deposit stays.
 - It runs with low priority, so that the computer stays quick.
 - It lives as long as Chatten does, also in the tray. It does not need its own entry for starting with the computer.
 
@@ -83,6 +84,7 @@ An icon in the lower part of the buddy list opens the node settings. One switch 
 ## Files
 
 - `packages/node-keeper`: starts, watches and stops the child, writes the choices, reads the state
+- `packages/node-keeper/source/chain-folder.ts`: notices a new chain
 - `packages/desk-application/source/main.ts` and `second-job.ts`: run the Lite Client when the first word is `node`
 - `packages/desk/source/node-people.ts`: chooses the people
 - `packages/desk/source/deposit-keeper.ts`: pays the deposit in and out, and collects wins
@@ -112,6 +114,7 @@ Two screen names on one computer share one Lite Client. Each open account adds i
 | Switched off, held data deleted | nothing is left (`desk.test.ts`) |
 | Deposit made, won, raised and taken back on a real chain | the coins return as postage except for the fees, and the key is gone (`desk.test.ts`) |
 | The key of the deposit | only the owner of the files may read it, and held data cannot be deleted before the deposit is back (`node-keeper.test.ts`) |
+| Blocks and addresses from before a new chain | they are left out, and the node runs (`node-keeper.test.ts`, and by hand with a real old folder) |
 | The child fails again and again | it starts again each time, and the last line of its error is shown (`node-keeper.test.ts`) |
 | Chatten starts again, choices change, two accounts | the node follows (`node-keeper.test.ts`) |
 | One node does not answer, or is behind | the other one is asked (`node-connection.test.ts`) |

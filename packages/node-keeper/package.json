@@ -8,9 +8,13 @@
     "@chatten/account-store": "workspace:*",
     "@chatten/archive": "workspace:*",
     "@chatten/desk-protocol": "workspace:*",
+    "@incordex/blocks": "workspace:*",
+    "@incordex/chain": "workspace:*",
+    "@incordex/contract-state": "workspace:*",
     "@incordex/lite-application": "workspace:*",
     "@incordex/primitives": "workspace:*",
-    "@incordex/transport": "workspace:*"
+    "@incordex/transport": "workspace:*",
+    "@incordex/wallet": "workspace:*"
   },
   "devDependencies": {
     "@chatten/test-world": "workspace:*"
