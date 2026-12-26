@@ -80,6 +80,8 @@ The owner asked for every improvement that the interface needs, and chose to bui
 | --- | --- |
 | Photos and files | A message of the kind `file` with name, size and a random secret. The parts lie in the cabinet of the writer under slots that grow out of the secret |
 | Price before sending | The desk asks the node for the price of the bytes, and simulates one drawer for the price of the work |
+| Chat rooms | A contact with a room: title, secret and seats. Messages of the kind `room` tell who was invited, who came and who left. Whisper 10 carries live copies |
+| Invitations | A message of the kind `invitation` in the chat of two, with the secret and all key cards |
 
 ## Files
 
@@ -93,6 +95,7 @@ The owner asked for every improvement that the interface needs, and chose to bui
 - Round 3: `buddy-list-view.ts`, `buddy-groups.ts` and `buddy-line.ts`, `preferences.ts`, `buddy-names.ts`, `idleness.ts` and `badge.ts` in the interface, `groups.ts` in the desk, `attention.rs` in the desktop program
 - Round 4: `chats-window.ts`, `welcome-view.ts`, `problem-box.ts`, `server-form.ts`, `wallpaper-fields.ts`, `look.ts`, `open-chats.ts` and `staying-on.ts` in the interface, `server-test.ts` and `node-test.ts` in the desk packages, `passwords.rs` in the desktop program
 - Round 5: `file-facts.ts` in the messages, `file-keeper.ts` in the desk, `file-reader.ts`, `file-offer.ts` and `file-message.ts` in the interface
+- Round 5, rooms: `room-facts.ts` in the messages, `rooms.ts` and `room-keeper.ts` in the desk, `room-message.ts` and `room-window.ts` in the interface
 
 ## Checked
 
@@ -106,6 +109,8 @@ Round 4: tests for places, sizes and the server test. The first start, tabs, col
 
 Round 5, photos: tests for hostile facts, and a photo and a file with two parts that travel between two people with a real server and a real node. The windows in the browser with choosing, dropping, showing and saving.
 
+Round 5, rooms: tests for hostile invitations, and three people with a real server and a real node who talk, invite, react and leave, followed by a new computer that gets the room back. The windows in the browser with three people, light and dark.
+
 ## Open
 
-- Chat rooms and languages.
+- Languages.

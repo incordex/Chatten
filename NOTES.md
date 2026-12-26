@@ -20,6 +20,10 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - **Two formats for messages.** Plain words use whisper 1 and page version 1, which every version can read. Answers, reactions and everything else with special parts use whisper 8 and page version 2. The numbers of the kinds of messages are in `chat-message.ts` and are taken forever.
 - **Files have their own lanes.** `file-keeper.ts` finds them, the postman brings one part with each transaction, and `waitingFiles` in the state remembers how far they are. A sealed copy lies in `files/` beside the state.
 - **Facts about files come from other people.** Only `readFileFacts` may read them. It checks sizes and cleans names, and `isPromisedPhoto` checks the bytes before a window draws them.
+- **A chat room is a contact with a `room`.** Its name starts with `room:`, grows from the secret, and never goes to the IRC server. `rooms.ts` knows the seats, `room-keeper.ts` opens and joins. Whoever loops over contacts has to ask whether they are people.
+- **The seats of a room only grow.** Nobody can replace the key card of a member through a message, and `hasLeft` changes only through a message of the same person.
+- **Facts about rooms come from other people.** Only `readInvitation` and `readRoomFacts` may read them, because names from there go to the server.
+- **The desk watches everybody by itself.** `watchNewPeople` compares the contacts and the seats with those that the server watches already.
 - **Reactions are messages too.** They are sealed, saved and paid like words. The newest reaction of a person counts, and an empty one takes it back.
 - **Strangers learn nothing.** Before `isAccepted` is set, the desk sends no receipts, typing signs or pictures.
 - **Old saved lists have fewer facts.** `diary.ts` fills in what is missing. Every new fact needs a value there.
@@ -33,7 +37,7 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - **A key is made without a question only right after a new name was registered.** For a name that exists already, it would hide the old chats.
 - **Links open through the desk,** and only addresses with http or https. The window asks first.
 - **Commands carry the name of their window.** The desk sends problems back to it.
-- **The number of a whisper is taken forever:** 1 message, 2 status, 3 warning, 4 typing, 5 picture name, 6 picture request, 7 picture, 8 message with special parts, 9 receipt. New work starts at 10.
+- **The number of a whisper is taken forever:** 1 message, 2 status, 3 warning, 4 typing, 5 picture name, 6 picture request, 7 picture, 8 message with special parts, 9 receipt, 10 message in a chat room. New work starts at 11.
 - **A program without `ERGO_PATH` looks tested, but is not.** The most important tests are skipped then.
 
 ## Waiting for an answer

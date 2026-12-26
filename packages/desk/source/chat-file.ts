@@ -8,7 +8,8 @@ import { homedir } from "node:os";
 import { join, parse } from "node:path";
 import type { StoredContact, StoredMessage } from "@chatten/account-store";
 import type { SaveChatCommand } from "@chatten/desk-protocol";
-import { summarizeMessage } from "@chatten/messages";
+import { cleanFileName, describeMessage } from "@chatten/messages";
+import { nameContact } from "./rooms.ts";
 
 /** Where people look for files from programs. */
 const DOWNLOAD_DIRECTORY = "Downloads";
@@ -66,7 +67,7 @@ interface FileLine {
 function describeLine(storedMessage: StoredMessage, ownName: string, buddyName: string): FileLine {
 
   // The clock of this computer decides about the time.
-  return { writerName: storedMessage.isOwn ? ownName : buddyName, time: new Date(storedMessage.message.sentAt).toLocaleString(), text: summarizeMessage(storedMessage.message), isOwn: storedMessage.isOwn };
+  return { writerName: storedMessage.isOwn ? ownName : storedMessage.writerName || buddyName, time: new Date(storedMessage.message.sentAt).toLocaleString(), text: describeMessage(storedMessage.message), isOwn: storedMessage.isOwn };
 }
 
 /**
@@ -79,7 +80,7 @@ function describeLine(storedMessage: StoredMessage, ownName: string, buddyName: 
 function describeLines(ownName: string, contact: StoredContact): readonly FileLine[] {
 
   // Reactions have no words of their own.
-  return contact.messages.flatMap((storedMessage) => (storedMessage.message.kind === "reaction" ? [] : [describeLine(storedMessage, ownName, contact.screenName)]));
+  return contact.messages.flatMap((storedMessage) => (storedMessage.message.kind === "reaction" ? [] : [describeLine(storedMessage, ownName, nameContact(contact))]));
 }
 
 /**
@@ -132,7 +133,7 @@ export function createChatText(ownName: string, contact: StoredContact, format: 
   const lines = describeLines(ownName, contact);
 
   // Names have no signs that mean something, but nobody has to rely on that.
-  const title = escapeText(`${ownName} and ${contact.screenName}`);
+  const title = escapeText(`${ownName} and ${nameContact(contact)}`);
 
   // A page needs a frame around the lines.
   return format === "text" ? writeTextLines(lines) : `<!doctype html>\n<meta charset="utf-8">\n<title>${title}</title>\n<style>${PAGE_STYLE}</style>\n<h1>${title}</h1>\n${writePageLines(lines)}`;
@@ -202,7 +203,7 @@ export function writeReceivedFile(fileName: string, fileBytes: Uint8Array): stri
 export function writeChatFile(ownName: string, contact: StoredContact, format: SaveChatCommand["format"]): string {
 
   // The time makes the name unique.
-  const fileName = `Chatten ${contact.screenName} ${new Date().toISOString().replaceAll(TIME_SIGNS, "-")}.${format === "text" ? "txt" : "html"}`;
+  const fileName = `Chatten ${cleanFileName(nameContact(contact))} ${new Date().toISOString().replaceAll(TIME_SIGNS, "-")}.${format === "text" ? "txt" : "html"}`;
 
   // Choose the directory.
   const filePath = join(findDownloads(), fileName);

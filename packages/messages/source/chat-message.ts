@@ -32,10 +32,10 @@ const IDENTIFIER_BYTE_LENGTH = 16;
 const LATEST_POSSIBLE_TIME = 8_640_000_000_000_000n;
 
 /** What a message is. A newer version can send kinds that this one does not know. */
-export type MessageKind = "text" | "reaction" | "file" | "invitation" | "unknown";
+export type MessageKind = "text" | "reaction" | "file" | "invitation" | "room" | "unknown";
 
 /** The number of each kind. The numbers are permanent. */
-const KIND_CODES: Readonly<Record<MessageKind, number>> = { text: 0, reaction: 1, file: 2, invitation: 3, unknown: 4_294_967_295 };
+const KIND_CODES: Readonly<Record<MessageKind, number>> = { text: 0, reaction: 1, file: 2, invitation: 3, room: 4, unknown: 4_294_967_295 };
 
 /** The name comes first in an entry of the table. */
 const KIND_NAME_POSITION = 0;

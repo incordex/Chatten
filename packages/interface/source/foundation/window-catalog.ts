@@ -3,7 +3,7 @@
  */
 
 /** The names of all windows. */
-export type WindowView = "main" | "conversation" | "chats" | "away" | "buddy-info" | "setup" | "recovery-words" | "add-buddy" | "postage" | "profile" | "picture" | "saving";
+export type WindowView = "main" | "conversation" | "chats" | "away" | "buddy-info" | "setup" | "recovery-words" | "add-buddy" | "postage" | "profile" | "picture" | "saving" | "room";
 
 /** Which window to open. */
 export interface WindowRequest {
@@ -42,6 +42,7 @@ export const WINDOW_SIZES: Readonly<Record<WindowView, WindowSize>> = {
   profile: { width: 380, height: 270, isResizable: false },
   picture: { width: 380, height: 235, isResizable: false },
   saving: { width: 410, height: 455, isResizable: false },
+  room: { width: 340, height: 440, isResizable: true },
 };
 
 /** The parameter of the page address that names the window. */

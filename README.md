@@ -104,5 +104,5 @@ This runs the types, the coding rules and the tests. The tests of the whole prog
 - **The first contact is trusted.** Compare the safety number in "Buddy Info" on the phone to be sure that nobody sits in between. Chatten warns you when the key of a buddy changes.
 - **The IRC server knows who talks to whom and when.** It does not know what is said.
 - **The node sees which wallet pays.** Use your own node.
-- **Two people per chat.** There are no chat rooms yet.
+- **Chat rooms have up to twelve people,** and nobody can be removed from them. Whoever leaves still knows the key of the room.
 - **One computer at a time.** Signing on twice with the same name is not supported yet.

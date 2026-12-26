@@ -59,3 +59,6 @@ export const PHOTO_DRAWING = `<svg viewBox="0 0 24 24"><rect x="2" y="4" width="
 
 /** A sheet with a folded corner. */
 export const FILE_DRAWING = `<svg viewBox="0 0 24 24"><path d="M6.500 2H14l6 6v11.500a2.500 2.500 0 0 1-2.500 2.500h-11A2.500 2.500 0 0 1 4 19.500v-15A2.500 2.500 0 0 1 6.500 2z" fill="#6d9cff"/><path d="m14 2 6 6h-4.500A1.500 1.500 0 0 1 14 6.500z" fill="#1742a8"/><path d="M8 13h8M8 17h5" stroke="#fff" stroke-width="1.900" stroke-linecap="round"/></svg>`;
+
+/** Three people, for a chat room. */
+export const ROOM_DRAWING = `<svg viewBox="0 0 24 24"><circle cx="6" cy="9" r="3" fill="#6d9cff"/><path d="M1 18.500c0-7 10-7 10 0z" fill="#6d9cff"/><circle cx="18" cy="9" r="3" fill="#ffc628"/><path d="M13 18.500c0-7 10-7 10 0z" fill="#ffc628"/><circle cx="12" cy="8.500" r="3.800" fill="#2563eb"/><path d="M5.500 20.500c0-9 13-9 13 0 0 .600-.400 1-1 1h-11c-.600 0-1-.400-1-1z" fill="#2563eb"/></svg>`;

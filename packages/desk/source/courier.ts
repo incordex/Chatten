@@ -6,7 +6,7 @@
  */
 
 // The names, the keys and the whispers.
-import { NO_BLOCK, NO_GROUP, type StoredContact, type StoredMessage } from "@chatten/account-store";
+import { NO_BLOCK, NO_GROUP, NO_WRITER, type RoomSeat, type StoredContact, type StoredMessage } from "@chatten/account-store";
 import type { Chime, TextValues } from "@chatten/desk-protocol";
 import { areKeyCardsEqual, decodeKeyCard, encodeKeyCard, type Identity, type KeyCard } from "@chatten/identity";
 import { normalizeScreenName } from "@chatten/irc-client";
@@ -20,6 +20,7 @@ import {
   openWhisper,
   type PersonStatus,
   type ReceiptWhisper,
+  type RoomMessageWhisper,
   sealWhisper,
   type StatusWhisper,
   type WhisperContent,
@@ -28,6 +29,7 @@ import { ABSENT, createPresent, DecodingError, findFirst, lookUp, type Optional 
 import type { ContactBook } from "./contact-book.ts";
 import { computePictureName, NO_PICTURE_NAME } from "./picture-name.ts";
 import { selectWaitingMessages } from "./postman.ts";
+import { findSeat, findSeatByCard, listNeighbours, selectRooms } from "./rooms.ts";
 import { WarningRecord } from "./warning-record.ts";
 
 /** The most key cards of strangers that are kept. */
@@ -90,8 +92,8 @@ export type NoticeSender = (accountName: string, text: string) => void;
  */
 function listVisibleIdentifiers(messages: readonly StoredMessage[]): readonly string[] {
 
-  // A reaction belongs to another line.
-  return messages.flatMap(({ message }) => (message.kind === "reaction" ? [] : [message.identifier]));
+  // A reaction belongs to another line, and nobody has to hurry because somebody came to a room.
+  return messages.flatMap(({ message }) => (message.kind === "reaction" || message.kind === "room" ? [] : [message.identifier]));
 }
 
 /**
@@ -642,8 +644,8 @@ export class Courier {
     // Look into the book.
     const contact = this.contactBook.findContact(accountName);
 
-    // Blocked people are not greeted.
-    if (contact.isPresent && !contact.value.isBlocked) {
+    // Blocked people are not greeted, but people from the same chat room are.
+    if (contact.isPresent ? !contact.value.isBlocked : this.findNeighbourCard(accountName).isPresent) {
 
       // The answer brings the key card and starts everything else.
       this.sendCard(accountName, "card");
@@ -722,6 +724,9 @@ export class Courier {
       // Go on where the last visit ended.
       this.welcomeBack(contact.value);
     }
+
+    // The person may have missed something in a chat room.
+    this.sendWaitingRoomMessages(accountName);
   }
 
   /**
@@ -853,8 +858,11 @@ export class Courier {
     // Look into the book first.
     const contact = this.contactBook.findContact(accountName);
 
+    // A buddy whom the person has never met online can sit in the same room.
+    const knownCard = contact.isPresent && contact.value.card.isPresent ? contact.value.card : this.findNeighbourCard(accountName);
+
     // Strangers have a list of their own.
-    return contact.isPresent ? contact.value.card : lookUp(this.strangerCards, accountName);
+    return knownCard.isPresent || contact.isPresent ? knownCard : lookUp(this.strangerCards, accountName);
   }
 
   /**
@@ -883,6 +891,9 @@ export class Courier {
     switch (content.kind) {
       case "message":
         this.processMessage(accountName, card, content.message);
+        break;
+      case "room-message":
+        this.processRoomMessage(card, content);
         break;
       case "receipt":
         this.processReceipt(accountName, content);
@@ -935,10 +946,131 @@ export class Courier {
     this.warningRecord.noteReceivedMessage(accountName);
 
     // Add the message, unless it was known already.
-    const newMessages = this.contactBook.addMessages(accountName, [{ message, isOwn: false, blockHeight: NO_BLOCK }]);
+    const newMessages = this.contactBook.addMessages(accountName, [{ message, isOwn: false, blockHeight: NO_BLOCK, writerName: NO_WRITER }]);
 
     // Repeated messages make no sound.
     this.processNewMessages(accountName, newMessages);
+  }
+
+  /**
+   * Processes a message of a chat room.
+   *
+   * @param card The card of the writer.
+   * @param whisper The room and the message.
+   * @returns Nothing.
+   */
+  private processRoomMessage(card: KeyCard, whisper: RoomMessageWhisper): void {
+
+    // Without an invitation, there is no such room here.
+    const contact = this.contactBook.findContact(whisper.roomName);
+
+    // Only people with a seat can speak.
+    const seat = contact.isPresent ? findSeatByCard(contact.value, card) : ABSENT;
+
+    // Whoever has left does not listen any more.
+    if (contact.isPresent && contact.value.room.isPresent && !contact.value.room.value.hasLeft && seat.isPresent) {
+
+      // Add the message, unless it was known already.
+      const newMessages = this.contactBook.addMessages(whisper.roomName, [{ message: whisper.message, isOwn: false, blockHeight: NO_BLOCK, writerName: seat.value.screenName }]);
+
+      // Repeated messages make no sound.
+      this.processNewMessages(whisper.roomName, newMessages);
+    }
+  }
+
+  /**
+   * Sends a message to everybody in a chat room who is online.
+   *
+   * @param roomName The room.
+   * @param seats Everybody else in the room.
+   * @param message The message.
+   * @returns Nothing.
+   */
+  sendRoomMessage(roomName: string, seats: readonly RoomSeat[], message: ChatMessage): void {
+
+    // Everybody gets a box of their own, so nobody can pretend to be somebody else.
+    seats.forEach((seat) => this.sendToSeat(seat, { kind: "room-message", roomName, message }));
+  }
+
+  /**
+   * Sends a whisper to somebody in a chat room.
+   *
+   * @param seat The person.
+   * @param content The whisper.
+   * @returns Nothing.
+   */
+  private sendToSeat(seat: RoomSeat, content: WhisperContent): void {
+
+    // The person can also be a buddy.
+    const contact = this.contactBook.findContact(seat.screenName);
+
+    // Incordex carries the message to everybody else.
+    if (!seat.hasLeft && this.isOnline(seat.screenName) && !(contact.isPresent && contact.value.isBlocked)) {
+
+      // The card came with the invitation.
+      this.sendSealed(normalizeScreenName(seat.screenName), seat.card, content);
+    }
+  }
+
+  /**
+   * Sends the room messages that are not on Incordex yet to somebody who has just come.
+   *
+   * @param accountName The person.
+   * @returns Nothing.
+   */
+  private sendWaitingRoomMessages(accountName: string): void {
+
+    // Look into every room.
+    selectRooms(this.contactBook.readState().contacts).forEach((contact) => this.repeatRoomMessages(contact, accountName));
+  }
+
+  /**
+   * Sends the waiting messages of one room to one person.
+   *
+   * @param contact The room.
+   * @param accountName The person.
+   * @returns Nothing.
+   */
+  private repeatRoomMessages(contact: StoredContact, accountName: string): void {
+
+    // Find out whether the person sits there.
+    const seat = contact.room.isPresent ? findSeat(contact.room.value.seats, accountName) : ABSENT;
+
+    // Most people do not.
+    if (seat.isPresent) {
+
+      // Send all of them.
+      this.sendAllToSeat(seat.value, contact.screenName, selectWaitingMessages(contact));
+    }
+  }
+
+  /**
+   * Sends several room messages to one person.
+   *
+   * @param seat The person.
+   * @param roomName The room.
+   * @param storedMessages The messages.
+   * @returns Nothing.
+   */
+  private sendAllToSeat(seat: RoomSeat, roomName: string, storedMessages: readonly StoredMessage[]): void {
+
+    // Messages that arrive twice are recognized.
+    storedMessages.forEach(({ message }) => this.sendToSeat(seat, { kind: "room-message", roomName, message }));
+  }
+
+  /**
+   * Finds the card of somebody who sits in the same room.
+   *
+   * @param accountName The person.
+   * @returns The card, or an absent value.
+   */
+  private findNeighbourCard(accountName: string): Optional<KeyCard> {
+
+    // The card came with the invitation.
+    const seat = findSeat(listNeighbours(this.contactBook.readState().contacts), accountName);
+
+    // Most people are no neighbours.
+    return seat.isPresent ? createPresent(seat.value.card) : ABSENT;
   }
 
   /**

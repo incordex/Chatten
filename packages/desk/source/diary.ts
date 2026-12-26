@@ -6,10 +6,11 @@
 
 // The diary is a part of the state of the account.
 import { isDeepStrictEqual } from "node:util";
-import { type AccountState, createContact, STANDARD_GROUP_NAMES, type StoredContact } from "@chatten/account-store";
+import { type AccountState, createContact, STANDARD_GROUP_NAMES, type StoredContact, type RoomRecord } from "@chatten/account-store";
 import type { KeyCard } from "@chatten/identity";
 import { normalizeScreenName } from "@chatten/irc-client";
-import { convertTextToBytes, createPresent, findFirst, type Optional } from "@incordex/primitives";
+import { ABSENT, convertTextToBytes, createPresent, findFirst, type Optional } from "@incordex/primitives";
+import { forgetReading, mergeRooms } from "./rooms.ts";
 
 /** The version of the format. Pages are permanent, so later versions must still understand this one. */
 const DIARY_VERSION = 1;
@@ -43,6 +44,9 @@ interface DiaryContact {
 
   /** Whether the person wants to talk to the buddy. */
   readonly isAccepted: boolean;
+
+  /** The room, when this is a chat room. */
+  readonly room: Optional<RoomRecord>;
 }
 
 /** The content of one page of the diary. */
@@ -65,7 +69,7 @@ export interface DiaryContent {
 }
 
 /** What a contact has on pages that are older than these facts. */
-const EARLIER_CONTACT_PARTS = { nickname: "", note: "", isFavorite: false, isMuted: false, isAccepted: true };
+const EARLIER_CONTACT_PARTS = { nickname: "", note: "", isFavorite: false, isMuted: false, isAccepted: true, room: ABSENT };
 
 /** What a page has when it is older than these facts. */
 const EARLIER_PAGE_PARTS = { groupNames: STANDARD_GROUP_NAMES, awayMessages: [] };
@@ -79,7 +83,18 @@ const EARLIER_PAGE_PARTS = { groupNames: STANDARD_GROUP_NAMES, awayMessages: [] 
 function createDiaryContacts(contacts: readonly StoredContact[]): readonly DiaryContact[] {
 
   // The messages have pages of their own.
-  return contacts.map(({ screenName, groupName, isBlocked, card, nickname, note, isFavorite, isMuted, isAccepted }) => ({ screenName, groupName, isBlocked, card, nickname, note, isFavorite, isMuted, isAccepted }));
+  return contacts.map(({ screenName, groupName, isBlocked, card, nickname, note, isFavorite, isMuted, isAccepted, room }) => ({
+    screenName,
+    groupName,
+    isBlocked,
+    card,
+    nickname,
+    note,
+    isFavorite,
+    isMuted,
+    isAccepted,
+    room: forgetReading(room),
+  }));
 }
 
 /**
@@ -179,6 +194,7 @@ function updateContact(contact: StoredContact, diaryContact: Optional<DiaryConta
         isFavorite: diaryContact.value.isFavorite,
         isMuted: diaryContact.value.isMuted,
         isAccepted: diaryContact.value.isAccepted,
+        room: mergeRooms(contact.room, diaryContact.value.room),
         card: contact.card.isPresent ? contact.card : diaryContact.value.card,
       }
     : contact;

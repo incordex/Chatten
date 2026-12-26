@@ -28,6 +28,18 @@ const PICTURE_SALT = convertTextToBytes("chatten/picture/1");
 /** Separates photos and files from everything else. */
 const FILE_SALT = convertTextToBytes("chatten/file/1");
 
+/** Separates chat rooms from everything else. */
+const ROOM_SALT = convertTextToBytes("chatten/room/1");
+
+/** The purpose of the key that gives a room its name. */
+const ROOM_NAME_PURPOSE = convertTextToBytes("name");
+
+/** So many bytes tell rooms apart. */
+const ROOM_NAME_BYTE_LENGTH = 16;
+
+/** The start of the name of every room. No screen name can contain the colon. */
+const ROOM_NAME_START = "room:";
+
 /** The purpose of the key that seals content. */
 const CONTENT_PURPOSE = convertTextToBytes("content");
 
@@ -123,6 +135,30 @@ export function deriveFileKeys(secret: Uint8Array): LaneKeys {
 
   // Every file has its own secret.
   return splitSecret(secret, FILE_SALT);
+}
+
+/**
+ * Derives the keys of a chat room. Everybody who was invited has the secret.
+ *
+ * @param secret The random secret of the room.
+ * @returns The keys.
+ */
+export function deriveRoomKeys(secret: Uint8Array): LaneKeys {
+
+  // Every room has its own secret.
+  return splitSecret(secret, ROOM_SALT);
+}
+
+/**
+ * Names a chat room. The name grows from the secret, so nobody can give a room the name of another one.
+ *
+ * @param secret The random secret of the room.
+ * @returns A name that is no screen name.
+ */
+export function nameRoom(secret: Uint8Array): string {
+
+  // The name tells nothing about the keys.
+  return `${ROOM_NAME_START}${convertBytesToHexadecimal(hkdf(sha256, secret, ROOM_SALT, ROOM_NAME_PURPOSE, ROOM_NAME_BYTE_LENGTH))}`;
 }
 
 /**

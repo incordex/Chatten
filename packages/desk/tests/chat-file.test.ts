@@ -4,7 +4,7 @@
 
 // The test runner and the parts.
 import { expect, test } from "bun:test";
-import { createContact, NO_BLOCK } from "@chatten/account-store";
+import { createContact, NO_BLOCK, NO_WRITER } from "@chatten/account-store";
 import { createChatMessage, PLAIN_STYLE } from "@chatten/messages";
 import { isWebAddress } from "../source/browser.ts";
 import { createChatText } from "../source/chat-file.ts";
@@ -13,7 +13,7 @@ import { createChatText } from "../source/chat-file.ts";
 const WICKED_TEXT = '<script>alert("hi")</script>';
 
 /** A chat with this message. */
-const CONTACT = { ...createContact("Mila", "Buddies"), messages: [{ message: createChatMessage(WICKED_TEXT, PLAIN_STYLE), isOwn: false, blockHeight: NO_BLOCK }] };
+const CONTACT = { ...createContact("Mila", "Buddies"), messages: [{ message: createChatMessage(WICKED_TEXT, PLAIN_STYLE), isOwn: false, blockHeight: NO_BLOCK, writerName: NO_WRITER }] };
 
 /**
  * Selects what the browser may open.
