@@ -8,7 +8,7 @@ import { ArchiveClient, NodeConnection, parseCoins } from "@chatten/archive";
 import type { Chime, SelfView, ServerSettings, TextValues } from "@chatten/desk-protocol";
 import { deriveIdentity, encodeRecoveryWords, type Identity } from "@chatten/identity";
 import { normalizeScreenName } from "@chatten/irc-client";
-import { createChatMessage, decodePicture, isBuddyPicture, MAXIMUM_TEXT_LENGTH, NO_PICTURE, type TextStyle } from "@chatten/messages";
+import { type ChatMessage, createChatMessage, decodePicture, isBuddyPicture, MAXIMUM_TEXT_LENGTH, NO_PICTURE, ORDINARY_PARTS, PLAIN_STYLE, type TextStyle } from "@chatten/messages";
 import { MAXIMUM_STATUS_TEXT_LENGTH } from "@chatten/whisper";
 import { ABSENT } from "@incordex/primitives";
 import { ContactBook } from "./contact-book.ts";
@@ -24,6 +24,9 @@ const FIRST_PAGE = 0;
 
 /** The start of a text. */
 const FIRST_POSITION = 0;
+
+/** The longest emoji, such as a family, has fewer characters than this. */
+const MAXIMUM_EMOJI_LENGTH = 32;
 
 /** The number of characters in an empty text. */
 const EMPTY_LENGTH = 0;
@@ -128,7 +131,10 @@ export class OpenAccount {
     this.archiveClient = new ArchiveClient(this.identity, new NodeConnection({ host: settings.nodeHost, port: settings.nodePort }));
 
     // A computer without contacts gets everything from Incordex first.
-    this.postman = new Postman(this.identity, this.archiveClient, this.contactBook, state.contacts.length === EMPTY_LENGTH, host);
+    this.postman = new Postman(this.identity, this.archiveClient, this.contactBook, state.contacts.length === EMPTY_LENGTH, {
+      ...host,
+      handleNewMessages: (name, newMessages) => this.courier.processNewMessages(normalizeScreenName(name), newMessages),
+    });
   }
 
   /**
@@ -254,26 +260,51 @@ export class OpenAccount {
   }
 
   /**
-   * Sends a message.
+   * Sends an instant message.
    *
-   * @param screenName The receiver.
+   * @param screenName The buddy.
    * @param text The words.
    * @param style How the words look.
+   * @param reference The message that this one answers, or an empty text.
    * @returns Nothing.
    */
-  sendMessage(screenName: string, text: string, style: TextStyle): void {
+  sendMessage(screenName: string, text: string, style: TextStyle, reference: string): void {
 
-    // The window has the same limit.
-    const message = createChatMessage(text.slice(FIRST_POSITION, MAXIMUM_TEXT_LENGTH), style);
+    // Stamp the message.
+    this.deliverMessage(screenName, createChatMessage(text.slice(FIRST_POSITION, MAXIMUM_TEXT_LENGTH), style, { ...ORDINARY_PARTS, reference }));
 
-    // Keep the message first, so that nothing can lose it.
+    // Play the sound of a sent message.
+    this.host.handleChime("message-out");
+  }
+
+  /**
+   * Reacts to a message with an emoji.
+   *
+   * @param screenName The buddy.
+   * @param reference The message.
+   * @param emoji The emoji, or an empty text to take the reaction back.
+   * @returns Nothing.
+   */
+  react(screenName: string, reference: string, emoji: string): void {
+
+    // A reaction travels and stays like every other message.
+    this.deliverMessage(screenName, createChatMessage(emoji.slice(FIRST_POSITION, MAXIMUM_EMOJI_LENGTH), PLAIN_STYLE, { ...ORDINARY_PARTS, kind: "reaction", reference }));
+  }
+
+  /**
+   * Keeps a message and sends it.
+   *
+   * @param screenName The buddy.
+   * @param message The message.
+   * @returns Nothing.
+   */
+  private deliverMessage(screenName: string, message: ChatMessage): void {
+
+    // Keep it first. The postman finds it there.
     this.contactBook.addMessages(screenName, [{ message, isOwn: true, blockHeight: NO_BLOCK }]);
 
-    // Hand it over at once when the buddy is online.
+    // The buddy gets it at once, if possible.
     this.courier.sendMessage(screenName, message);
-
-    // Confirm the sending.
-    this.host.handleChime("message-out");
   }
 
   /**
@@ -378,6 +409,9 @@ export class OpenAccount {
 
     // The next account must not send the pictures of this one.
     this.courier.stopPictures();
+
+    // Receipts can wait for the next meeting.
+    this.courier.stopReceipts();
 
     // Keep everything that has not been written yet.
     this.save();

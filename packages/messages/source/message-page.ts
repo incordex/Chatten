@@ -4,10 +4,13 @@
 
 // Pages use the shared binary format.
 import { type BinaryReader, concatenateBytes, decodeCompletely, DecodingError, encodeList, encodeUnsigned32 } from "@incordex/primitives";
-import { type ChatMessage, encodeChatMessage, readChatMessage } from "./chat-message.ts";
+import { type ChatMessage, encodeChatMessage, encodeRichMessage, isOrdinaryMessage, readChatMessage, readRichMessage } from "./chat-message.ts";
 
-/** The version of the format. Pages are permanent, so later versions must still understand this one. */
-const PAGE_VERSION = 1;
+/** Pages with ordinary messages only. Pages are permanent, so every version of Chatten must understand this one. */
+const ORDINARY_PAGE_VERSION = 1;
+
+/** Pages with replies, reactions and other special messages. */
+const RICH_PAGE_VERSION = 2;
 
 /** The most messages on one page. */
 export const MAXIMUM_MESSAGES_PER_PAGE = 64;
@@ -20,8 +23,10 @@ export const MAXIMUM_MESSAGES_PER_PAGE = 64;
  */
 export function encodeMessagePage(messages: readonly ChatMessage[]): Uint8Array {
 
-  // The version comes first.
-  return concatenateBytes([encodeUnsigned32(PAGE_VERSION), encodeList(messages, encodeChatMessage)]);
+  // Older versions can still read ordinary pages.
+  return messages.every(isOrdinaryMessage)
+    ? concatenateBytes([encodeUnsigned32(ORDINARY_PAGE_VERSION), encodeList(messages, encodeChatMessage)])
+    : concatenateBytes([encodeUnsigned32(RICH_PAGE_VERSION), encodeList(messages, encodeRichMessage)]);
 }
 
 /**
@@ -35,15 +40,17 @@ function readMessagePage(reader: BinaryReader): readonly ChatMessage[] {
   // The version decides how to go on.
   const pageVersion = reader.readUnsigned32();
 
-  // Only one version exists so far.
-  if (pageVersion !== PAGE_VERSION) {
+  // Each version has its own kind of messages.
+  switch (pageVersion) {
+    case ORDINARY_PAGE_VERSION:
+      return reader.readList(readChatMessage);
+    case RICH_PAGE_VERSION:
+      return reader.readList(readRichMessage);
+    default:
 
-    // A newer program wrote this page.
-    throw new DecodingError(`The page version ${pageVersion} is unknown.`);
+      // A newer program wrote this page.
+      throw new DecodingError(`The page version ${pageVersion} is unknown.`);
   }
-
-  // Read the messages.
-  return reader.readList(readChatMessage);
 }
 
 /**

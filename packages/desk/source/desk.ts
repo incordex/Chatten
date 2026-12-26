@@ -5,10 +5,12 @@
 // The parts of the desk.
 import { AccountFiles, readSettings, writeSettings } from "@chatten/account-store";
 import { formatCoins } from "@chatten/archive";
-import type { ArchiveView, DeskCommand, DeskEvent, DeskPhase, DeskSnapshot, PersonCommand, SelfView, ServerSettings, SignOnCommand, TextValues } from "@chatten/desk-protocol";
+import type { ArchiveView, DeskCommand, DeskEvent, DeskPhase, DeskSnapshot, PersonCommand, SaveChatCommand, SelfView, ServerSettings, SignOnCommand, TextValues } from "@chatten/desk-protocol";
 import { createSeed, decodeRecoveryWords } from "@chatten/identity";
 import { IrcSession, isScreenName, normalizeScreenName } from "@chatten/irc-client";
 import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
+import { openLink } from "./browser.ts";
+import { writeChatFile } from "./chat-file.ts";
 import { type AccountHost, OpenAccount } from "./open-account.ts";
 import { createPictureViews, NO_PICTURE_NAME } from "./picture-name.ts";
 import { countWaitingMessages, createBuddyViews, createMessageViews, listGroupNames } from "./views.ts";
@@ -79,6 +81,9 @@ export class Desk {
 
   /** The chats whose windows are outdated. */
   private readonly outdatedConversations = new Set<string>();
+
+  /** The chats whose windows want all messages. */
+  private readonly fullHistories = new Set<string>();
 
   /** The timer of the next update. */
   private readonly updateTimers = new Set<NodeJS.Timeout>();
@@ -213,7 +218,19 @@ export class Desk {
         this.withValidName(command.screenName, () => account.addBuddy(command.screenName, command.groupName));
         break;
       case "send-message":
-        this.withValidName(command.screenName, () => account.sendMessage(command.screenName, command.text, command.style));
+        this.withValidName(command.screenName, () => account.sendMessage(command.screenName, command.text, command.style, command.reference));
+        break;
+      case "react":
+        this.withValidName(command.screenName, () => account.react(command.screenName, command.reference, command.emoji));
+        break;
+      case "mark-read":
+        this.withValidName(command.screenName, () => account.courier.noteReading(command.screenName, command.isBuddyTold));
+        break;
+      case "save-chat":
+        this.saveChat(account, command);
+        break;
+      case "open-link":
+        openLink(command.address);
         break;
       case "send-postage":
         account.sendPostage(command.screenName, command.amountText);
@@ -252,6 +269,11 @@ export class Desk {
         break;
       case "open-conversation":
         account.openConversation(command.screenName);
+        this.fullHistories.delete(normalizeScreenName(command.screenName));
+        this.outdatedConversations.add(normalizeScreenName(command.screenName));
+        break;
+      case "show-history":
+        this.fullHistories.add(normalizeScreenName(command.screenName));
         this.outdatedConversations.add(normalizeScreenName(command.screenName));
         break;
     }
@@ -287,6 +309,26 @@ export class Desk {
 
     // The window asks again after a mistake.
     this.emitEvent({ kind: "recovery-words", recoveryWords: isAllowed ? account.recoveryWords : HIDDEN_WORDS, isNewKey: false });
+  }
+
+  /**
+   * Writes a chat into a file.
+   *
+   * @param account The open account.
+   * @param command Which chat, and what kind of file.
+   * @returns Nothing.
+   */
+  private saveChat(account: OpenAccount, command: SaveChatCommand): void {
+
+    // Look for the chat.
+    const contact = account.contactBook.findContact(command.screenName);
+
+    // A window can only ask for a chat that exists.
+    if (contact.isPresent) {
+
+      // Write the file, and say where it is.
+      this.emitNotice("The chat is saved. The file is not sealed: {path}", { path: writeChatFile(account.screenName, contact.value, command.format) });
+    }
   }
 
   /**
@@ -861,7 +903,7 @@ export class Desk {
     if (contact.isPresent) {
 
       // Send all messages, which is simple and still fast.
-      this.emitEvent({ kind: "conversation", screenName, messages: createMessageViews(contact.value, account.postman.readView().postedIdentifiers), draft: contact.value.draft });
+      this.emitEvent({ kind: "conversation", screenName, ...createMessageViews(contact.value, account.postman.readView().postedIdentifiers, this.fullHistories.has(screenName)), draft: contact.value.draft });
     }
   }
 

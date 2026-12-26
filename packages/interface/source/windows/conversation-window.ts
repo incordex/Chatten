@@ -3,22 +3,27 @@
  */
 
 // The controls, the drawings and the state.
-import type { BuddyView, DeskEvent, DeskSnapshot, MessageState, MessageView } from "@chatten/desk-protocol";
-import { MAXIMUM_TEXT_LENGTH, PLAIN_STYLE, splitLongText, TEXT_COLORS, type TextStyle } from "@chatten/messages";
-import { ABSENT, type Optional, readElement } from "@incordex/primitives";
+import type { ArchiveState, BuddyView, DeskEvent, DeskSnapshot, MessageView } from "@chatten/desk-protocol";
+import { MAXIMUM_TEXT_LENGTH, splitLongText, type TextStyle } from "@chatten/messages";
+import { ABSENT, createPresent, type Optional, readElement } from "@incordex/primitives";
 import { askFirst, showToast } from "../components/boxes.ts";
-import { attachContextMenu } from "../components/context-menu.ts";
 import { createPictureButton } from "../components/controls.ts";
 import { ADD_DRAWING, BLOCK_DRAWING, INFO_DRAWING, SEND_DRAWING, WARN_DRAWING } from "../components/drawings.ts";
+import { createEmojiPicker, createEmojiRow, readRecentEmoji, rememberEmoji } from "../components/emoji-picker.ts";
 import { createCheckEntry, createEntry, type MenuEntry, separateEntry } from "../components/menu-list.ts";
 import { createMenuBar } from "../components/menu-bar.ts";
 import { createPortrait } from "../components/portrait.ts";
-import { createSmiley, createTextWithSmileys, SMILEY_SIGNS } from "../components/smileys.ts";
+import { closePopover, openPopover } from "../components/popover.ts";
+import { describeSaving, type SavingHelp, type SavingStatus } from "../components/saving-status.ts";
+import { createSearchBar, type SearchBar } from "../components/search-bar.ts";
+import { createSmiley, SMILEY_SIGNS } from "../components/smileys.ts";
+import { applyTextStyle, createColorFields, createColorReference, keepStyle, readKeptStyle } from "../components/text-style.ts";
+import { Transcript, type TranscriptActions } from "../components/transcript.ts";
 import { createWindowFrame, type WindowFrame } from "../components/window-frame.ts";
-import { clearTimers, takeFirst } from "../foundation/element-lists.ts";
+import { clearTimers } from "../foundation/element-lists.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
-import { KeyedList, type KeyedEntry } from "../foundation/keyed-list.ts";
 import { translate } from "../foundation/language.ts";
+import { isSwitchedOn } from "../foundation/preferences.ts";
 import { SIGN_LIFETIME_IN_MILLISECONDS, TypingNotifier } from "../foundation/typing-notifier.ts";
 import { findBuddy, type OpenWindow, type WindowContext } from "../foundation/window-context.ts";
 
@@ -31,11 +36,11 @@ const NOTHING = 0;
 /** The distance between two neighbouring messages. */
 const ONE_POSITION = 1;
 
-/** The window follows new messages when it is at most this far from the end, in pixels. */
-const FOLLOWING_DISTANCE = 40;
-
 /** The unfinished message is kept after this pause. */
 const DRAFT_PAUSE_IN_MILLISECONDS = 500;
+
+/** So many emoji are offered at once for a reaction. */
+const QUICK_REACTION_COUNT = 6;
 
 /** The counter appears when this many characters are typed. */
 const COUNTER_START = 900;
@@ -43,68 +48,11 @@ const COUNTER_START = 900;
 /** Nobody types more than this. */
 const LONGEST_TEXT = 16_384;
 
-/** Shows the time as in the original messenger. */
-const TIME_FORMAT = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" });
-
-/** Shows the day above its messages. */
-const DAY_FORMAT = new Intl.DateTimeFormat("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
-
-/** Explains the small block beside each message. */
-const STATE_HINTS: Readonly<Record<MessageState, string>> = {
-  waiting: "Sealed. Waiting for a place on Incordex.",
-  posted: "Sealed. On its way into the next block.",
-  permanent: "Sealed and saved forever in Incordex block {height}.",
-};
-
 /** The dots behind the sign that somebody types. */
 const TYPING_DOTS: readonly string[] = ["first", "second", "third"];
 
 /** The switches for the look of a message. */
 type StyleSwitch = "isBold" | "isItalic" | "isUnderlined";
-
-/**
- * Names a text color. The style sheet has a version of each color for both themes.
- *
- * @param colorIndex The position of the color in the list of colors.
- * @returns The color for a style.
- */
-function createColorReference(colorIndex: number): string {
-
-  // The numbers in the style sheet are the same.
-  return `var(--text-color-${colorIndex})`;
-}
-
-/**
- * Applies the look of a message to an element.
- *
- * @param element The element.
- * @param style The look.
- * @returns Nothing.
- */
-function applyStyle(element: HTMLElement, style: TextStyle): void {
-
-  // Set the weight.
-  element.style.fontWeight = style.isBold ? "bold" : "normal";
-
-  // Set the slant.
-  element.style.fontStyle = style.isItalic ? "italic" : "normal";
-
-  // Set the line.
-  element.style.textDecoration = style.isUnderlined ? "underline" : "none";
-
-  // Set the color, which was checked when the message arrived.
-  element.style.color = createColorReference(style.colorIndex);
-}
-
-/**
- * Leaves a line as it is.
- *
- * @returns Nothing.
- */
-function keepLine(): void {
-
-  // A day never changes.
-}
 
 /**
  * Copies a text.
@@ -119,47 +67,6 @@ function copyText(text: string): void {
     .writeText(text)
     .then(() => showToast(translate("Copied")))
     .catch(() => showToast(translate("The system does not allow copying. Please mark the text and use the keyboard.")));
-}
-
-/**
- * Shows where a message is.
- *
- * @param line The line of the message.
- * @param view The message.
- * @returns Nothing.
- */
-function showPlace(line: HTMLElement, view: MessageView): void {
-
-  // Name the block of a permanent message.
-  const stateHint = view.state === "permanent" ? translate(STATE_HINTS.permanent, { height: String(view.blockHeight) }) : translate(STATE_HINTS[view.state]);
-
-  // Each line has one sign.
-  const placeElement = takeFirst(line.querySelectorAll<HTMLElement>(".place"));
-
-  // Show the state.
-  if (placeElement.isPresent) {
-
-    // The style sheet draws it.
-    placeElement.value.className = `place place-${view.state}`;
-
-    // Explain it under the mouse.
-    placeElement.value.title = stateHint;
-
-    // Explain it to screen readers.
-    placeElement.value.setAttribute("aria-label", stateHint);
-  }
-}
-
-/**
- * Names the day of a message.
- *
- * @param view The message.
- * @returns The day in words.
- */
-function describeDay(view: MessageView): string {
-
-  // Use the calendar of this computer.
-  return DAY_FORMAT.format(view.message.sentAt);
 }
 
 /**
@@ -181,9 +88,6 @@ class ConversationWindow implements OpenWindow {
 
   /** The frame. */
   private readonly frame: WindowFrame;
-
-  /** The messages. */
-  private readonly transcript = createElement("div", { className: "transcript", identifier: "transcript", attributes: { role: "log", "aria-label": translate("Messages"), tabindex: "0" } });
 
   /** The line about the buddy. */
   private readonly buddyLine = createElement("div", { className: "buddy-line", identifier: "buddy-line", attributes: { role: "status" } });
@@ -213,17 +117,35 @@ class ConversationWindow implements OpenWindow {
   /** The line about Incordex. */
   private readonly statusLine = createElement("div", { className: "status-line", identifier: "status-line", attributes: { role: "status" } });
 
+  /** What the status line shows, so that it is not drawn without need. */
+  private shownStatus = NO_TEXT;
+
+  /** The message that the next one answers. */
+  private repliedView: Optional<MessageView> = ABSENT;
+
+  /** The line above the text field while the person answers a message. */
+  private readonly replyBar = createElement("div", { className: "reply-bar", identifier: "reply-bar" });
+
+  /** The messages. */
+  private readonly transcript: Transcript;
+
+  /** Looks for words. */
+  private readonly searchBar: SearchBar;
+
+  /** What is known about Incordex. */
+  private archiveState: ArchiveState = "searching";
+
+  /** The picture of the person at this computer. */
+  private ownPictureName = NO_TEXT;
+
+  /** Whether there are more messages in the past. */
+  private hasEarlierMessages = false;
+
   /** The buttons below the text field. */
   private readonly toolbar = createElement("div", { className: "picture-row message-toolbar", identifier: "message-toolbar" });
 
-  /** The list of faces. */
-  private readonly smileyList = createElement("details", { className: "smiley-menu", identifier: "smiley-menu" });
-
   /** The look of the next message. */
-  private style: TextStyle = PLAIN_STYLE;
-
-  /** The visible messages and days. */
-  private readonly lineList = new KeyedList(this.transcript);
+  private style: TextStyle = readKeptStyle();
 
   /** Tells how long the unfinished message is. */
   private readonly lengthElement = createElement("div", { className: "length-line", identifier: "length-line", attributes: { role: "status" } });
@@ -262,8 +184,18 @@ class ConversationWindow implements OpenWindow {
     // Name the window.
     this.frame.changeTitle(translate("{name} - Instant Message", { name: context.screenName }));
 
-    // Fill the list of faces.
-    this.smileyList.append(createElement("summary", { className: "format-button", hint: translate("Insert a smiley") }, [createSmiley(readElement(SMILEY_SIGNS, NOTHING))]), createElement("div", { className: "smiley-grid" }, this.createSmileyButtons()));
+    // Create the messages.
+    this.transcript = new Transcript(this.createActions());
+
+    // The search works on the messages.
+    this.searchBar = createSearchBar({
+      search: (query) => this.transcript.search(query),
+      showResult: (resultNumber) => this.transcript.showResult(resultNumber),
+      goToDay: (moment) => this.transcript.goToDay(moment),
+    });
+
+    // Nobody answers anything at first.
+    this.replyBar.hidden = true;
 
     // The buddy may see that the person types.
     this.typingNotifier = new TypingNotifier((isTyping) => context.sendCommand({ kind: "typing", screenName: context.screenName, isTyping }));
@@ -281,8 +213,10 @@ class ConversationWindow implements OpenWindow {
     this.frame.replaceContent([
       this.createMenu(),
       createElement("div", { className: "buddy-head", identifier: "buddy-head" }, [this.portraitPlace, createElement("div", { className: "head-words" }, [this.nameLine, this.buddyLine])]),
-      this.transcript,
+      this.searchBar.element,
+      this.transcript.element,
       this.createFormatBar(),
+      this.replyBar,
       this.inputArea,
       this.lengthElement,
       this.toolbar,
@@ -291,6 +225,12 @@ class ConversationWindow implements OpenWindow {
 
     // Ask for the messages.
     context.sendCommand({ kind: "open-conversation", screenName: context.screenName });
+
+    // The look of the last message comes back.
+    applyTextStyle(this.inputArea, this.style);
+
+    // The usual keys look for words.
+    document.addEventListener("keydown", (keyboardEvent) => this.handleWindowKey(keyboardEvent));
 
     // Start to write at once.
     this.inputArea.focus();
@@ -320,8 +260,14 @@ class ConversationWindow implements OpenWindow {
       // Show the messages.
       this.showDraft(event.draft);
 
+      // Remember the messages.
+      this.messages = event.messages;
+
+      // The past can be longer.
+      this.hasEarlierMessages = event.hasEarlierMessages;
+
       // Show the lines.
-      this.showMessages(event.messages);
+      this.showChat();
     }
 
     // Somebody wrote into this window.
@@ -360,6 +306,12 @@ class ConversationWindow implements OpenWindow {
     // The own name stands in front of own messages.
     this.ownName = snapshot.self.screenName;
 
+    // So does the own picture.
+    this.ownPictureName = snapshot.self.pictureName;
+
+    // It explains why messages wait.
+    this.archiveState = snapshot.archive.state;
+
     // Find the buddy.
     this.buddy = findBuddy(snapshot, this.context.screenName);
 
@@ -377,7 +329,187 @@ class ConversationWindow implements OpenWindow {
     }
 
     // The names may have changed.
-    this.drawTranscript();
+    this.showChat();
+  }
+
+  /**
+   * Shows the messages and how they are saved.
+   *
+   * @returns Nothing.
+   */
+  private showChat(): void {
+
+    // Use the spelling of the buddy list.
+    const [buddyName, buddyPictureName] = this.buddy.isPresent ? [this.buddy.value.screenName, this.buddy.value.pictureName] : [this.context.screenName, NO_TEXT];
+
+    // Draw what is different.
+    this.transcript.showMessages(this.messages, { ownName: this.ownName, ownPictureName: this.ownPictureName, buddyName, buddyPictureName }, this.hasEarlierMessages);
+
+    // New messages can contain the words of the search.
+    this.searchBar.refresh();
+
+    // The buddy is known right after the window has opened.
+    if (this.buddy.isPresent) {
+
+      // Say whether everything is saved.
+      this.showStatus(describeSaving(this.messages, this.buddy.value, this.archiveState));
+    }
+  }
+
+  /**
+   * Shows how the chat is saved, and offers help.
+   *
+   * @param status The line.
+   * @returns Nothing.
+   */
+  private showStatus(status: SavingStatus): void {
+
+    // Drawing it again would lose the keyboard.
+    if (status.text !== this.shownStatus) {
+
+      // Remember the words.
+      this.shownStatus = status.text;
+
+      // Show the words with their button.
+      this.statusLine.replaceChildren(document.createTextNode(status.text), ...this.createHelpButtons(status.help));
+    }
+  }
+
+  /**
+   * Creates the button that helps with waiting messages.
+   *
+   * @param help What helps.
+   * @returns The button in a list, or an empty list.
+   */
+  private createHelpButtons(help: SavingHelp): readonly Node[] {
+
+    // Every kind of help has its own window.
+    switch (help) {
+      case "none":
+        return [];
+      case "postage":
+        return [createButton({ className: "link-button status-help", text: translate("Get Postage") }, () => this.context.openWindow({ view: "saving", screenName: NO_TEXT }))];
+      case "key":
+        return [createButton({ className: "link-button status-help", text: translate("Get Info") }, () => this.context.openWindow({ view: "buddy-info", screenName: this.context.screenName }))];
+    }
+  }
+
+  /**
+   * Lists what the messages can ask for.
+   *
+   * @returns The actions.
+   */
+  private createActions(): TranscriptActions {
+
+    // Every action is about the same buddy.
+    const { screenName } = this.context;
+
+    // The desk does the work.
+    return {
+      openLink: (address) => this.context.sendCommand({ kind: "open-link", address }),
+      listEntries: (view) => this.listMessageEntries(view),
+      startReply: (view) => this.startReply(view),
+      offerReactions: (view, anchor) => this.offerReactions(view, anchor),
+      react: (view, emoji) => this.context.sendCommand({ kind: "react", screenName, reference: view.message.identifier, emoji }),
+      showHistory: () => this.context.sendCommand({ kind: "show-history", screenName }),
+      noteReading: () => this.context.sendCommand({ kind: "mark-read", screenName, isBuddyTold: isSwitchedOn("readSigns") }),
+    };
+  }
+
+  /**
+   * Offers emoji for a message.
+   *
+   * @param view The message.
+   * @param anchor The element beside which they appear.
+   * @returns Nothing.
+   */
+  private offerReactions(view: MessageView, anchor: Element): void {
+
+    /**
+     * Sends the chosen emoji.
+     *
+     * @param emoji The emoji.
+     * @returns Nothing.
+     */
+    const sendReaction = (emoji: string): void => {
+
+      // The choice is made.
+      closePopover();
+
+      // Offer it first the next time.
+      rememberEmoji(emoji);
+
+      // Send it.
+      this.context.sendCommand({ kind: "react", screenName: this.context.screenName, reference: view.message.identifier, emoji });
+    };
+
+    // Show the usual ones, and a way to all others.
+    openPopover(anchor, translate("React"), [
+      createElement("div", { className: "reaction-row" }, [
+        ...createEmojiRow(readRecentEmoji().slice(NOTHING, QUICK_REACTION_COUNT), sendReaction),
+        createButton({ className: "emoji-button", text: "…", hint: translate("All emoji") }, () => openPopover(anchor, translate("All emoji"), [createEmojiPicker(sendReaction)])),
+      ]),
+    ]);
+  }
+
+  /**
+   * Starts an answer to a message.
+   *
+   * @param view The message.
+   * @returns Nothing.
+   */
+  private startReply(view: MessageView): void {
+
+    // The next message belongs to it.
+    this.repliedView = createPresent(view);
+
+    // Show it above the text field.
+    this.replyBar.replaceChildren(
+      createElement("span", { className: "reply-text", text: this.transcript.quoteMessage(view.message.identifier) }),
+      createButton({ className: "format-button", identifier: "cancel-reply", text: "✕", hint: translate("Do not reply") }, () => this.endReply()),
+    );
+
+    // Make room for it.
+    this.replyBar.hidden = false;
+
+    // Write the answer.
+    this.inputArea.focus();
+  }
+
+  /**
+   * Ends an answer.
+   *
+   * @returns Nothing.
+   */
+  private endReply(): void {
+
+    // The next message is an ordinary one.
+    this.repliedView = ABSENT;
+
+    // The line is not needed any more.
+    this.replyBar.hidden = true;
+
+    // Go on writing.
+    this.inputArea.focus();
+  }
+
+  /**
+   * Reacts to keys that count everywhere in the window.
+   *
+   * @param keyboardEvent The key.
+   * @returns Nothing.
+   */
+  private handleWindowKey(keyboardEvent: KeyboardEvent): void {
+
+    // This key means "find" in every program.
+    if ((keyboardEvent.ctrlKey || keyboardEvent.metaKey) && keyboardEvent.key.toLowerCase() === "f") {
+
+      // The web view has a search of its own that finds buttons too.
+      keyboardEvent.preventDefault();
+
+      // Open the search.
+      this.searchBar.open();
+    }
   }
 
   /**
@@ -526,147 +658,6 @@ class ConversationWindow implements OpenWindow {
   }
 
   /**
-   * Shows messages.
-   *
-   * @param messages The messages.
-   * @returns Nothing.
-   */
-  private showMessages(messages: readonly MessageView[]): void {
-
-    // Keep them for the next drawing.
-    this.messages = messages;
-
-    // Draw them.
-    this.drawTranscript();
-  }
-
-  /**
-   * Draws all messages.
-   *
-   * @returns Nothing.
-   */
-  private drawTranscript(): void {
-
-    // People who read old messages stay where they are.
-    const isFollowing = this.transcript.scrollHeight - this.transcript.scrollTop - this.transcript.clientHeight < FOLLOWING_DISTANCE;
-
-    // Draw everything, which is fast enough for this number of messages.
-    this.lineList.showEntries(this.createLines());
-
-    // Show the newest message.
-    if (isFollowing) {
-
-      // Go to the end.
-      this.transcript.scrollTop = this.transcript.scrollHeight;
-    }
-
-    // Describe the whole chat.
-    this.statusLine.textContent = this.describeSaving();
-  }
-
-  /**
-   * Describes how much of the chat is saved.
-   *
-   * @returns The line.
-   */
-  private describeSaving(): string {
-
-    // Count the messages that nothing can remove any more.
-    const permanentCount = this.countPermanentMessages();
-
-    // An empty chat needs an explanation.
-    return this.messages.length === NOTHING ? translate("Only the two of you can read this chat.") : translate("Only the two of you can read this chat. {saved} of {count} messages saved forever.", { saved: String(permanentCount), count: String(this.messages.length) });
-  }
-
-  /**
-   * Counts the permanent messages.
-   *
-   * @returns The number of messages.
-   */
-  private countPermanentMessages(): number {
-
-    // Each message knows its place.
-    return this.messages.filter((view) => view.state === "permanent").length;
-  }
-
-  /**
-   * Draws the lines of all messages.
-   *
-   * @returns The lines.
-   */
-  private createLines(): readonly KeyedEntry[] {
-
-    // A new day gets a line of its own.
-    return this.messages.flatMap((view, position) => [...this.createDayLine(view, position), this.describeLine(view)]);
-  }
-
-  /**
-   * Draws the line above the first message of a day.
-   *
-   * @param view The message.
-   * @param position The position of the message.
-   * @returns A list with the line, or an empty list.
-   */
-  private createDayLine(view: MessageView, position: number): readonly KeyedEntry[] {
-
-    // Name the day.
-    const day = describeDay(view);
-
-    // Compare it with the message before.
-    const isNewDay = position === NOTHING || describeDay(readElement(this.messages, position - ONE_POSITION)) !== day;
-
-    // Most messages need no line.
-    return isNewDay ? [{ key: day, version: day, createLine: () => createElement("div", { className: "day-line", text: day, attributes: { "data-day": day } }), refreshLine: keepLine }] : [];
-  }
-
-  /**
-   * Describes a message for the list. Its sign changes without a new line, so that marked text stays marked.
-   *
-   * @param view The message.
-   * @returns The line.
-   */
-  private describeLine(view: MessageView): KeyedEntry {
-
-    // Use the spelling of the buddy list.
-    const writerName = view.isOwn ? this.ownName : this.buddy.isPresent ? this.buddy.value.screenName : this.context.screenName;
-
-    // The words never change afterwards.
-    return { key: view.message.identifier, version: writerName, createLine: () => this.createLine(view, writerName), refreshLine: (line) => showPlace(line, view) };
-  }
-
-  /**
-   * Draws a message.
-   *
-   * @param view The message.
-   * @param writerName The name in front of the words.
-   * @returns The line.
-   */
-  private createLine(view: MessageView, writerName: string): HTMLElement {
-
-    // The words have the look that the writer chose.
-    const words = createElement("span", { className: "message-words" }, createTextWithSmileys(view.message.text));
-
-    // Apply the look.
-    applyStyle(words, view.message.style);
-
-    // The small block shows where the message is.
-    const line = createElement("div", { className: "message", attributes: { "data-message-id": view.message.identifier } }, [
-      createElement("span", { className: "place", attributes: { role: "img" } }),
-      createElement("span", { className: view.isOwn ? "own-name" : "buddy-name", text: writerName }, [
-        createElement("span", { className: "message-time", text: ` (${TIME_FORMAT.format(view.message.sentAt)})` }),
-        document.createTextNode(": "),
-      ]),
-      words,
-    ]);
-
-    // The right mouse button offers what one can do with a message.
-    attachContextMenu(line, () => this.listMessageEntries(view));
-
-    // Return the finished line.
-    return line;
-  }
-
-  /**
    * Lists what one can do with a message.
    *
    * @param view The message.
@@ -680,7 +671,9 @@ class ConversationWindow implements OpenWindow {
     // Offer the marked text only when there is some.
     return [
       ...(markedText === NO_TEXT ? [] : [createEntry(translate("Copy Marked Text"), () => copyText(markedText))]),
-      createEntry(translate("Copy Message"), () => copyText(view.message.text)),
+      createEntry(translate("Reply"), () => this.startReply(view)),
+      createEntry(translate("React..."), () => this.offerReactions(view, this.inputArea)),
+      separateEntry(createEntry(translate("Copy Message"), () => copyText(view.message.text))),
       separateEntry(createEntry(translate("Get Buddy Info"), () => this.context.openWindow({ view: "buddy-info", screenName: this.context.screenName }))),
     ];
   }
@@ -828,8 +821,22 @@ class ConversationWindow implements OpenWindow {
 
     // The words are the ones that everybody remembers.
     return createMenuBar([
-      { label: translate("File"), createEntries: () => [createEntry(translate("Close"), this.context.closeWindow)] },
-      { label: translate("View"), createEntries: () => [createCheckEntry(translate("Times"), !this.transcript.classList.contains("without-times"), () => this.toggleTimes())] },
+      {
+        label: translate("File"),
+        createEntries: () => [
+          createEntry(translate("Save as Text..."), () => this.askSaving("text")),
+          createEntry(translate("Save as Page..."), () => this.askSaving("page")),
+          createEntry(translate("Print..."), () => print()),
+          separateEntry(createEntry(translate("Close"), this.context.closeWindow)),
+        ],
+      },
+      {
+        label: translate("View"),
+        createEntries: () => [
+          createEntry(translate("Search..."), () => this.searchBar.open()),
+          createCheckEntry(translate("Times"), this.transcript.hasTimes(), () => this.transcript.toggleTimes()),
+        ],
+      },
       {
         label: translate("People"),
         createEntries: () => [
@@ -842,55 +849,47 @@ class ConversationWindow implements OpenWindow {
   }
 
   /**
-   * Shows or hides the times.
-   *
-   * @returns Nothing.
-   */
-  private toggleTimes(): void {
-
-    // The style sheet hides them.
-    this.transcript.classList.toggle("without-times");
-  }
-
-  /**
    * Creates the bar for the look of the next message.
    *
    * @returns The bar.
    */
   private createFormatBar(): HTMLElement {
 
-    // The native control shows the colors in a list.
-    const colorSelect = createElement("select", { className: "color-select", identifier: "color-select", hint: translate("Text color"), attributes: { name: "color-select", "aria-label": translate("Text color") } }, this.createColorOptions());
+    // The letter shows the present color.
+    const colorButton = createButton({ className: "format-button color-button", identifier: "color-button", text: "A", hint: translate("Text color"), attributes: { "aria-label": translate("Text color") } }, () =>
+      openPopover(colorButton, translate("Text color"), [
+        createColorFields(this.style.colorIndex, (colorIndex) => {
 
-    // Use the chosen color.
-    colorSelect.addEventListener("change", () => {
+          // The choice is made.
+          closePopover();
 
-      // Change the next message.
-      this.changeStyle({ colorIndex: Number(colorSelect.value) });
+          // Change the next message.
+          this.changeStyle({ colorIndex });
 
-      // Show the color in the control.
-      colorSelect.style.color = createColorReference(this.style.colorIndex);
-    });
+          // Show the color in the button.
+          colorButton.style.color = createColorReference(colorIndex);
+        }),
+      ]),
+    );
+
+    // Start with the color of the last message.
+    colorButton.style.color = createColorReference(this.style.colorIndex);
+
+    // Two lists offer signs.
+    const smileyButton = createButton({ className: "format-button", identifier: "smiley-button", hint: translate("Insert a smiley") }, () => openPopover(smileyButton, translate("Insert a smiley"), [this.createSmileyGrid()]), [createSmiley(readElement(SMILEY_SIGNS, NOTHING))]);
+
+    // The second list is much longer.
+    const emojiButton = createButton({ className: "format-button", identifier: "emoji-button", text: "🐱", hint: translate("Insert an emoji") }, () => openPopover(emojiButton, translate("Insert an emoji"), [createEmojiPicker((sign) => this.insertSign(sign))]));
 
     // The three switches come first.
     return createElement("div", { className: "format-bar", identifier: "format-bar" }, [
-      colorSelect,
+      colorButton,
       this.createStyleButton("isBold", "bold", "B", translate("Bold")),
       this.createStyleButton("isItalic", "italic", "I", translate("Italic")),
       this.createStyleButton("isUnderlined", "underlined", "U", translate("Underlined")),
-      this.smileyList,
+      smileyButton,
+      emojiButton,
     ]);
-  }
-
-  /**
-   * Creates the entries of the color list.
-   *
-   * @returns The entries.
-   */
-  private createColorOptions(): readonly HTMLElement[] {
-
-    // Each entry has its own color.
-    return TEXT_COLORS.map((_color, position) => createElement("option", { text: "■ A", attributes: { value: String(position), style: `color:${createColorReference(position)}` } }));
   }
 
   /**
@@ -905,7 +904,7 @@ class ConversationWindow implements OpenWindow {
   private createStyleButton(styleSwitch: StyleSwitch, styleName: string, letter: string, hint: string): HTMLButtonElement {
 
     // The button stays down while the switch is on.
-    const styleButton = createButton({ className: `format-button format-${styleName}`, identifier: `${styleName}-button`, text: letter, hint, attributes: { "aria-pressed": "false" } }, () => {
+    const styleButton = createButton({ className: `format-button format-${styleName}`, identifier: `${styleName}-button`, text: letter, hint, attributes: { "aria-pressed": String(this.style[styleSwitch]) } }, () => {
 
       // Turn the switch.
       this.changeStyle({ [styleSwitch]: !this.style[styleSwitch] });
@@ -919,14 +918,18 @@ class ConversationWindow implements OpenWindow {
   }
 
   /**
-   * Creates a button for each face.
+   * Draws the faces of the nineties.
    *
-   * @returns The buttons.
+   * @returns The grid.
    */
-  private createSmileyButtons(): readonly HTMLElement[] {
+  private createSmileyGrid(): HTMLElement {
 
     // A click writes the sign.
-    return SMILEY_SIGNS.map((sign) => createButton({ className: "smiley-button", hint: sign, attributes: { "data-sign": sign } }, () => this.insertSmiley(sign), [createSmiley(sign)]));
+    return createElement(
+      "div",
+      { className: "smiley-grid" },
+      SMILEY_SIGNS.map((sign) => createButton({ className: "smiley-button", hint: sign, attributes: { "data-sign": sign } }, () => this.insertSign(sign), [createSmiley(sign)])),
+    );
   }
 
   /**
@@ -935,16 +938,31 @@ class ConversationWindow implements OpenWindow {
    * @param sign The sign.
    * @returns Nothing.
    */
-  private insertSmiley(sign: string): void {
+  private insertSign(sign: string): void {
+
+    // The choice is made.
+    closePopover();
 
     // Write at the position of the cursor.
     this.inputArea.setRangeText(sign, this.inputArea.selectionStart, this.inputArea.selectionEnd, "end");
 
-    // Close the list.
-    this.smileyList.open = false;
+    // Keep it like typed words.
+    this.noteTyping();
 
     // Go on writing.
     this.inputArea.focus();
+  }
+
+  /**
+   * Asks before a chat becomes a file, because the file is not sealed.
+   *
+   * @param format The kind of file.
+   * @returns Nothing.
+   */
+  private askSaving(format: "text" | "page"): void {
+
+    // The person has to know what changes.
+    askFirst(translate("Save this chat as a file in your downloads? Everybody who can open the file can read it."), translate("Save"), () => this.context.sendCommand({ kind: "save-chat", screenName: this.context.screenName, format }));
   }
 
   /**
@@ -958,8 +976,11 @@ class ConversationWindow implements OpenWindow {
     // Keep the rest.
     this.style = { ...this.style, ...change };
 
+    // The next chat starts with it too.
+    keepStyle(this.style);
+
     // Show the look while writing.
-    applyStyle(this.inputArea, this.style);
+    applyTextStyle(this.inputArea, this.style);
 
     // Go on writing.
     this.inputArea.focus();
@@ -992,8 +1013,8 @@ class ConversationWindow implements OpenWindow {
    */
   private sendTexts(texts: readonly string[]): void {
 
-    // Every part is a message of its own.
-    texts.forEach((text) => this.context.sendCommand({ kind: "send-message", screenName: this.context.screenName, text, style: this.style }));
+    // Every part is a message of its own, and the first one can answer another message.
+    texts.forEach((text, position) => this.context.sendCommand({ kind: "send-message", screenName: this.context.screenName, text, style: this.style, reference: position === NOTHING && this.repliedView.isPresent ? this.repliedView.value.message.identifier : NO_TEXT }));
   }
 
   /**
@@ -1011,6 +1032,12 @@ class ConversationWindow implements OpenWindow {
 
       // Seal, send and save.
       this.sendTexts(texts);
+
+      // The answer is given.
+      this.endReply();
+
+      // The person has seen the news.
+      this.transcript.forgetNewLine();
 
       // Make room for the next message.
       this.inputArea.value = NO_TEXT;

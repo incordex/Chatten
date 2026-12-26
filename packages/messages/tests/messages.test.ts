@@ -13,6 +13,9 @@ const DECORATED_MESSAGE: ChatMessage = createChatMessage("Grüße 🐱 :-)", { i
 /** The start of a page without its last byte. */
 const PAGE_START = 0;
 
+/** The number of bytes with the version of a page. */
+const VERSION_LENGTH = 4;
+
 /** The position in front of the last byte. */
 const BEFORE_LAST_BYTE = -1;
 
@@ -24,6 +27,22 @@ test("a page keeps every detail of its messages", () => {
 
   // Write and read.
   expect(decodeMessagePage(encodeMessagePage(messages))).toEqual(messages);
+});
+
+// Older versions of Chatten can only read the first format.
+test("only pages with special messages use the second format", () => {
+
+  // An answer refers to another message.
+  const answer = createChatMessage("yes!", PLAIN_STYLE, { kind: "text", reference: DECORATED_MESSAGE.identifier, details: "" });
+
+  // An ordinary page still starts with the first version.
+  expect(Array.from(encodeMessagePage([DECORATED_MESSAGE]).slice(PAGE_START, VERSION_LENGTH)).join("")).toBe("1000");
+
+  // The other one starts with the second version.
+  expect(Array.from(encodeMessagePage([DECORATED_MESSAGE, answer]).slice(PAGE_START, VERSION_LENGTH)).join("")).toBe("2000");
+
+  // Nothing gets lost.
+  expect(decodeMessagePage(encodeMessagePage([DECORATED_MESSAGE, answer]))).toEqual([DECORATED_MESSAGE, answer]);
 });
 
 // Pages come from other people, so they can be broken.

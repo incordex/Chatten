@@ -6,7 +6,7 @@
  */
 
 // The names, the keys and the whispers.
-import { NO_BLOCK, NO_GROUP, type StoredContact } from "@chatten/account-store";
+import { NO_BLOCK, NO_GROUP, type StoredContact, type StoredMessage } from "@chatten/account-store";
 import type { Chime, TextValues } from "@chatten/desk-protocol";
 import { areKeyCardsEqual, decodeKeyCard, encodeKeyCard, type Identity, type KeyCard } from "@chatten/identity";
 import { normalizeScreenName } from "@chatten/irc-client";
@@ -19,11 +19,12 @@ import {
   type FrameKind,
   openWhisper,
   type PersonStatus,
+  type ReceiptWhisper,
   sealWhisper,
   type StatusWhisper,
   type WhisperContent,
 } from "@chatten/whisper";
-import { ABSENT, createPresent, DecodingError, lookUp, type Optional } from "@incordex/primitives";
+import { ABSENT, createPresent, DecodingError, findFirst, lookUp, type Optional } from "@incordex/primitives";
 import type { ContactBook } from "./contact-book.ts";
 import { computePictureName, NO_PICTURE_NAME } from "./picture-name.ts";
 import { selectWaitingMessages } from "./postman.ts";
@@ -40,6 +41,12 @@ const EMPTY_LENGTH = 0;
  * and a picture must not hold up the messages behind it.
  */
 const PICTURE_PAUSE_IN_MILLISECONDS = 700;
+
+/** Receipts wait this long, so that several messages share one. */
+const RECEIPT_PAUSE_IN_MILLISECONDS = 400;
+
+/** No message at all. */
+const NO_IDENTIFIER = "";
 
 /** The time before the first picture. */
 const LONG_AGO = 0;
@@ -71,6 +78,18 @@ export interface CourierListener {
 
 /** Sends a line of text to somebody. */
 export type NoticeSender = (accountName: string, text: string) => void;
+
+/**
+ * Lists the messages that people can see as lines.
+ *
+ * @param messages The messages.
+ * @returns Their identifiers.
+ */
+function listVisibleIdentifiers(messages: readonly StoredMessage[]): readonly string[] {
+
+  // A reaction belongs to another line.
+  return messages.flatMap(({ message }) => (message.kind === "reaction" ? [] : [message.identifier]));
+}
 
 /**
  * Reads a key card from another person.
@@ -134,6 +153,9 @@ export class Courier {
 
   /** The lines of pictures that have not left yet. */
   private readonly pictureTimers = new Set<NodeJS.Timeout>();
+
+  /** The receipts that wait, by buddy. */
+  private readonly receiptTimers = new Map<string, NodeJS.Timeout>();
 
   /** When the next line of a picture may leave. */
   private nextPictureLineAt = LONG_AGO;
@@ -659,6 +681,9 @@ export class Courier {
 
     // The picture is less urgent.
     this.sendPictureName(contact.screenName);
+
+    // The buddy may have missed the last receipt.
+    this.scheduleReceipt(normalizeScreenName(contact.screenName));
   }
 
   /**
@@ -738,6 +763,9 @@ export class Courier {
       case "message":
         this.processMessage(accountName, card, content.message);
         break;
+      case "receipt":
+        this.processReceipt(accountName, content);
+        break;
       case "status":
         this.processStatus(accountName, content);
         break;
@@ -795,11 +823,146 @@ export class Courier {
     const newMessages = this.contactBook.addMessages(accountName, [{ message, isOwn: false, blockHeight: NO_BLOCK }]);
 
     // Repeated messages make no sound.
-    if (newMessages.length > EMPTY_LENGTH) {
+    this.processNewMessages(accountName, newMessages);
+  }
 
-      // Open the window.
+  /**
+   * Goes on after messages of a buddy have arrived, over IRC or from Incordex.
+   *
+   * @param accountName The buddy.
+   * @param newMessages The messages that were not known before.
+   * @returns Nothing.
+   */
+  processNewMessages(accountName: string, newMessages: readonly StoredMessage[]): void {
+
+    // Reactions are quiet.
+    const visibleIdentifiers = listVisibleIdentifiers(newMessages);
+
+    // Remember what the person has not seen yet.
+    if (visibleIdentifiers.length > EMPTY_LENGTH) {
+
+      // Keep the identifiers.
+      this.contactBook.changeContact(accountName, (contact) => ({ ...contact, unreadIdentifiers: [...contact.unreadIdentifiers, ...visibleIdentifiers] }));
+
+      // Open the window and ring the bell.
       this.listener.handleArrival(accountName);
     }
+
+    // The writer wants to know.
+    this.scheduleReceipt(accountName);
+  }
+
+  /**
+   * Notes that the person has seen a chat.
+   *
+   * @param screenName The buddy.
+   * @param isBuddyTold Whether the buddy may know.
+   * @returns Nothing.
+   */
+  noteReading(screenName: string, isBuddyTold: boolean): void {
+
+    // The newest message of the buddy counts for all before.
+    const newestIdentifier = this.findNewestMessage(screenName);
+
+    // Nothing is unread any more.
+    this.contactBook.changeContact(screenName, (contact) => ({ ...contact, unreadIdentifiers: [], reportedIdentifier: isBuddyTold ? newestIdentifier : contact.reportedIdentifier }));
+
+    // Tell the buddy.
+    this.scheduleReceipt(normalizeScreenName(screenName));
+  }
+
+  /**
+   * Finds the newest message of a buddy.
+   *
+   * @param screenName The buddy.
+   * @returns Its identifier, or an empty text.
+   */
+  private findNewestMessage(screenName: string): string {
+
+    // Look for the buddy.
+    const contact = this.contactBook.findContact(screenName);
+
+    // Look from the end.
+    const newestMessage = contact.isPresent ? findFirst(contact.value.messages.toReversed(), (storedMessage) => !storedMessage.isOwn) : ABSENT;
+
+    // A new buddy has not written yet.
+    return newestMessage.isPresent ? newestMessage.value.message.identifier : NO_IDENTIFIER;
+  }
+
+  /**
+   * Sends a receipt soon. Several messages share one.
+   *
+   * @param accountName The buddy.
+   * @returns Nothing.
+   */
+  private scheduleReceipt(accountName: string): void {
+
+    // One timer for each buddy is enough.
+    if (!this.receiptTimers.has(accountName)) {
+
+      // Wait for more messages.
+      this.receiptTimers.set(
+        accountName,
+        setTimeout(() => {
+
+          // The next message needs a new timer.
+          this.receiptTimers.delete(accountName);
+
+          // Tell how far everything has come.
+          this.sendReceipt(accountName);
+        }, RECEIPT_PAUSE_IN_MILLISECONDS),
+      );
+    }
+  }
+
+  /**
+   * Sends a receipt.
+   *
+   * @param accountName The buddy.
+   * @returns Nothing.
+   */
+  private sendReceipt(accountName: string): void {
+
+    // Look for the buddy.
+    const contact = this.contactBook.findContact(accountName);
+
+    // Read what has arrived.
+    const deliveredIdentifier = this.findNewestMessage(accountName);
+
+    // Without a message, there is nothing to tell.
+    if (contact.isPresent && deliveredIdentifier !== NO_IDENTIFIER) {
+
+      // Only the buddy can read it.
+      this.sendWhisper(accountName, { kind: "receipt", deliveredIdentifier, readIdentifier: contact.value.reportedIdentifier });
+    }
+  }
+
+  /**
+   * Notes how far the own messages have come.
+   *
+   * @param accountName The buddy.
+   * @param receipt The receipt.
+   * @returns Nothing.
+   */
+  private processReceipt(accountName: string, receipt: ReceiptWhisper): void {
+
+    // Strangers have no chat.
+    if (this.contactBook.findContact(accountName).isPresent) {
+
+      // The window shows it beside the messages.
+      this.contactBook.changeContact(accountName, (contact) => ({ ...contact, deliveredIdentifier: receipt.deliveredIdentifier, readIdentifier: receipt.readIdentifier }));
+    }
+  }
+
+  /**
+   * Stops all receipts that wait.
+   *
+   * @returns Nothing.
+   */
+  stopReceipts(): void {
+
+    // The next meeting sends them again.
+    this.receiptTimers.forEach((receiptTimer) => clearTimeout(receiptTimer));
   }
 
   /**

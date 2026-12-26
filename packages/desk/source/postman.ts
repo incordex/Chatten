@@ -69,7 +69,7 @@ export interface PostmanListener {
   readonly handleConversationChange: (screenName: string) => void;
 
   /** A buddy wrote while the person was offline. */
-  readonly handleArrival: (screenName: string) => void;
+  readonly handleNewMessages: (screenName: string, newMessages: readonly StoredMessage[]) => void;
 
   /** Something needs the attention of the person. */
   readonly handleNotice: (text: string, values: TextValues) => void;
@@ -744,7 +744,7 @@ export class Postman {
     if (newMessages.length > EMPTY_LENGTH && this.isBellOn) {
 
       // Ring the bell.
-      this.listener.handleArrival(screenName);
+      this.listener.handleNewMessages(screenName, newMessages);
     }
   }
 

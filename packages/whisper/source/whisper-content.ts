@@ -3,7 +3,7 @@
  */
 
 // Whispers use the shared binary format.
-import { type ChatMessage, encodeBoolean, encodeChatMessage, encodeText, isBuddyPicture, readBoolean, readChatMessage, readText } from "@chatten/messages";
+import { type ChatMessage, encodeBoolean, encodeChatMessage, encodeRichMessage, encodeText, isBuddyPicture, isOrdinaryMessage, readBoolean, readChatMessage, readRichMessage, readText } from "@chatten/messages";
 import { type BinaryReader, concatenateBytes, decodeCompletely, DecodingError, encodeByteString, encodeUnsigned32, encodeUnsigned64 } from "@incordex/primitives";
 
 /** The number of a message. */
@@ -26,6 +26,12 @@ const PICTURE_REQUEST_CODE = 6;
 
 /** The number of a picture. */
 const PICTURE_CODE = 7;
+
+/** The number of a message with special parts. Ordinary messages keep the first number, which every version knows. */
+const RICH_MESSAGE_CODE = 8;
+
+/** The number of a receipt. */
+const RECEIPT_CODE = 9;
 
 /** The highest warning level in percent. */
 const MAXIMUM_WARNING_LEVEL = 100;
@@ -119,8 +125,21 @@ export interface PictureWhisper {
   readonly pictureBytes: Uint8Array;
 }
 
+/** Tells how far the messages of the buddy have come. */
+export interface ReceiptWhisper {
+
+  /** Identifies this content. */
+  readonly kind: "receipt";
+
+  /** The newest message that has arrived, or an empty text. */
+  readonly deliveredIdentifier: string;
+
+  /** The newest message that the person has read and may tell about, or an empty text. */
+  readonly readIdentifier: string;
+}
+
 /** Every possible whisper. */
-export type WhisperContent = MessageWhisper | StatusWhisper | WarningWhisper | TypingWhisper | PictureNameWhisper | PictureRequestWhisper | PictureWhisper;
+export type WhisperContent = MessageWhisper | ReceiptWhisper | StatusWhisper | WarningWhisper | TypingWhisper | PictureNameWhisper | PictureRequestWhisper | PictureWhisper;
 
 /**
  * Lists the parts of an encoded whisper.
@@ -133,7 +152,11 @@ function encodeWhisperParts(content: WhisperContent): readonly Uint8Array[] {
   // Each kind of whisper has its own fields.
   switch (content.kind) {
     case "message":
-      return [encodeUnsigned32(MESSAGE_CODE), encodeChatMessage(content.message)];
+      return isOrdinaryMessage(content.message)
+        ? [encodeUnsigned32(MESSAGE_CODE), encodeChatMessage(content.message)]
+        : [encodeUnsigned32(RICH_MESSAGE_CODE), encodeRichMessage(content.message)];
+    case "receipt":
+      return [encodeUnsigned32(RECEIPT_CODE), encodeText(content.deliveredIdentifier), encodeText(content.readIdentifier)];
     case "status":
       return [
         encodeUnsigned32(STATUS_CODE),
@@ -244,6 +267,10 @@ function readWhisper(reader: BinaryReader): WhisperContent {
   switch (whisperCode) {
     case MESSAGE_CODE:
       return { kind: "message", message: readChatMessage(reader) };
+    case RICH_MESSAGE_CODE:
+      return { kind: "message", message: readRichMessage(reader) };
+    case RECEIPT_CODE:
+      return { kind: "receipt", deliveredIdentifier: readShortText(reader), readIdentifier: readShortText(reader) };
     case STATUS_CODE:
       return { kind: "status", sentAt: Number(reader.readUnsigned64()), status: readPersonStatus(reader) };
     case WARNING_CODE:

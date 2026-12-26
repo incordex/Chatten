@@ -125,7 +125,7 @@ export interface AddBuddyCommand {
 export interface PersonCommand {
 
   /** Identifies this command. */
-  readonly kind: "remove-buddy" | "block" | "unblock" | "warn" | "trust-new-key" | "open-conversation";
+  readonly kind: "remove-buddy" | "block" | "unblock" | "warn" | "trust-new-key" | "open-conversation" | "show-history";
 
   /** The screen name. */
   readonly screenName: string;
@@ -145,6 +145,61 @@ export interface SendMessageCommand {
 
   /** How the words look. */
   readonly style: TextStyle;
+
+  /** The message that this one answers, or an empty text. */
+  readonly reference: string;
+}
+
+/** Reacts to a message with an emoji, or takes the reaction back. */
+export interface ReactCommand {
+
+  /** Identifies this command. */
+  readonly kind: "react";
+
+  /** The buddy. */
+  readonly screenName: string;
+
+  /** The message. */
+  readonly reference: string;
+
+  /** The emoji, or an empty text to take the reaction back. */
+  readonly emoji: string;
+}
+
+/** Tells that the person has seen the whole chat. */
+export interface MarkReadCommand {
+
+  /** Identifies this command. */
+  readonly kind: "mark-read";
+
+  /** The buddy. */
+  readonly screenName: string;
+
+  /** Whether the buddy may know. */
+  readonly isBuddyTold: boolean;
+}
+
+/** Writes a chat into a file. */
+export interface SaveChatCommand {
+
+  /** Identifies this command. */
+  readonly kind: "save-chat";
+
+  /** The buddy. */
+  readonly screenName: string;
+
+  /** The kind of file. */
+  readonly format: "text" | "page";
+}
+
+/** Opens a page in the browser of the system. */
+export interface OpenLinkCommand {
+
+  /** Identifies this command. */
+  readonly kind: "open-link";
+
+  /** The address, which must start with http or https. */
+  readonly address: string;
 }
 
 /** Leaves the computer, or comes back. */
@@ -217,6 +272,10 @@ export type DeskCommand =
   | AddBuddyCommand
   | PersonCommand
   | SendMessageCommand
+  | ReactCommand
+  | MarkReadCommand
+  | SaveChatCommand
+  | OpenLinkCommand
   | SetAwayCommand
   | SetProfileCommand
   | SetPictureCommand

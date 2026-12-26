@@ -42,6 +42,12 @@ export interface BuddyView {
   /** The name of the picture, or an empty text. */
   readonly pictureName: string;
 
+  /** How many messages the person has not seen yet. */
+  readonly unreadCount: number;
+
+  /** When somebody wrote most recently, in milliseconds since 1970, or zero. */
+  readonly lastMessageAt: number;
+
   /** Whether messages from the buddy are dropped. */
   readonly isBlocked: boolean;
 
@@ -127,6 +133,19 @@ export interface DeskSnapshot {
   readonly settings: ServerSettings;
 }
 
+/** How far an own message has come. Older versions of Chatten send no receipts. */
+export type ReceiptState = "none" | "delivered" | "read";
+
+/** The reaction of one person. */
+export interface ReactionView {
+
+  /** The emoji. */
+  readonly emoji: string;
+
+  /** Whether the person at this computer reacted. */
+  readonly isOwn: boolean;
+}
+
 /** A message in a window. */
 export interface MessageView {
 
@@ -141,6 +160,15 @@ export interface MessageView {
 
   /** The block with the message. It is zero until the message is permanent. */
   readonly blockHeight: number;
+
+  /** How far an own message has come. */
+  readonly receipt: ReceiptState;
+
+  /** What people say to the message with an emoji. */
+  readonly reactions: readonly ReactionView[];
+
+  /** Whether the person has not seen the message yet. */
+  readonly isUnread: boolean;
 }
 
 /** Tells the whole state. */
@@ -167,6 +195,9 @@ export interface ConversationEvent {
 
   /** The message that the person has not finished yet. */
   readonly draft: string;
+
+  /** Whether there are more messages in the past. */
+  readonly hasEarlierMessages: boolean;
 }
 
 /** Something happened that deserves a sound. */

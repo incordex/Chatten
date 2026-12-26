@@ -108,6 +108,16 @@ export function followTheme(): void {
   // Another window can change the choice.
   addEventListener("storage", showTheme);
 
+  // Paper is white.
+  addEventListener("beforeprint", () => {
+
+    // Dark areas would only waste ink.
+    document.documentElement.dataset["theme"] = "light";
+  });
+
+  // Go back to the colors of the person.
+  addEventListener("afterprint", showTheme);
+
   // Some systems do not report changes of other windows, so look again when the person comes back.
   addEventListener("focus", showTheme);
 }

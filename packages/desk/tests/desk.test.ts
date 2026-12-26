@@ -48,6 +48,12 @@ const ALICE_PICTURE = encodePicture(createTestPicture(PICTURE_SIDE_LENGTH, ALICE
 /** The picture of the second person. */
 const BOB_PICTURE = encodePicture(createTestPicture(PICTURE_SIDE_LENGTH, BOB_FILLING));
 
+/** Two messages in a chat. */
+const TWO_MESSAGES = 2;
+
+/** Bob's long text, his reaction, and taking it back. */
+const WAITING_COUNT = 3;
+
 /** The length of a list with one message. */
 const ONE_MESSAGE = 1;
 
@@ -339,7 +345,7 @@ class Person {
   write(buddyName: string, text: string): Promise<void> {
 
     // The look does not matter here.
-    return this.run({ kind: "send-message", screenName: buddyName, text, style: PLAIN_STYLE });
+    return this.run({ kind: "send-message", screenName: buddyName, text, style: PLAIN_STYLE, reference: "" });
   }
 }
 
@@ -515,11 +521,38 @@ test.skipIf(!hasIrcServer)("two buddies chat live and offline, and the recovery 
   // Alice gets it in one piece.
   await alice.waitUntil("the long answer", () => listTexts(alice.readMessages("Bob")).includes(LONG_TEXT));
 
+  // Alice's own message has arrived at Bob, but he has not read it.
+  await alice.waitUntil("the receipt", () => readElement(alice.readMessages("Bob"), FIRST_POSITION).receipt === "delivered");
+
+  // Bob's list shows that something is new.
+  expect(bob.readFirstBuddy().unreadCount).toBe(ONE_MESSAGE);
+
+  // Bob looks at the chat.
+  await bob.run({ kind: "mark-read", screenName: "Alice", isBuddyTold: true });
+
+  // Alice sees it.
+  await alice.waitUntil("the second receipt", () => readElement(alice.readMessages("Bob"), FIRST_POSITION).receipt === "read");
+
+  // Nothing is new any more.
+  expect(bob.readFirstBuddy().unreadCount).toBe(FIRST_POSITION);
+
+  // Bob likes the message.
+  await bob.run({ kind: "react", screenName: "Alice", reference: readElement(bob.readMessages("Alice"), FIRST_POSITION).message.identifier, emoji: "🎉" });
+
+  // Alice sees the emoji below her message, and not as a line of its own.
+  await alice.waitUntil("the reaction", () => readElement(alice.readMessages("Bob"), FIRST_POSITION).reactions.length === ONE_MESSAGE && alice.readMessages("Bob").length === TWO_MESSAGES);
+
+  // Bob takes it back.
+  await bob.run({ kind: "react", screenName: "Alice", reference: readElement(bob.readMessages("Alice"), FIRST_POSITION).message.identifier, emoji: "" });
+
+  // It is gone.
+  await alice.waitUntil("no reaction", () => readElement(alice.readMessages("Bob"), FIRST_POSITION).reactions.length === FIRST_POSITION);
+
   // The cabinet is built and the message is kept.
   await alice.waitUntil("a permanent message", () => areAllPermanent(alice.readMessages("Bob").slice(FIRST_POSITION, ONE_MESSAGE)));
 
   // Bob has no coins, so his message waits.
-  expect(bob.readSnapshot().archive).toMatchObject({ state: "needs-postage", waitingMessageCount: 1 });
+  expect(bob.readSnapshot().archive).toMatchObject({ state: "needs-postage", waitingMessageCount: WAITING_COUNT });
 
   // Alice gives him some.
   await alice.run({ kind: "send-postage", screenName: "Bob", amountText: "2.5" });
