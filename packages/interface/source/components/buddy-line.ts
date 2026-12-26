@@ -91,6 +91,33 @@ function explainBuddy(buddy: BuddyView): string {
 }
 
 /**
+ * Joins facts to one sentence.
+ *
+ * @param facts The facts. Some can be empty.
+ * @returns The sentence.
+ */
+function joinFacts(facts: readonly string[]): string {
+
+  // Empty facts say nothing.
+  return facts.filter((fact) => fact !== NO_TEXT).join(", ");
+}
+
+/**
+ * Describes a buddy for people who listen to the list.
+ *
+ * @param buddy The buddy.
+ * @returns The most important facts in one sentence.
+ */
+function listenToBuddy(buddy: BuddyView): string {
+
+  // The colors and the pictures say nothing to them.
+  const facts = [nameBuddy(buddy), describePresence(buddy), describeSecondLine(buddy), buddy.unreadCount === NOTHING ? NO_TEXT : translate("{count} new messages", { count: String(buddy.unreadCount) })];
+
+  // Leave out what does not apply.
+  return joinFacts(facts);
+}
+
+/**
  * Draws the sign for the presence of a buddy.
  *
  * @param buddy The buddy.
@@ -148,7 +175,7 @@ export function createBuddyLine(buddy: BuddyView, isRoomy: boolean): HTMLElement
     {
       className: `buddy buddy-${buddy.presence}${buddy.unreadCount > NOTHING ? " has-news" : NO_TEXT}`,
       hint: explainBuddy(buddy),
-      attributes: { role: "treeitem", tabindex: "0", draggable: "true", "aria-level": BUDDY_LEVEL, "data-screen-name": buddy.screenName },
+      attributes: { "aria-label": listenToBuddy(buddy), role: "treeitem", tabindex: "0", draggable: "true", "aria-level": BUDDY_LEVEL, "data-screen-name": buddy.screenName },
     },
     [
       portrait,

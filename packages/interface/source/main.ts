@@ -9,13 +9,17 @@ import { showMessageBox } from "./components/boxes.ts";
 import { prepareContextMenus } from "./components/context-menu.ts";
 import { preparePopovers } from "./components/popover.ts";
 import { rememberPictures } from "./components/portrait.ts";
-import { connectToDesk } from "./foundation/desk-bridge.ts";
+import { connectToDesk, type DeskBridge } from "./foundation/desk-bridge.ts";
 import { translate } from "./foundation/language.ts";
+import { readScale, showColors } from "./foundation/look.ts";
+import { addOpenChat } from "./foundation/open-chats.ts";
+import { chatWindows, followPreferences } from "./foundation/preferences.ts";
 import { createProgramHost } from "./foundation/program-host.ts";
 import { followTheme } from "./foundation/theme.ts";
-import { createWindowLabel, readWindowRequest, type WindowView } from "./foundation/window-catalog.ts";
+import { createWindowLabel, readWindowRequest, type WindowRequest, type WindowView } from "./foundation/window-catalog.ts";
 import type { OpenWindow, WindowContext } from "./foundation/window-context.ts";
-import { createWindowHost } from "./foundation/window-host.ts";
+import { createWindowHost, type WindowHost } from "./foundation/window-host.ts";
+import { openChatsWindow } from "./windows/chats-window.ts";
 import { openConversationWindow } from "./windows/conversation-window.ts";
 import {
   openAddBuddyWindow,
@@ -40,6 +44,7 @@ const NO_WINDOW = "";
 const WINDOW_OPENERS: Readonly<Record<WindowView, (context: WindowContext) => OpenWindow>> = {
   main: openMainWindow,
   conversation: openConversationWindow,
+  chats: openChatsWindow,
   away: openAwayWindow,
   "buddy-info": openBuddyInfoWindow,
   setup: openSetupWindow,
@@ -50,6 +55,71 @@ const WINDOW_OPENERS: Readonly<Record<WindowView, (context: WindowContext) => Op
   picture: openPictureWindow,
   saving: openSavingWindow,
 };
+
+/**
+ * Opens a chat behind a tab, when the person wants all chats in one window.
+ *
+ * @param bridge The way to the desk.
+ * @param windowHost Works with windows.
+ * @returns The same functions, which know about tabs.
+ */
+function createTabHost(bridge: DeskBridge, windowHost: WindowHost): Pick<WindowHost, "openWindow" | "openQuietly"> {
+
+  /**
+   * Opens a window or a tab.
+   *
+   * @param request The window.
+   * @param isWanted Whether the person asked for it.
+   * @returns Nothing.
+   */
+  function openPlace(request: WindowRequest, isWanted: boolean): void {
+
+    // Some chats have a tab instead of a window.
+    const isTab = request.view === "conversation" && chatWindows.read() === "tabs";
+
+    // All tabs are in the same window.
+    const place: WindowRequest = isTab ? { view: "chats", screenName: NO_WINDOW } : request;
+
+    // The window of the tabs has to know who is meant.
+    if (isTab) {
+
+      // A window that is just opening reads the list.
+      addOpenChat(request.screenName);
+
+      // An open window hears the event.
+      bridge.sendCommand({ kind: "show-chat", screenName: request.screenName, isWanted });
+    }
+
+    // Both ways end at a window.
+    if (isWanted) {
+
+      // Bring it to the front.
+      windowHost.openWindow(place);
+    } else {
+
+      // Leave the keyboard where it is.
+      windowHost.openQuietly(place);
+    }
+  }
+
+  // Hand out both functions.
+  return { openWindow: (request) => openPlace(request, true), openQuietly: (request) => openPlace(request, false) };
+}
+
+/**
+ * Shows the colors and the size that the person has chosen.
+ *
+ * @param windowHost The window.
+ * @returns Nothing.
+ */
+function showLook(windowHost: WindowHost): void {
+
+  // The style sheet knows all colors.
+  showColors();
+
+  // The window grows with its words.
+  windowHost.scaleWindow(readScale());
+}
 
 /**
  * Opens the window that belongs to this page.
@@ -64,17 +134,24 @@ async function openThisWindow(): Promise<void> {
   // Know how to work with windows.
   const windowHost = createWindowHost();
 
-  // The first window waits for the right colors.
-  windowHost.revealWindow();
+  // Read which window this is.
+  const request = readWindowRequest();
+
+  // The colors and the size can change at any time.
+  followPreferences(() => showLook(windowHost));
+
+  // The first window decides for itself, because it can start in the tray.
+  if (request.view !== "main") {
+
+    // Remember where the window goes.
+    windowHost.revealWindow(true);
+  }
 
   // Only useful menus appear under the right mouse button.
   prepareContextMenus();
 
   // Small boxes close in the same way.
   preparePopovers();
-
-  // Read which window this is.
-  const request = readWindowRequest();
 
   // Its name tells the desk where problems belong.
   const windowLabel = createWindowLabel(request);
@@ -137,7 +214,7 @@ async function openThisWindow(): Promise<void> {
   const bridge = await connectToDesk(passEvent, windowLabel);
 
   // Open the window.
-  openWindows.push(WINDOW_OPENERS[request.view]({ ...bridge, ...windowHost, ...programHost, screenName: request.screenName }));
+  openWindows.push(WINDOW_OPENERS[request.view]({ ...bridge, ...windowHost, ...createTabHost(bridge, windowHost), ...programHost, screenName: request.screenName }));
 
   // Ask for the state.
   bridge.sendCommand({ kind: "refresh" });

@@ -10,10 +10,10 @@ import { readLinkAddress } from "../source/components/message-text.ts";
 import { searchEmoji } from "../source/components/emoji-picker.ts";
 import { fillIn } from "../source/foundation/language.ts";
 import { describeDay } from "../source/foundation/times.ts";
-import { cascadePlace, isReachable, type WindowPlace } from "../source/foundation/window-places.ts";
+import { cascadePlace, fitSize, isReachable, snapToEdge, type WindowPlace } from "../source/foundation/window-places.ts";
 import { type BuddyGroup, createGroups, type GroupOptions } from "../source/windows/buddy-groups.ts";
 import { findAccountProblem } from "../source/windows/register-view.ts";
-import { findServerProblem } from "../source/windows/setup-window.ts";
+import { findServerProblem } from "../source/components/server-form.ts";
 
 /** A buddy about whom nothing special is known. */
 const PLAIN_BUDDY: BuddyView = {
@@ -60,6 +60,12 @@ const SCREEN: WindowPlace = { left: 0, top: 0, width: 1920, height: 1080 };
 
 /** An ordinary window. */
 const WINDOW: WindowPlace = { left: 300, top: 200, width: 500, height: 440 };
+
+/** Close enough to an edge to stick to it. */
+const NEAR_DISTANCE = 9;
+
+/** Too far away to stick to anything. */
+const FAR_DISTANCE = 120;
 
 /** The same window on a second screen that is gone. */
 const LOST_WINDOW: WindowPlace = { ...WINDOW, left: 2400 };
@@ -244,4 +250,30 @@ test("emoji are found by other words too", () => {
 
   // The official name of this one is "party popper".
   expect(JSON.stringify(searchEmoji("Celebration"))).toContain("🎉");
+});
+
+// Nobody puts a window exactly at the edge by hand.
+test("a window close to an edge sticks to it", () => {
+
+  // A few dots are missing at the right side, and the top is far away.
+  const nearPlace: WindowPlace = { left: SCREEN.left + SCREEN.width - WINDOW.width - NEAR_DISTANCE, top: SCREEN.top + FAR_DISTANCE, width: WINDOW.width, height: WINDOW.height };
+
+  // Only the side changes.
+  expect(snapToEdge(nearPlace, [SCREEN])).toEqual({ ...nearPlace, left: SCREEN.left + SCREEN.width - WINDOW.width });
+
+  // A window in the middle stays there.
+  const freePlace: WindowPlace = { ...nearPlace, left: SCREEN.left + FAR_DISTANCE };
+
+  // Nothing changes.
+  expect(snapToEdge(freePlace, [SCREEN])).toEqual(freePlace);
+});
+
+// Very large words must not push the buttons out of the screen.
+test("a window is never larger than the screen", () => {
+
+  // This one fits.
+  expect(fitSize(WINDOW.width, WINDOW.height, [SCREEN])).toEqual([WINDOW.width, WINDOW.height]);
+
+  // This one is too high.
+  expect(fitSize(WINDOW.width, SCREEN.height + FAR_DISTANCE, [SCREEN])).toEqual([WINDOW.width, SCREEN.height]);
 });

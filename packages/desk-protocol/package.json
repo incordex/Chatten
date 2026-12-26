@@ -6,6 +6,7 @@
   "exports": "./source/index.ts",
   "dependencies": {
     "@incordex/primitives": "workspace:*",
+    "@chatten/foundation": "workspace:*",
     "@chatten/messages": "workspace:*"
   }
 }

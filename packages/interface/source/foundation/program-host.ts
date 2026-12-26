@@ -19,6 +19,9 @@ const TRAY_HINT = "Chatten";
 /** The native part tells this when somebody clicks on a notification. */
 const NOTIFICATION_EVENT = "notification-clicked";
 
+/** An empty text. */
+const NO_TEXT = "";
+
 /** Nothing is new. */
 const NOTHING = 0;
 
@@ -55,6 +58,30 @@ export interface ProgramHost {
 
   /** Shows a notification of the system, unless the person looks at Chatten already. */
   readonly notifyPerson: (title: string, text: string, screenName: string) => void;
+
+  /** Whether the system has a safe store for passwords. */
+  readonly canKeepPasswords: boolean;
+
+  /** Puts a password into the safe store. */
+  readonly keepPassword: (screenName: string, password: string) => Promise<void>;
+
+  /** Reads a password from the safe store. It is empty when there is none. */
+  readonly readPassword: (screenName: string) => Promise<string>;
+
+  /** Removes a password from the safe store. */
+  readonly forgetPassword: (screenName: string) => Promise<void>;
+
+  /** Whether Chatten can start together with the computer. */
+  readonly canStartItself: boolean;
+
+  /** Reads whether Chatten starts together with the computer. */
+  readonly readSelfStart: () => Promise<boolean>;
+
+  /** Changes whether Chatten starts together with the computer. */
+  readonly changeSelfStart: (isStarting: boolean) => Promise<void>;
+
+  /** Tells whether the computer has started Chatten, and not the person. */
+  readonly wasStartedQuietly: () => Promise<boolean>;
 
   /** Ends the program. */
   readonly quitProgram: () => void;
@@ -329,6 +356,14 @@ function createNativeProgram(): ProgramHost {
     followNotifications: (handleClick) => waitForNative(listen<string>(NOTIFICATION_EVENT, (clickEvent) => handleClick(clickEvent.payload))),
     readIdleSeconds: () => invoke<number>("read_idle_seconds"),
     notifyPerson: (title, text, screenName) => waitForNative(notifyNatively(title, text, screenName)),
+    canKeepPasswords: true,
+    keepPassword: (screenName, password) => invoke("keep_password", { screenName, password }),
+    readPassword: (screenName) => invoke<string>("read_password", { screenName }),
+    forgetPassword: (screenName) => invoke("forget_password", { screenName }),
+    canStartItself: true,
+    readSelfStart: () => invoke<boolean>("plugin:autostart|is_enabled"),
+    changeSelfStart: (isStarting) => invoke(isStarting ? "plugin:autostart|enable" : "plugin:autostart|disable"),
+    wasStartedQuietly: () => invoke<boolean>("was_started_quietly"),
     quitProgram: () => waitForNative(getCurrentWindow().destroy()),
   };
 }
@@ -344,6 +379,33 @@ function ignoreInPreview(): void {
 }
 
 /**
+ * Works without a native program.
+ *
+ * @returns The host. A browser has no safe store for passwords, so the preview does not offer to keep them.
+ */
+function createPreviewProgram(): ProgramHost {
+
+  // Most functions do nothing.
+  return {
+    stayInTray: ignoreInPreview,
+    showUnreadCount: ignoreInPreview,
+    followNotifications: ignoreInPreview,
+    readIdleSeconds: () => Promise.resolve(NOTHING),
+    hideWindow: ignoreInPreview,
+    notifyPerson: ignoreInPreview,
+    canKeepPasswords: false,
+    keepPassword: () => Promise.resolve(),
+    readPassword: () => Promise.resolve(NO_TEXT),
+    forgetPassword: () => Promise.resolve(),
+    canStartItself: false,
+    readSelfStart: () => Promise.resolve(false),
+    changeSelfStart: () => Promise.resolve(),
+    wasStartedQuietly: () => Promise.resolve(false),
+    quitProgram: ignoreInPreview,
+  };
+}
+
+/**
  * Finds out where this page runs.
  *
  * @returns The fitting host.
@@ -351,5 +413,5 @@ function ignoreInPreview(): void {
 export function createProgramHost(): ProgramHost {
 
   // The preview runs in an ordinary browser.
-  return isTauri() ? createNativeProgram() : { stayInTray: ignoreInPreview, showUnreadCount: ignoreInPreview, followNotifications: ignoreInPreview, readIdleSeconds: () => Promise.resolve(NOTHING), hideWindow: ignoreInPreview, notifyPerson: ignoreInPreview, quitProgram: ignoreInPreview };
+  return isTauri() ? createNativeProgram() : createPreviewProgram();
 }

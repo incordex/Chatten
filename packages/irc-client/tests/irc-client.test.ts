@@ -4,7 +4,24 @@
 
 // The test runner and the client.
 import { expect, test } from "bun:test";
-import { formatIrcLine, isScreenName, parseIrcLine } from "@chatten/irc-client";
+import { NO_PROBLEM } from "@chatten/foundation";
+import { formatIrcLine, isScreenName, parseIrcLine, testIrcServer } from "@chatten/irc-client";
+
+/** Servers of the tests run only on this computer. */
+const LOCAL_HOST = "127.0.0.1";
+
+/** The system chooses a free port. */
+const ANY_PORT = 0;
+
+/** A server of a test. */
+interface SmallServer {
+
+  /** Where it listens. */
+  readonly port: number;
+
+  /** Ends it. */
+  readonly stop: () => void;
+}
 
 /** Names that everybody can have. */
 const GOOD_NAMES: readonly string[] = ["Alice", "xXDragonXx", "sk8r_boi-99"];
@@ -58,4 +75,66 @@ test("screen names follow the old rules", () => {
 
   // The third name has a Kelvin sign, which looks like a K. The last one is too long.
   expect(countScreenNames(["", "9lives", "\u212Aitten", "two words", "a", "a2345678901234567"])).toBe(NO_NAMES);
+});
+
+/**
+ * Starts a small server that answers every question with one line.
+ *
+ * @param answer The line.
+ * @returns The server.
+ */
+function startSmallServer(answer: string): SmallServer {
+
+  // Let the system choose the port.
+  return Bun.listen({
+    hostname: LOCAL_HOST,
+    port: ANY_PORT,
+    socket: {
+      data: (socket) => {
+
+        // The question does not matter.
+        socket.write(`${answer}\r\n`);
+      },
+    },
+  });
+}
+
+/**
+ * Tests a server with a certain answer.
+ *
+ * @param answer The answer.
+ * @returns A promise of the result.
+ */
+async function testAnswer(answer: string): ReturnType<typeof testIrcServer> {
+
+  // Start it.
+  const server = startSmallServer(answer);
+
+  // Test it.
+  const problem = await testIrcServer({ host: LOCAL_HOST, port: server.port });
+
+  // Stop it.
+  server.stop();
+
+  // Return the result.
+  return problem;
+}
+
+// People should learn about wrong servers before they choose a name.
+test("the connection test recognizes good, unfitting and missing servers", async () => {
+
+  // This one has everything.
+  expect(await testAnswer(":small CAP * LS :sasl=PLAIN account-tag")).toEqual(NO_PROBLEM);
+
+  // This one cannot say who writes.
+  expect(await testAnswer(":small CAP * LS :sasl=PLAIN")).toMatchObject({ help: "servers" });
+
+  // Start a server and stop it again, so that nobody listens at its port.
+  const server = startSmallServer("");
+
+  // Nobody answers there now.
+  server.stop();
+
+  // Trying again can help.
+  expect(await testIrcServer({ host: LOCAL_HOST, port: server.port })).toMatchObject({ help: "retry", values: { host: LOCAL_HOST } });
 });

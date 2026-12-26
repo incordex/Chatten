@@ -8,4 +8,5 @@ export * from "./archive-failure.ts";
 export * from "./cabinet-bytecode.ts";
 export * from "./cabinet-calls.ts";
 export * from "./node-connection.ts";
+export * from "./node-test.ts";
 export * from "./postage.ts";

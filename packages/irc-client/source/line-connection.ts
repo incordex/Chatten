@@ -3,6 +3,7 @@
  */
 
 // The native network functions do the transport and the encryption.
+import { createProblem, type Problem } from "@chatten/foundation";
 import { connect as connectPlain, type Socket } from "node:net";
 import { connect as connectEncrypted } from "node:tls";
 
@@ -44,7 +45,7 @@ export interface LineHandler {
   readonly handleLine: (lineText: string) => void;
 
   /** The connection has ended. */
-  readonly handleClose: (reason: string) => void;
+  readonly handleClose: (problem: Problem) => void;
 }
 
 /** An open or opening connection. */
@@ -133,10 +134,10 @@ function openSocket(address: IrcServerAddress, handleOpen: () => void): Socket {
  * @param failure What the system reports.
  * @returns A sentence for people.
  */
-function explainFailure(address: IrcServerAddress, failure: Error): string {
+function explainFailure(address: IrcServerAddress, failure: Error): Problem {
 
-  // The report of the system helps whoever runs the server.
-  return `Chatten cannot reach the IRC server ${address.host} on port ${address.port}. Is it running, and is the address in Setup right? (${failure.message})`;
+  // The report of the system helps whoever runs the server, so it goes into the details.
+  return createProblem("Chatten cannot reach the IRC server {host}. Is this computer online, and is the address in Setup right?", "retry", { host: address.host, details: `${address.host}:${address.port}, ${failure.message}` });
 }
 
 /**
@@ -149,7 +150,7 @@ function explainFailure(address: IrcServerAddress, failure: Error): string {
 export function openLineConnection(address: IrcServerAddress, handler: LineHandler): LineConnection {
 
   // The system reports the reason before it reports the end.
-  const closeReasons: string[] = [];
+  const closeReasons: Problem[] = [];
 
   // Lines can arrive in pieces.
   const lineSplitter = new LineSplitter(handler.handleLine);
@@ -178,7 +179,7 @@ export function openLineConnection(address: IrcServerAddress, handler: LineHandl
   socket.on("end", () => socket.destroy());
 
   // Report the end together with the first reason.
-  socket.on("close", () => handler.handleClose(closeReasons.at(FIRST_REASON) ?? "The server closed the connection."));
+  socket.on("close", () => handler.handleClose(closeReasons.at(FIRST_REASON) ?? createProblem("The server closed the connection.", "retry")));
 
   // Hide the socket.
   return {

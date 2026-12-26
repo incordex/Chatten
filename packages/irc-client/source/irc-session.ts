@@ -6,29 +6,17 @@
  */
 
 // Lines, names and the shared tools.
-import { cutIntoPieces } from "@chatten/foundation";
+import { createProblem, cutIntoPieces, normalizeScreenName, type Problem } from "@chatten/foundation";
 import { convertTextToBytes, readElement } from "@incordex/primitives";
+import { addCapabilities, CAPABILITY_QUESTION, CONTINUATION_MARK, hasRequiredCapabilities, listWantedCapabilities, MISSING_ABILITIES } from "./capabilities.ts";
 import { formatIrcLine, type IrcLine, parseIrcLine } from "./irc-line.ts";
 import { type IrcServerAddress, type LineConnection, openLineConnection } from "./line-connection.ts";
-import { normalizeScreenName } from "@chatten/foundation";
-
-/** What the server must be able to do. Without these, nobody could be sure who writes. */
-const REQUIRED_CAPABILITIES: readonly string[] = ["sasl", "account-tag"];
 
 /** Lets new people create a screen name. */
 const REGISTRATION_CAPABILITY = "draft/account-registration";
 
-/** The version of capability negotiation. */
-const CAPABILITY_VERSION = "302";
-
-/** Marks a list of capabilities that goes on in the next line. */
-const CONTINUATION_MARK = "*";
-
 /** Tells the server that a registration has no mail address. */
 const NO_MAIL_ADDRESS = "*";
-
-/** Separates the name of a capability from its value. */
-const CAPABILITY_VALUE_SEPARATOR = "=";
 
 /** The method that sends the name and the password over the encrypted connection. */
 const PLAIN_METHOD = "PLAIN";
@@ -100,8 +88,8 @@ export interface IrcSessionHandler {
   /** The server has confirmed the screen name. */
   readonly handleSignedOn: () => void;
 
-  /** The session is over, with a reason for people. A refusal means that trying again makes no sense. */
-  readonly handleSignedOff: (reason: string, isRefusal: boolean) => void;
+  /** The session is over, with a problem for people. A refusal means that trying again makes no sense. */
+  readonly handleSignedOff: (problem: Problem, isRefusal: boolean) => void;
 
   /** Somebody sent a notice, and the server confirms that the account belongs to the sender. The name is spelled as the sender likes it. */
   readonly handleNotice: (senderName: string, text: string) => void;
@@ -174,9 +162,9 @@ export class IrcSession {
 
     // Connect, and start with the question what the server can do.
     this.connection = openLineConnection(request.server, {
-      handleOpen: () => this.connection.sendLine(`CAP LS ${CAPABILITY_VERSION}`),
+      handleOpen: () => this.connection.sendLine(CAPABILITY_QUESTION),
       handleLine: (lineText) => this.processLine(parseIrcLine(lineText)),
-      handleClose: (reason) => this.finish(reason, false),
+      handleClose: (problem) => this.finish(problem, false),
     });
 
     // Do not wait forever.
@@ -197,7 +185,7 @@ export class IrcSession {
     this.connection.sendLine(formatIrcLine("QUIT", [], "Signed off"));
 
     // End the session on this side.
-    this.finish("Signed off.", false);
+    this.finish(createProblem("Signed off."), false);
   }
 
   /**
@@ -312,7 +300,7 @@ export class IrcSession {
         this.processRegistration(line.parameters.at(FIRST_POSITION) ?? NO_TEXT, lastParameter);
         break;
       case "FAIL":
-        this.refuse(lastParameter);
+        this.refuse(createProblem(lastParameter));
         break;
       case "900":
         this.isAuthenticated = true;
@@ -325,17 +313,17 @@ export class IrcSession {
       case "904":
       case "905":
       case "906":
-        this.refuse("The screen name or the password is wrong.");
+        this.refuse(createProblem("The screen name or the password is wrong."));
         break;
       case "432":
       case "433":
       case "436":
-        this.refuse(`The server does not give out this screen name: ${lastParameter}`);
+        this.refuse(createProblem("The server does not give out this screen name: {explanation}", "none", { explanation: lastParameter }));
         break;
       case "464":
       case "465":
       case "ERROR":
-        this.finish(lastParameter, false);
+        this.finish(createProblem(lastParameter, "retry"), false);
         break;
       case "001":
         this.checkAssignedName(line.parameters.at(FIRST_POSITION) ?? NOBODY);
@@ -380,7 +368,7 @@ export class IrcSession {
     if (step === "LS") {
 
       // Remember this part.
-      this.rememberCapabilities(capabilitiesText.split(" "));
+      addCapabilities(capabilitiesText, this.capabilities);
 
       // Go on after the last part.
       if (parameters.at(SECOND_POSITION) !== CONTINUATION_MARK) {
@@ -406,29 +394,6 @@ export class IrcSession {
   }
 
   /**
-   * Remembers capabilities.
-   *
-   * @param capabilityTexts The names, some with values.
-   * @returns Nothing.
-   */
-  private rememberCapabilities(capabilityTexts: readonly string[]): void {
-
-    // Only the names matter.
-    capabilityTexts.forEach((capabilityText) => this.capabilities.add(readElement(capabilityText.split(CAPABILITY_VALUE_SEPARATOR), FIRST_POSITION)));
-  }
-
-  /**
-   * Tells whether the server can do everything that Chatten needs.
-   *
-   * @returns True when nothing is missing.
-   */
-  private hasRequiredCapabilities(): boolean {
-
-    // Every single one is needed.
-    return REQUIRED_CAPABILITIES.every((capability) => this.capabilities.has(capability));
-  }
-
-  /**
    * Asks for the needed capabilities.
    *
    * @returns Nothing.
@@ -436,18 +401,18 @@ export class IrcSession {
   private requestCapabilities(): void {
 
     // A server without accounts cannot be a doorman.
-    if (!this.hasRequiredCapabilities()) {
+    if (!hasRequiredCapabilities(this.capabilities)) {
 
       // Explain the problem.
       this.refuseServer();
     } else if (this.request.isRegistration && !this.capabilities.has(REGISTRATION_CAPABILITY)) {
 
       // Some servers create accounts only in other ways.
-      this.refuse("This server does not create screen names inside of Chatten. Register on the website of the server first.");
+      this.refuse(createProblem("This server does not create screen names inside of Chatten. Register on the website of the server first.", "servers"));
     } else {
 
       // Ask for everything at once.
-      this.connection.sendLine(formatIrcLine("CAP", ["REQ"], [...REQUIRED_CAPABILITIES, ...(this.request.isRegistration ? [REGISTRATION_CAPABILITY] : [])].join(" ")));
+      this.connection.sendLine(formatIrcLine("CAP", ["REQ"], listWantedCapabilities(this.request.isRegistration ? [REGISTRATION_CAPABILITY] : []).join(" ")));
     }
   }
 
@@ -485,7 +450,7 @@ export class IrcSession {
     } else {
 
       // Some servers want to confirm a mail address.
-      this.refuse(explanation);
+      this.refuse(createProblem(explanation));
     }
   }
 
@@ -567,7 +532,7 @@ export class IrcSession {
     if (normalizeScreenName(assignedName) !== normalizeScreenName(this.request.screenName)) {
 
       // Explain the problem.
-      this.refuse(`The server gave out the name ${assignedName} instead.`);
+      this.refuse(createProblem("The server gave out the name {name} instead.", "none", { name: assignedName }));
     }
   }
 
@@ -663,7 +628,7 @@ export class IrcSession {
     if (this.silentHeartbeats > MAXIMUM_SILENT_HEARTBEATS) {
 
       // Treat it as a lost connection.
-      this.finish("The server does not answer any more.", false);
+      this.finish(createProblem("The server does not answer any more.", "retry"), false);
     } else if (this.stage === "signed-on") {
 
       // Ask for a sign of life.
@@ -700,7 +665,7 @@ export class IrcSession {
     if (this.stage === "connecting") {
 
       // Explain the problem.
-      this.finish("The server takes too long to answer.", false);
+      this.finish(createProblem("The server takes too long to answer.", "retry"), false);
     }
   }
 
@@ -712,33 +677,33 @@ export class IrcSession {
   private refuseServer(): void {
 
     // Name what is missing.
-    this.refuse("This IRC server cannot confirm screen names. Chatten needs a server with accounts (SASL and account-tag).");
+    this.refuse(MISSING_ABILITIES);
   }
 
   /**
    * Ends the session for a reason that will not go away.
    *
-   * @param reason The reason for people.
+   * @param problem The problem for people.
    * @returns Nothing.
    */
-  private refuse(reason: string): void {
+  private refuse(problem: Problem): void {
 
     // Later problems, such as an unknown command, do not end the stay.
     if (this.stage === "connecting") {
 
       // Trying again would fail again.
-      this.finish(reason, true);
+      this.finish(problem, true);
     }
   }
 
   /**
    * Ends the session once.
    *
-   * @param reason The reason for people.
+   * @param problem The problem for people.
    * @param isRefusal Whether trying again makes no sense.
    * @returns Nothing.
    */
-  private finish(reason: string, isRefusal: boolean): void {
+  private finish(problem: Problem, isRefusal: boolean): void {
 
     // Several problems can arrive together, and only the first counts.
     if (this.stage !== "finished") {
@@ -753,7 +718,7 @@ export class IrcSession {
       this.connection.close();
 
       // Tell the program.
-      this.handler.handleSignedOff(reason, isRefusal);
+      this.handler.handleSignedOff(problem, isRefusal);
     }
   }
 

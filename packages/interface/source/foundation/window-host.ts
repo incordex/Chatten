@@ -9,9 +9,14 @@ import { getCurrentWebviewWindow, WebviewWindow } from "@tauri-apps/api/webviewW
 import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 import { availableMonitors, getAllWindows, getCurrentWindow, type Monitor, UserAttentionType, type Window as NativeWindow } from "@tauri-apps/api/window";
 import { clearTimers } from "./element-lists.ts";
+import { readScale } from "./look.ts";
+import { listAtEdge } from "./preferences.ts";
 import { readFaceColor } from "./theme.ts";
 import { createWindowAddress, createWindowLabel, WINDOW_SIZES, type WindowRequest } from "./window-catalog.ts";
-import { choosePlace, isReachable, keepPlace, type WindowPlace } from "./window-places.ts";
+import { choosePlace, fitSize, isReachable, keepPlace, snapToEdge, type WindowPlace } from "./window-places.ts";
+
+/** Everything has its usual size. */
+const STANDARD_SCALE = 1;
 
 /** The number of elements in an empty list. */
 const NO_WINDOWS = 0;
@@ -68,8 +73,18 @@ interface DragWindowMessage {
   readonly verticalDistance: number;
 }
 
+/** Asks the desktop of the preview to make this window larger or smaller. */
+interface ScaleWindowMessage {
+
+  /** Identifies this message. */
+  readonly kind: "scale-window";
+
+  /** How much larger than usual everything is. */
+  readonly scale: number;
+}
+
 /** What a page of the preview tells the desktop around it. */
-export type PreviewMessage = OpenWindowMessage | LeaveWindowMessage | NameWindowMessage | DragWindowMessage;
+export type PreviewMessage = OpenWindowMessage | ScaleWindowMessage | LeaveWindowMessage | NameWindowMessage | DragWindowMessage;
 
 /** What a window can do with itself and with others. */
 export interface WindowHost {
@@ -83,8 +98,8 @@ export interface WindowHost {
   /** Opens a window, and closes this one afterwards. */
   readonly replaceWindow: (request: WindowRequest) => void;
 
-  /** Shows this window for the first time, in the color of the theme. */
-  readonly revealWindow: () => void;
+  /** Prepares this window and shows it for the first time, in the color of the theme. A window that starts in the tray stays hidden. */
+  readonly revealWindow: (isVisible: boolean) => void;
 
   /** Closes this window. */
   readonly closeWindow: () => void;
@@ -100,6 +115,12 @@ export interface WindowHost {
 
   /** Asks for attention when somebody wrote. */
   readonly requestAttention: () => void;
+
+  /** Makes everything in this window larger or smaller, together with the window. */
+  readonly scaleWindow: (scale: number) => void;
+
+  /** Keeps this window in front of all other programs, or ends that. */
+  readonly keepInFront: (isInFront: boolean) => void;
 
   /** Lets people move the window with a part of it. */
   readonly makeDraggable: (handle: HTMLElement) => void;
@@ -161,6 +182,36 @@ function describeScreen(monitor: Monitor): WindowPlace {
 }
 
 /**
+ * Describes the part of a screen that is not covered by the task bar.
+ *
+ * @param monitor The screen.
+ * @returns Its place in the units of the style sheet.
+ */
+function describeWorkArea(monitor: Monitor): WindowPlace {
+
+  // The system counts the dots of the screen.
+  const position = monitor.workArea.position.toLogical(monitor.scaleFactor);
+
+  // The size has the same unit.
+  const size = monitor.workArea.size.toLogical(monitor.scaleFactor);
+
+  // Return the place.
+  return { left: position.x, top: position.y, width: size.width, height: size.height };
+}
+
+/**
+ * Lists the free parts of all screens.
+ *
+ * @param monitors The screens.
+ * @returns The places.
+ */
+function describeWorkAreas(monitors: readonly Monitor[]): readonly WindowPlace[] {
+
+  // Describe each of them.
+  return monitors.map(describeWorkArea);
+}
+
+/**
  * Lists the places of all screens.
  *
  * @param monitors The screens.
@@ -213,8 +264,21 @@ async function keepNativePlace(): Promise<void> {
   // Read the size.
   const size = (await ownWindow.innerSize()).toLogical(scaleFactor);
 
+  // This is where the person has put the window.
+  const restingPlace: WindowPlace = { left: position.x, top: position.y, width: size.width, height: size.height };
+
+  // Only the buddy list sticks to the edge.
+  const nextPlace = ownWindow.label === FIRST_WINDOW && listAtEdge.read() === "on" ? snapToEdge(restingPlace, describeWorkAreas(await availableMonitors())) : restingPlace;
+
+  // Most windows are not close to an edge.
+  if (nextPlace.left !== restingPlace.left || nextPlace.top !== restingPlace.top) {
+
+    // Move the last few dots.
+    await ownWindow.setPosition(new LogicalPosition(nextPlace.left, nextPlace.top));
+  }
+
   // Remember both.
-  keepPlace(ownWindow.label, { left: position.x, top: position.y, width: size.width, height: size.height });
+  keepPlace(ownWindow.label, nextPlace);
 }
 
 /**
@@ -276,6 +340,12 @@ async function createNativeWindow(label: string, request: WindowRequest, isWante
   // Read the size.
   const { width, height, isResizable } = WINDOW_SIZES[request.view];
 
+  // Large words need large windows.
+  const scale = readScale();
+
+  // The buttons at the bottom must stay visible.
+  const [fittingWidth, fittingHeight] = fitSize(width * scale, height * scale, describeWorkAreas(await availableMonitors()));
+
   // Look for the place of the last time.
   const place = await findReachablePlace(label);
 
@@ -283,7 +353,7 @@ async function createNativeWindow(label: string, request: WindowRequest, isWante
   const placeOptions = place.isPresent ? { ...nameCoordinates(place.value), ...(isResizable ? { width: place.value.width, height: place.value.height } : {}) } : {};
 
   // Every window draws its own frame, as it was at the time.
-  const newWindow = new WebviewWindow(label, { url: createWindowAddress(request), title: "Chatten", width, height, resizable: isResizable, decorations: false, focus: isWanted, backgroundColor: readFaceColor(), ...placeOptions });
+  const newWindow = new WebviewWindow(label, { url: createWindowAddress(request), title: "Chatten", width: fittingWidth, height: fittingHeight, resizable: isResizable, decorations: false, focus: isWanted, backgroundColor: readFaceColor(), ...placeOptions });
 
   // The native side reports both outcomes with an event.
   await new Promise<void>((resolve, reject) => {
@@ -346,7 +416,10 @@ async function replaceNativeWindow(request: WindowRequest): Promise<void> {
  */
 async function raiseNativeWindow(openWindow: NativeWindow): Promise<void> {
 
-  // It can be hidden.
+  // It can be hidden in the tray.
+  await openWindow.show();
+
+  // It can be in the task bar.
   await openWindow.unminimize();
 
   // Give it the keyboard.
@@ -363,8 +436,15 @@ async function returnToPlace(): Promise<void> {
   // Look for the place.
   const place = await findReachablePlace(FIRST_WINDOW);
 
-  // The very first time, the system decides.
-  if (place.isPresent) {
+  // The very first time, only the size of the words matters.
+  if (!place.isPresent) {
+
+    // Read the usual size.
+    const { width, height } = WINDOW_SIZES.main;
+
+    // Make room for large words.
+    await getCurrentWindow().setSize(new LogicalSize(...fitSize(width * readScale(), height * readScale(), describeWorkAreas(await availableMonitors()))));
+  } else {
 
     // Change the size first, because some systems move windows that do not fit.
     await getCurrentWindow().setSize(new LogicalSize(place.value.width, place.value.height));
@@ -374,12 +454,77 @@ async function returnToPlace(): Promise<void> {
   }
 }
 
+/** How large everything in this window is right now. A window opens in the size that fits to the setting. */
+const shownScales = new Set<number>([readScale()]);
+
+/**
+ * Makes everything in this native window larger or smaller.
+ *
+ * @param scale How much larger than usual everything is.
+ * @returns A promise that resolves when the size is right.
+ */
+async function scaleNativeWindow(scale: number): Promise<void> {
+
+  // Nothing has to change most of the time.
+  if (shownScales.has(scale)) {
+
+    // Leave the window alone.
+    return;
+  }
+
+  // Read the present size.
+  const [presentScale = STANDARD_SCALE] = shownScales;
+
+  // Remember the new one before the system has time for other work.
+  shownScales.clear();
+
+  // There is always one.
+  shownScales.add(scale);
+
+  // The page grows inside of the window.
+  await getCurrentWebviewWindow().setZoom(scale);
+
+  // Read the size of the window.
+  const size = (await getCurrentWindow().innerSize()).toLogical(await getCurrentWindow().scaleFactor());
+
+  // The window grows with its page.
+  await getCurrentWindow().setSize(new LogicalSize(...fitSize((size.width * scale) / presentScale, (size.height * scale) / presentScale, describeWorkAreas(await availableMonitors()))));
+}
+
+/**
+ * Prepares the size of a window that has just opened.
+ *
+ * @returns A promise that resolves when the page has the right size.
+ */
+async function prepareScale(): Promise<void> {
+
+  // Read the setting.
+  const scale = readScale();
+
+  // The window has the right size already, so only the page changes.
+  shownScales.clear();
+
+  // Remember it.
+  shownScales.add(scale);
+
+  // Most people keep the usual size.
+  if (scale !== STANDARD_SCALE) {
+
+    // Change the page.
+    await getCurrentWebviewWindow().setZoom(scale);
+  }
+}
+
 /**
  * Shows this native window for the first time.
  *
+ * @param isVisible Whether the person sees the window. Otherwise, it waits in the tray.
  * @returns A promise that resolves when the window is visible.
  */
-async function revealNativeWindow(): Promise<void> {
+async function revealNativeWindow(isVisible: boolean): Promise<void> {
+
+  // Large words come first.
+  await prepareScale();
 
   // The first window exists before its page, so it moves now. All others opened in the right place.
   if (getCurrentWindow().label === FIRST_WINDOW) {
@@ -394,8 +539,12 @@ async function revealNativeWindow(): Promise<void> {
   // Paint the empty window first, so that nothing flashes.
   await getCurrentWebviewWindow().setBackgroundColor(readFaceColor());
 
-  // Show it.
-  await getCurrentWindow().show();
+  // The first window can start in the tray.
+  if (isVisible) {
+
+    // Show it.
+    await getCurrentWindow().show();
+  }
 }
 
 /**
@@ -413,7 +562,9 @@ function createNativeHost(): WindowHost {
     openWindow: (request) => waitForNative(openNativeWindow(request, true)),
     openQuietly: (request) => waitForNative(openNativeWindow(request, false)),
     replaceWindow: (request) => waitForNative(replaceNativeWindow(request)),
-    revealWindow: () => waitForNative(revealNativeWindow()),
+    revealWindow: (isVisible) => waitForNative(revealNativeWindow(isVisible)),
+    scaleWindow: (scale) => waitForNative(scaleNativeWindow(scale)),
+    keepInFront: (isInFront) => waitForNative(ownWindow.setAlwaysOnTop(isInFront)),
     closeWindow: () => waitForNative(ownWindow.close()),
     minimizeWindow: () => waitForNative(ownWindow.minimize()),
     toggleSize: () => waitForNative(ownWindow.toggleMaximize()),
@@ -484,6 +635,11 @@ function createPreviewHost(): WindowHost {
     revealWindow: () => {
 
       // The frames of the preview are always visible.
+    },
+    scaleWindow: (scale) => tellDesktop({ kind: "scale-window", scale }),
+    keepInFront: () => {
+
+      // There are no other programs in the preview.
     },
     closeWindow: () => tellDesktop({ kind: "close-window" }),
     minimizeWindow: () => tellDesktop({ kind: "minimize-window" }),

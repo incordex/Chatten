@@ -6,7 +6,7 @@
 import type { ArchiveState, BuddyView, DeskEvent, DeskSnapshot, MessageView } from "@chatten/desk-protocol";
 import { MAXIMUM_TEXT_LENGTH, splitLongText, type TextStyle } from "@chatten/messages";
 import { ABSENT, createPresent, type Optional, readElement } from "@incordex/primitives";
-import { askFirst, showToast } from "../components/boxes.ts";
+import { askFirst, showMessageBox, showToast } from "../components/boxes.ts";
 import { createPictureButton, createTextButton } from "../components/controls.ts";
 import { ADD_DRAWING, BLOCK_DRAWING, INFO_DRAWING, SEND_DRAWING, WARN_DRAWING } from "../components/drawings.ts";
 import { createEmojiPicker, createEmojiRow, readRecentEmoji, rememberEmoji } from "../components/emoji-picker.ts";
@@ -18,14 +18,15 @@ import { describeSaving, type SavingHelp, type SavingStatus } from "../component
 import { createSearchBar, type SearchBar } from "../components/search-bar.ts";
 import { createSmiley, SMILEY_SIGNS } from "../components/smileys.ts";
 import { applyTextStyle, createColorFields, createColorReference, keepStyle, readKeptStyle } from "../components/text-style.ts";
-import { Transcript, type TranscriptActions } from "../components/transcript.ts";
+import { STATE_HINTS, Transcript, type TranscriptActions } from "../components/transcript.ts";
+import { createWallpaperFields } from "../components/wallpaper-fields.ts";
 import { createWindowFrame, type WindowFrame } from "../components/window-frame.ts";
 import { clearTimers } from "../foundation/element-lists.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
 import { nameBuddy } from "../foundation/buddy-names.ts";
 import { translate } from "../foundation/language.ts";
 import { describeLastSeen } from "../foundation/times.ts";
-import { isSwitchedOn } from "../foundation/preferences.ts";
+import { findWallpaper, isSwitchedOn } from "../foundation/preferences.ts";
 import { SIGN_LIFETIME_IN_MILLISECONDS, TypingNotifier } from "../foundation/typing-notifier.ts";
 import { findBuddy, type OpenWindow, type WindowContext } from "../foundation/window-context.ts";
 
@@ -82,8 +83,39 @@ function createTypingDots(): readonly HTMLElement[] {
   return TYPING_DOTS.map((dotName) => createElement("span", { className: "typing-dot", attributes: { "data-dot": dotName } }));
 }
 
+/**
+ * Shows when a message was written and where it is saved.
+ *
+ * @param view The message.
+ * @returns Nothing.
+ */
+function showMessageDetails(view: MessageView): void {
+
+  // Only saved messages are in a block.
+  const blockLines = view.state === "permanent" ? [translate("Incordex block: {height}", { height: String(view.blockHeight) })] : [];
+
+  // The name helps when two people compare their messages.
+  const lines = [translate("Written: {time}", { time: new Date(view.message.sentAt).toLocaleString() }), translate(STATE_HINTS[view.state]), ...blockLines, translate("Name of the message: {identifier}", { identifier: view.message.identifier })];
+
+  // One line for each fact.
+  showMessageBox(lines.join("\n"));
+}
+
+/** A chat that can stand alone in a window, or together with others behind tabs. */
+export interface ChatPage extends OpenWindow {
+
+  /** Does the last things before the chat closes. */
+  readonly leave: () => void;
+
+  /** Remembers the place, because another chat comes to the front. */
+  readonly putAside: () => void;
+
+  /** Goes on where the person was. */
+  readonly takeBack: () => void;
+}
+
 /** Shows one chat. */
-class ConversationWindow implements OpenWindow {
+class ChatView implements ChatPage {
 
   /** The window. */
   private readonly context: WindowContext;
@@ -177,14 +209,15 @@ class ConversationWindow implements OpenWindow {
    * Opens the window.
    *
    * @param context The window.
+   * @param frame The place for the title and the content.
    */
-  constructor(context: WindowContext) {
+  constructor(context: WindowContext, frame: WindowFrame) {
 
     // Keep the window.
     this.context = context;
 
-    // Draw the frame.
-    this.frame = createWindowFrame(context, false);
+    // Keep the frame.
+    this.frame = frame;
 
     // Name the window.
     this.frame.changeTitle(translate("{name} - Instant Message", { name: context.screenName }));
@@ -215,7 +248,10 @@ class ConversationWindow implements OpenWindow {
     this.inputArea.addEventListener("input", () => this.noteTyping());
 
     // A closed window takes the sign back.
-    addEventListener("pagehide", () => this.leaveDraft());
+    addEventListener("pagehide", () => this.leave());
+
+    // Every chat has a background of its own.
+    this.transcript.showWallpaper(findWallpaper(context.screenName).read());
 
     // The enter key sends.
     this.inputArea.addEventListener("keydown", (keyboardEvent) => this.handleKey(keyboardEvent));
@@ -531,6 +567,30 @@ class ConversationWindow implements OpenWindow {
    */
   private handleWindowKey(keyboardEvent: KeyboardEvent): void {
 
+    // Another chat can be in front in the same window.
+    if (!this.inputArea.isConnected) {
+
+      // The key is not for this one.
+      return;
+    }
+
+    // Boxes and menus have used the key already.
+    if (keyboardEvent.key === "Escape" && !keyboardEvent.defaultPrevented) {
+
+      // Go back one step.
+      this.leaveStep();
+    }
+
+    // This key closes one page in every program.
+    if ((keyboardEvent.ctrlKey || keyboardEvent.metaKey) && keyboardEvent.key.toLowerCase() === "w") {
+
+      // The system would close more than that.
+      keyboardEvent.preventDefault();
+
+      // The unfinished message is kept.
+      this.context.closeWindow();
+    }
+
     // This key means "find" in every program.
     if ((keyboardEvent.ctrlKey || keyboardEvent.metaKey) && keyboardEvent.key.toLowerCase() === "f") {
 
@@ -540,6 +600,51 @@ class ConversationWindow implements OpenWindow {
       // Open the search.
       this.searchBar.open();
     }
+  }
+
+  /**
+   * Ends an answer, or closes the chat when there is none.
+   *
+   * @returns Nothing.
+   */
+  private leaveStep(): void {
+
+    // An answer is the smaller step.
+    if (this.repliedView.isPresent) {
+
+      // Write an ordinary message.
+      this.endReply();
+    } else {
+
+      // The unfinished message is kept.
+      this.context.closeWindow();
+    }
+  }
+
+  /**
+   * Offers backgrounds for this chat.
+   *
+   * @returns Nothing.
+   */
+  private offerWallpapers(): void {
+
+    // Every chat has a setting of its own.
+    const setting = findWallpaper(this.context.screenName);
+
+    // Show how each of them looks.
+    openPopover(this.portraitPlace, translate("Wallpaper"), [
+      createWallpaperFields(setting.read(), (wallpaper) => {
+
+        // The choice is made.
+        closePopover();
+
+        // Remember it.
+        setting.change(wallpaper);
+
+        // Show it.
+        this.transcript.showWallpaper(wallpaper);
+      }),
+    ]);
   }
 
   /**
@@ -707,6 +812,7 @@ class ConversationWindow implements OpenWindow {
       createEntry(translate("Reply"), () => this.startReply(view)),
       createEntry(translate("React..."), () => this.offerReactions(view, this.inputArea)),
       separateEntry(createEntry(translate("Copy Message"), () => copyText(view.message.text))),
+      createEntry(translate("Message Details..."), () => showMessageDetails(view)),
       separateEntry(createEntry(translate("Get Buddy Info"), () => this.context.openWindow({ view: "buddy-info", screenName: this.context.screenName }))),
     ];
   }
@@ -808,7 +914,7 @@ class ConversationWindow implements OpenWindow {
    *
    * @returns Nothing.
    */
-  private leaveDraft(): void {
+  leave(): void {
 
     // The buddy does not have to wait for more words.
     this.typingNotifier.withdrawSign();
@@ -819,6 +925,34 @@ class ConversationWindow implements OpenWindow {
       // Keep them.
       this.keepDraft();
     }
+  }
+
+  /**
+   * Remembers the place, because another chat comes to the front.
+   *
+   * @returns Nothing.
+   */
+  putAside(): void {
+
+    // The buddy does not have to wait for more words.
+    this.typingNotifier.withdrawSign();
+
+    // The messages know the place.
+    this.transcript.putAside();
+  }
+
+  /**
+   * Goes on where the person was.
+   *
+   * @returns Nothing.
+   */
+  takeBack(): void {
+
+    // Show the same messages.
+    this.transcript.takeBack();
+
+    // Start to write at once.
+    this.inputArea.focus();
   }
 
   /**
@@ -868,6 +1002,7 @@ class ConversationWindow implements OpenWindow {
         createEntries: () => [
           createEntry(translate("Search..."), () => this.searchBar.open()),
           createCheckEntry(translate("Times"), this.transcript.hasTimes(), () => this.transcript.toggleTimes()),
+          separateEntry(createEntry(translate("Wallpaper..."), () => this.offerWallpapers())),
         ],
       },
       {
@@ -1091,6 +1226,19 @@ class ConversationWindow implements OpenWindow {
 }
 
 /**
+ * Creates a chat.
+ *
+ * @param context The window.
+ * @param frame The place for the title and the content.
+ * @returns The chat.
+ */
+export function createChatPage(context: WindowContext, frame: WindowFrame): ChatPage {
+
+  // The object remembers the messages.
+  return new ChatView(context, frame);
+}
+
+/**
  * Opens the window of a chat.
  *
  * @param context The window.
@@ -1099,5 +1247,5 @@ class ConversationWindow implements OpenWindow {
 export function openConversationWindow(context: WindowContext): OpenWindow {
 
   // The object remembers the messages.
-  return new ConversationWindow(context);
+  return createChatPage(context, createWindowFrame(context, false));
 }

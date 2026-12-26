@@ -8,12 +8,17 @@
 
 mod attention;
 mod desk_process;
+mod passwords;
 
 use desk_process::DeskProcess;
+use tauri_plugin_autostart::MacosLauncher;
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 
 /// The window with the buddy list. The program ends together with it.
 const MAIN_WINDOW: &str = "main";
+
+/// The word behind the name of the program when the computer starts it.
+const QUIET_ARGUMENT: &str = "--in-the-tray";
 
 /// The exit code of a program that ended as planned.
 const SUCCESS_EXIT_CODE: i32 = 0;
@@ -35,6 +40,14 @@ fn send_to_desk(desk_process: State<'_, DeskProcess>, command_text: String) -> R
     desk_process
         .write_line(&command_text)
         .map_err(|failure| failure.to_string())
+}
+
+/// Tells whether the computer has started the program, and not the person.
+#[tauri::command]
+fn was_started_quietly() -> bool {
+
+    // The entry for the start of the computer contains the word.
+    std::env::args().any(|argument| argument == QUIET_ARGUMENT)
 }
 
 /// Shows the buddy list again, because somebody started Chatten a second time.
@@ -95,7 +108,16 @@ fn main() {
     // window of the first.
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app_handle, _arguments, _directory| show_main_window(app_handle)))
-        .invoke_handler(tauri::generate_handler![send_to_desk, attention::notify_person, attention::read_idle_seconds])
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![QUIET_ARGUMENT])))
+        .invoke_handler(tauri::generate_handler![
+            send_to_desk,
+            was_started_quietly,
+            attention::notify_person,
+            attention::read_idle_seconds,
+            passwords::keep_password,
+            passwords::read_password,
+            passwords::forget_password
+        ])
         .setup(|app| {
 
             // The windows can send commands as soon as they are open.

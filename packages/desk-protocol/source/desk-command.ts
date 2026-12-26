@@ -102,7 +102,7 @@ export interface SignOffCommand {
 export interface ChangeSettingsCommand {
 
   /** Identifies this command. */
-  readonly kind: "change-settings";
+  readonly kind: "change-settings" | "test-servers";
 
   /** The new settings. */
   readonly settings: ServerSettings;
@@ -333,6 +333,19 @@ export interface SendPostageCommand {
   readonly amountText: string;
 }
 
+/** Brings a chat behind a tab, because all chats share one window. */
+export interface ShowChatCommand {
+
+  /** Identifies this command. */
+  readonly kind: "show-chat";
+
+  /** The buddy. */
+  readonly screenName: string;
+
+  /** Whether the person asked for the chat. Otherwise, it stays behind the others. */
+  readonly isWanted: boolean;
+}
+
 /** Every possible command. */
 export type DeskCommand =
   | RefreshCommand
@@ -344,6 +357,7 @@ export type DeskCommand =
   | KeepDraftCommand
   | SignOffCommand
   | ChangeSettingsCommand
+  | ShowChatCommand
   | AddBuddyCommand
   | PersonCommand
   | SendMessageCommand

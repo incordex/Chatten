@@ -8,7 +8,6 @@ import { isScreenName } from "@chatten/foundation";
 import { createBanner, createButtonRow, createLabelledField, createParagraph, createTextButton } from "../components/controls.ts";
 import { createElement } from "../foundation/elements.ts";
 import { translate } from "../foundation/language.ts";
-import type { WindowContext } from "../foundation/window-context.ts";
 import { rememberScreenName } from "./sign-on-view.ts";
 
 /** Shorter passwords are guessed too easily. */
@@ -31,6 +30,25 @@ export interface NewAccount {
 
   /** The password once more. */
   readonly repeatedPassword: string;
+}
+
+/** Nothing was typed yet. */
+export const NO_ACCOUNT: NewAccount = { screenName: NO_TEXT, password: NO_TEXT, repeatedPassword: NO_TEXT };
+
+/** What the window for a new name needs. */
+export interface RegisterOptions {
+
+  /** What was typed before a problem. */
+  readonly typedAccount: NewAccount;
+
+  /** Asks the server for the name. */
+  readonly register: (account: NewAccount) => void;
+
+  /** Shows the page before. */
+  readonly goBack: () => void;
+
+  /** Whether this is a step of the first start. */
+  readonly isGuided: boolean;
 }
 
 /**
@@ -62,24 +80,23 @@ export function findAccountProblem(account: NewAccount): string {
 /**
  * Draws the form for a new screen name.
  *
- * @param context The window.
  * @param snapshot The state.
- * @param goBack Shows the sign-on again.
+ * @param options What the window needs.
  * @returns The content of the window.
  */
-export function createRegisterView(context: WindowContext, snapshot: DeskSnapshot, goBack: () => void): readonly Node[] {
+export function createRegisterView(snapshot: DeskSnapshot, options: RegisterOptions): readonly Node[] {
 
   // The name stays after a mistake.
-  const nameField = createLabelledField({ identifier: "new-name", label: translate("Screen Name"), type: "text", value: snapshot.self.screenName });
+  const nameField = createLabelledField({ identifier: "new-name", label: translate("Screen Name"), type: "text", value: options.typedAccount.screenName });
 
   // The password.
-  const passwordField = createLabelledField({ identifier: "new-password", label: translate("Password"), type: "password", value: NO_TEXT });
+  const passwordField = createLabelledField({ identifier: "new-password", label: translate("Password"), type: "password", value: options.typedAccount.password });
 
   // The password once more.
-  const repeatField = createLabelledField({ identifier: "repeated-password", label: translate("Password once more"), type: "password", value: NO_TEXT });
+  const repeatField = createLabelledField({ identifier: "repeated-password", label: translate("Password once more"), type: "password", value: options.typedAccount.repeatedPassword });
 
   // Problems of the server and of the form appear in the same place.
-  const problemElement = createElement("p", { className: "problem", identifier: "problem", text: translate(snapshot.problem), attributes: { role: "alert" } });
+  const problemElement = createElement("p", { className: "problem", identifier: "problem", text: translate(snapshot.problem.text, snapshot.problem.values), attributes: { role: "alert" } });
 
   // People can look at what they type.
   const visibilityBox = createElement("input", { className: "check-box", identifier: "show-password", attributes: { type: "checkbox", name: "show-password" } });
@@ -114,7 +131,7 @@ export function createRegisterView(context: WindowContext, snapshot: DeskSnapsho
       rememberScreenName(account.screenName);
 
       // Ask the doorman.
-      context.sendCommand({ kind: "sign-on", screenName: account.screenName, password: account.password, isRegistration: true });
+      options.register(account);
     }
   }
 
@@ -143,5 +160,5 @@ export function createRegisterView(context: WindowContext, snapshot: DeskSnapsho
   requestAnimationFrame(() => (nameField.input.value === NO_TEXT ? nameField : passwordField).input.focus());
 
   // Put everything together.
-  return [createBanner(), form, createButtonRow([createTextButton("register-button", translate("Get This Name"), register), createTextButton("back-button", translate("Back"), goBack)])];
+  return [createBanner(), ...(options.isGuided ? [createElement("p", { className: "step-line", text: translate("Step 2 of 2: your name") })] : []), form, createButtonRow([createTextButton("register-button", translate("Get This Name"), register), createTextButton("back-button", translate("Back"), options.goBack)])];
 }

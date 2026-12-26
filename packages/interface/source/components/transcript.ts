@@ -4,12 +4,12 @@
 
 // The protocol, the elements and the times.
 import type { MessageState, MessageView, ReactionView } from "@chatten/desk-protocol";
-import { ABSENT, findFirst, type Optional, readElement } from "@incordex/primitives";
+import { ABSENT, createPresent, findFirst, type Optional, readElement } from "@incordex/primitives";
 import { removeElements, takeFirst } from "../foundation/element-lists.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
 import { type KeyedEntry, KeyedList } from "../foundation/keyed-list.ts";
 import { translate } from "../foundation/language.ts";
-import { followPreferences, messageLayout } from "../foundation/preferences.ts";
+import { followPreferences, messageLayout, type Wallpaper } from "../foundation/preferences.ts";
 import { describeDay, describeExactTime, describeTime, nameDay } from "../foundation/times.ts";
 import { attachContextMenu } from "./context-menu.ts";
 import type { MenuEntry } from "./menu-list.ts";
@@ -86,10 +86,10 @@ const FOUND_CLASS = "is-found";
 const MARKED_CLASS = "is-marked";
 
 /** Explains the small block beside each message. */
-const STATE_HINTS: Readonly<Record<MessageState, string>> = {
-  waiting: "Sealed. Waiting for a place on Incordex.",
-  posted: "Sealed. On its way into the next block.",
-  permanent: "Sealed and saved forever in Incordex block {height}.",
+export const STATE_HINTS: Readonly<Record<MessageState, string>> = {
+  waiting: "Not saved yet. It is waiting on this computer.",
+  posted: "Being saved right now.",
+  permanent: "Saved forever, and sealed for the two of you.",
 };
 
 /**
@@ -132,7 +132,7 @@ function showText(elements: Iterable<HTMLElement>, text: string): void {
 function showPlace(line: HTMLElement, view: MessageView): void {
 
   // Name the block of a permanent message.
-  const stateHint = view.state === "permanent" ? translate(STATE_HINTS.permanent, { height: String(view.blockHeight) }) : translate(STATE_HINTS[view.state]);
+  const stateHint = translate(STATE_HINTS[view.state]);
 
   // Each line has one sign.
   const placeElement = takeFirst(line.querySelectorAll<HTMLElement>(".place"));
@@ -252,6 +252,9 @@ export class Transcript {
   /** The words of the search in lower case, or an empty text. */
   private query = NO_TEXT;
 
+  /** Where the person was before the chat was put aside, or an absent value at the end of the chat. */
+  private leftPlace: Optional<number> = ABSENT;
+
   /** The message to which the person wants to go as soon as it is here. */
   private wantedMessage: Optional<(view: MessageView) => boolean> = ABSENT;
 
@@ -301,7 +304,7 @@ export class Transcript {
     const firstUnread = takeFirst(selectUnread(messages));
 
     // A chat that has just been opened shows where the news start, and so does one that nobody looks at.
-    if (firstUnread.isPresent && this.firstNewIdentifier === NO_TEXT && !(this.isFilled && isFollowing && document.hasFocus())) {
+    if (firstUnread.isPresent && this.firstNewIdentifier === NO_TEXT && !(this.isFilled && isFollowing && this.isWatched())) {
 
       // The line stays until the person answers.
       this.firstNewIdentifier = firstUnread.value.message.identifier;
@@ -327,6 +330,69 @@ export class Transcript {
 
     // Perhaps everything is read now.
     this.notePlace();
+  }
+
+  /**
+   * Shows a background behind the messages.
+   *
+   * @param wallpaper The background.
+   * @returns Nothing.
+   */
+  showWallpaper(wallpaper: Wallpaper): void {
+
+    // The style sheet draws it.
+    this.lines.dataset["wallpaper"] = wallpaper;
+  }
+
+  /**
+   * Remembers the place, because the browser forgets it while another chat is shown.
+   *
+   * @returns Nothing.
+   */
+  putAside(): void {
+
+    // The end moves with new messages.
+    this.leftPlace = this.isAtEnd() ? ABSENT : createPresent(this.lines.scrollTop);
+  }
+
+  /**
+   * Goes back to the place from before.
+   *
+   * @returns Nothing.
+   */
+  takeBack(): void {
+
+    // Look for the line above new messages.
+    const newLine = takeFirst(this.lines.querySelectorAll(".new-line"));
+
+    // Somebody who was reading old messages goes on there.
+    if (this.leftPlace.isPresent) {
+
+      // Go to the same place.
+      this.lines.scrollTop = this.leftPlace.value;
+    } else if (newLine.isPresent) {
+
+      // Start with the news.
+      newLine.value.scrollIntoView({ block: "start" });
+    } else {
+
+      // Show the newest message.
+      this.showNewest();
+    }
+
+    // Now the person sees the messages.
+    this.notePlace();
+  }
+
+  /**
+   * Tells whether the person looks at this chat.
+   *
+   * @returns True when the window has the keyboard and shows this chat.
+   */
+  private isWatched(): boolean {
+
+    // Another chat can be in front in the same window.
+    return document.hasFocus() && this.element.isConnected;
   }
 
   /**
@@ -523,7 +589,7 @@ export class Transcript {
     this.newestButton.textContent = unreadCount > NOTHING ? translate("↓ {count} new", { count: String(unreadCount) }) : translate("↓ Newest");
 
     // Somebody in front of the window has read everything.
-    if (isAtEnd && unreadCount > NOTHING && document.hasFocus()) {
+    if (isAtEnd && unreadCount > NOTHING && this.isWatched()) {
 
       // Tell the desk.
       this.actions.noteReading();

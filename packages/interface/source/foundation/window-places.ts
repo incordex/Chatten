@@ -3,7 +3,7 @@
  */
 
 // A window may not have a place yet.
-import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
+import { ABSENT, createPresent, findFirst, type Optional } from "@incordex/primitives";
 
 /** The place of a window, in the units of the style sheet. */
 export interface WindowPlace {
@@ -35,6 +35,12 @@ const CASCADE_DISTANCE = 28;
 
 /** The part of a title that must be visible, so that people can move the window. */
 const TITLE_GRIP = 40;
+
+/** A window that rests closer than this to an edge sticks to it. */
+const SNAP_DISTANCE = 18;
+
+/** The middle divides a window into so many parts. */
+const HALVES = 2;
 
 /** Nothing is kept. */
 const NOTHING_KEPT = "";
@@ -121,4 +127,96 @@ export function isReachable(place: WindowPlace, screens: readonly WindowPlace[])
       place.top >= screen.top &&
       place.top < screen.top + screen.height - TITLE_GRIP,
   );
+}
+
+/**
+ * Moves a position to an edge that is close.
+ *
+ * @param position The position of the window on one axis.
+ * @param edges The positions at which the window touches an edge.
+ * @returns The closest edge, or the position itself.
+ */
+function snapPosition(position: number, edges: readonly number[]): number {
+
+  // Look for an edge that is close.
+  const closeEdge = findFirst(edges, (edge) => Math.abs(edge - position) <= SNAP_DISTANCE);
+
+  // Most positions are free.
+  return closeEdge.isPresent ? closeEdge.value : position;
+}
+
+/**
+ * Lets a window stick to the edge of its screen.
+ *
+ * @param place The place of the window.
+ * @param screens The free parts of all screens.
+ * @returns The place at the edge, or the same place.
+ */
+export function snapToEdge(place: WindowPlace, screens: readonly WindowPlace[]): WindowPlace {
+
+  // The middle of the window decides which screen counts.
+  const screen = findFirst(screens, (candidate) => isInside(place, candidate));
+
+  // A window between two screens stays where it is.
+  if (!screen.isPresent) {
+
+    // Change nothing.
+    return place;
+  }
+
+  // Take the screen out of the optional.
+  const { left, top, width, height } = screen.value;
+
+  // Both axes are independent, so a corner works too.
+  return { ...place, left: snapPosition(place.left, [left, left + width - place.width]), top: snapPosition(place.top, [top, top + height - place.height]) };
+}
+
+/**
+ * Tells whether a window fits on one of the screens.
+ *
+ * @param width The width of the window.
+ * @param height The height of the window.
+ * @param screens The free parts of all screens.
+ * @returns True when it fits.
+ */
+function isFitting(width: number, height: number, screens: readonly WindowPlace[]): boolean {
+
+  // One screen is enough.
+  return screens.some((screen) => screen.width >= width && screen.height >= height);
+}
+
+/**
+ * Makes a window small enough for a screen.
+ *
+ * @param width The wanted width.
+ * @param height The wanted height.
+ * @param screens The free parts of all screens.
+ * @returns The width and the height.
+ */
+export function fitSize(width: number, height: number, screens: readonly WindowPlace[]): readonly [number, number] {
+
+  // The system names the main screen first, and without any screen nothing has to change.
+  const [mainScreen = { width, height }] = screens;
+
+  // A window that fits on some screen keeps its size.
+  const { width: screenWidth, height: screenHeight } = isFitting(width, height, screens) ? { width, height } : mainScreen;
+
+  // Large words must not push the buttons out of the screen.
+  return [Math.min(width, screenWidth), Math.min(height, screenHeight)];
+}
+
+/**
+ * Tells whether the middle of a window is on a screen.
+ *
+ * @param place The place of the window.
+ * @param screen The screen.
+ * @returns True when it is.
+ */
+function isInside(place: WindowPlace, screen: WindowPlace): boolean {
+
+  // Find the middle.
+  const middle = place.left + place.width / HALVES;
+
+  // The title counts for the height.
+  return middle >= screen.left && middle < screen.left + screen.width && place.top >= screen.top - SNAP_DISTANCE && place.top < screen.top + screen.height;
 }

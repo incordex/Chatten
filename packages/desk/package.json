@@ -9,6 +9,7 @@
     "@chatten/account-store": "workspace:*",
     "@chatten/archive": "workspace:*",
     "@chatten/desk-protocol": "workspace:*",
+    "@chatten/foundation": "workspace:*",
     "@chatten/identity": "workspace:*",
     "@chatten/irc-client": "workspace:*",
     "@chatten/messages": "workspace:*",

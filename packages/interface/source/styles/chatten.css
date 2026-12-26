@@ -723,3 +723,182 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .request-text { flex: 1; }
 
 .request-bar .text-button { min-width: 0; }
+
+/* The main color. Every shade is mixed from one color. */
+
+:root[data-accent="blue"] { --accent: #2563eb; }
+
+:root[data-accent="teal"] { --accent: #0f766e; }
+
+:root[data-accent="violet"] { --accent: #7c3aed; }
+
+:root[data-accent="rose"] { --accent: #be185d; }
+
+:root[data-accent="orange"] { --accent: #b84a0a; }
+
+:root[data-accent="graphite"] { --accent: #475569; }
+
+:root[data-accent]:not([data-accent="blue"]) {
+  --title-start: color-mix(in srgb, var(--accent) 82%, #000000);
+  --title-end: var(--accent);
+  --selection: var(--accent);
+  --hover: color-mix(in srgb, var(--accent) 11%, var(--light));
+  --pressed-face: color-mix(in srgb, var(--accent) 21%, var(--light));
+  --marked: color-mix(in srgb, var(--accent) 30%, var(--light));
+  --link: color-mix(in srgb, var(--accent) 92%, #000000);
+  --buddy-name: var(--link);
+  --banner: var(--accent);
+  --banner-near: color-mix(in srgb, var(--accent) 80%, #ffffff);
+  --banner-far: color-mix(in srgb, var(--accent) 88%, #ffffff);
+  --drawing-accent: var(--accent);
+  --focus: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+:root[data-theme="dark"][data-accent]:not([data-accent="blue"]) {
+  --title-start: color-mix(in srgb, var(--accent) 28%, #0d111a);
+  --title-end: color-mix(in srgb, var(--accent) 58%, #0d111a);
+  --hover: color-mix(in srgb, var(--accent) 24%, var(--light));
+  --pressed-face: color-mix(in srgb, var(--accent) 42%, var(--light));
+  --marked: color-mix(in srgb, var(--accent) 55%, var(--light));
+  --link: color-mix(in srgb, var(--accent) 45%, #ffffff);
+  --banner: color-mix(in srgb, var(--accent) 72%, #0d111a);
+  --banner-near: color-mix(in srgb, var(--accent) 88%, #ffffff);
+  --banner-far: color-mix(in srgb, var(--accent) 84%, #0d111a);
+  --toast-link: var(--accent);
+  --drawing-accent: color-mix(in srgb, var(--accent) 65%, #ffffff);
+}
+
+:root[data-accent]:not([data-accent="blue"]) .drawing [fill="#2563eb"] { fill: var(--drawing-accent); }
+
+/* Color sets for the light theme. */
+
+:root[data-theme="light"][data-colors="nineties"] {
+  --face: #c6c6c6;
+  --shadow: #808080;
+  --line: #8a8a8a;
+  --line-strong: #6e6e6e;
+  --dark: #000000;
+  --quiet: #3f3f3f;
+  --title-start: #000080;
+  --title-end: #1077c4;
+  --selection: #000080;
+  --hover: #d6d6d6;
+  --pressed-face: #b2b2b2;
+  --link: #000080;
+  --ink: #000080;
+  --problem: #90101c;
+  --track: #b2b2b2;
+  --marked: #b5c3ec;
+  --round: 0px;
+  --small-round: 0px;
+  --edge: inset 1px 1px 0 #808080, inset -1px -1px 0 #ffffff, inset 2px 2px 0 #404040;
+  --button-edge: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #404040, inset -2px -2px 0 #808080;
+}
+
+:root[data-theme="light"][data-colors="nineties"] .text-button { background: var(--face); }
+
+:root[data-theme="light"][data-colors="nineties"] .buddy:hover:not([aria-selected="true"]) { background: transparent; }
+
+:root[data-theme="light"][data-colors="wheat"] { --face: #efe6d2; --light: #fffdf7; --line: #d8c9a6; --line-strong: #bfab7e; --quiet: #66583a; --shadow: #7d6c48; --track: #dfd1b1; --dark: #2c2413; }
+
+:root[data-theme="light"][data-colors="plum"] { --face: #e6dfea; --light: #fffcff; --line: #cbbdd4; --line-strong: #a996b6; --quiet: #5c4c68; --shadow: #75647f; --track: #d5c8dd; --dark: #271b30; }
+
+/* The background of a chat. The colors stay close to the paper, so that every text is easy to read. */
+
+.transcript[data-wallpaper="dots"] { background: radial-gradient(circle, color-mix(in srgb, var(--selection) 20%, var(--light)) 1.500px, transparent 1.800px) 0 0 / 16px 16px var(--light); }
+
+.transcript[data-wallpaper="squares"] { background: linear-gradient(color-mix(in srgb, var(--selection) 11%, var(--light)) 1px, transparent 1px) 0 0 / 18px 18px, linear-gradient(90deg, color-mix(in srgb, var(--selection) 11%, var(--light)) 1px, transparent 1px) 0 0 / 18px 18px, var(--light); }
+
+.transcript[data-wallpaper="waves"] { background: radial-gradient(circle at 50% 0, transparent 13px, color-mix(in srgb, var(--selection) 10%, var(--light)) 14px 15px, transparent 16px) 0 0 / 28px 14px var(--light); }
+
+.transcript[data-wallpaper="sky"] { background: linear-gradient(color-mix(in srgb, #38a4f0 24%, var(--light)), var(--light)); }
+
+.transcript[data-wallpaper="meadow"] { background: linear-gradient(var(--light) 35%, color-mix(in srgb, #4fae4a 26%, var(--light))); }
+
+.transcript[data-wallpaper="sunset"] { background: linear-gradient(color-mix(in srgb, #8a5be0 17%, var(--light)), color-mix(in srgb, #ff9d4d 24%, var(--light))); }
+
+.wallpaper-grid { display: grid; gap: 6px; grid-template-columns: repeat(4, 58px); }
+
+.wallpaper-field { border: 0; border-radius: var(--small-round); height: 42px; overflow: hidden; padding: 0; }
+
+.wallpaper-field.transcript { box-shadow: var(--edge); flex: none; font-size: 11px; }
+
+.wallpaper-field[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--light), 0 0 0 4px var(--selection); }
+
+.accent-field { border: 0; border-radius: 50%; height: 24px; padding: 0; width: 24px; }
+
+.accent-field[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--face), 0 0 0 4px var(--dark); }
+
+.accent-field:focus-visible, .wallpaper-field:focus-visible { box-shadow: var(--focus); outline: 0; }
+
+.accent-row { display: flex; gap: 9px; padding: 3px; }
+
+/* Many chats in one window. */
+
+.preview-window { transform-origin: 0 0; }
+
+.chat-tabs { display: flex; flex: none; gap: 2px; margin: -3px -2px 0; overflow-x: auto; scrollbar-width: none; }
+
+.chat-tab { align-items: center; background: transparent; border-radius: var(--round); display: flex; flex: 0 1 150px; min-width: 74px; }
+
+.chat-tab:hover { background: var(--hover); }
+
+.chat-tab[data-is-open="true"] { background: var(--light); box-shadow: var(--edge); }
+
+.chat-tab-name { align-items: center; background: none; border: 0; border-radius: var(--round); display: flex; flex: 1; gap: 6px; height: 28px; min-width: 0; padding: 0 2px 0 9px; text-align: left; }
+
+.chat-tab-name span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.chat-tab[data-is-open="true"] .chat-tab-name { font-weight: 600; }
+
+.chat-tab-close { background: none; border: 0; border-radius: var(--small-round); color: var(--quiet); height: 20px; line-height: 1; margin-right: 4px; padding: 0; width: 20px; }
+
+.chat-tab-close:hover { background: var(--pressed-face); color: var(--dark); }
+
+.chat-tab-name:focus-visible, .chat-tab-close:focus-visible { box-shadow: var(--focus); outline: 0; }
+
+.chat-page { display: flex; flex: 1; flex-direction: column; gap: 6px; min-height: 0; }
+
+/* People who need strong edges get the colors of their system. */
+
+@media (forced-colors: active) {
+  .buddy[aria-selected="true"], .section-tab[aria-selected="true"], .choice-button[aria-pressed="true"], .tab[aria-pressed="true"], .chat-tab[data-is-open="true"], .menu-entry:focus-visible { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  .text-button, .text-field, .text-area, .message-input, .transcript, .buddy-tree, .choice, .popover, .menu-list, .toast, .message-box, .picture-button:focus-visible, .chat-tab { border: 1px solid ButtonText; }
+  .portrait, .online-sign, .unread-sign, .color-field, .accent-field, .place { forced-color-adjust: none; }
+  :focus-visible { outline: 2px solid Highlight !important; outline-offset: 1px; }
+}
+
+@media (prefers-contrast: more) {
+  :root { --line: #6b7485; --line-strong: #1c2330; --quiet: #333c4b; }
+  :root[data-theme="dark"] { --line: #a3aec2; --line-strong: #e8ecf4; --quiet: #d3dbe8; }
+}
+
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+
+/* The first start, the servers and problems. */
+
+.step-line { color: var(--quiet); font-size: 11px; font-weight: 600; margin: 2px 2px -2px; }
+
+.welcome-page { display: flex; flex: 1; flex-direction: column; gap: 9px; min-height: 0; overflow: auto; padding: 2px; }
+
+.welcome-link { align-self: center; padding: 3px; }
+
+.server-result { color: var(--problem); margin: 0; }
+
+.server-result:empty { display: none; }
+
+.server-result[data-is-good="true"] { color: var(--online-text); }
+
+:root { --online-text: #1b7a42; }
+
+:root[data-theme="dark"] { --online-text: #4fd488; }
+
+.problem-box { display: flex; flex-direction: column; gap: 5px; }
+
+.problem-help { display: flex; gap: 14px; }
+
+.problem-help:empty { display: none; }
+
+.problem-details { color: var(--quiet); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+
+.paragraph { white-space: pre-line; }
