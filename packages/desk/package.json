@@ -5,7 +5,9 @@
   "type": "module",
   "exports": "./source/index.ts",
   "dependencies": {
+    "@incordex/cryptography": "workspace:*",
     "@incordex/primitives": "workspace:*",
+    "@incordex/transactions": "workspace:*",
     "@chatten/account-store": "workspace:*",
     "@chatten/archive": "workspace:*",
     "@chatten/desk-protocol": "workspace:*",

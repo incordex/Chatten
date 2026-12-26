@@ -56,8 +56,11 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - **The desk program has a second job.** With the word `node` it is only the Lite Client. `NodeKeeper` in `packages/node-keeper` starts it, watches it and ends it by closing its input. The node belongs to the computer: `node-settings.json` and `node-people.json` are outside of the accounts.
 - **`listNodePeople` decides whose data is held.** Only people with a group and a key card, never rooms, strangers or blocked people. The own node learns wallet addresses and no names.
 - **The node is chosen once for each round of the postman.** While a transaction waits for its block, the node stays the same, because only that one knows about it. See `chooseNode` in `node-connection.ts`.
-- **Say that the own node checks blocks,** and not that it checks everything. It does not check payments. And do not promise rewards before Incordex pays them.
+- **Say that the own node checks blocks,** and not that it checks everything. It does not check payments. And do not promise rewards for the data of buddies, because Incordex does not pay for it.
+- **The deposit has a wallet of its own,** which grows from the same 24 words (`nodeSecretKey`). `DepositKeeper` fills it from the postage, turns wins into postage, and empties it. Its key lies open in `node/deposit.key` for as long as there is a deposit, so it never holds more than that. One computer has one deposit, and `node-deposit-owner.txt` names its owner.
+- **Never delete the folder of the node while it has a deposit.** `NodeKeeper` refuses it. The words of the person would still open the wallet.
 - **`@types/node` stays at the version of Incordex,** otherwise its code does not pass the type check.
+- **The compiler of contracts is left out of the finished program.** It looks for its files at the start and finds none there. `compile-desk.ts` puts a stand-in in its place, and `finished-program.test.ts` starts the result.
 - **Incordex is pinned.** `tools/setup/setup.ts` names the commit. A newer one can bring a new chain, and then all addresses and saved chats of tests are gone. Run the whole check after moving it.
 - **Incordex has two coins.** Fees need ICDx, so gifts and beacons are ICDx. Add both up for the balance, because the chain exchanges them.
 
@@ -69,5 +72,5 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 
 - Run the installer on Windows, and look at the tray and the notifications there.
 - Use one name on two computers at the same time.
-- Show rewards on the page of the own node, once Incordex pays for checking blocks.
+- Try the deposit on a chain with slow blocks and many deposits. So far only quick test chains have paid.
 - Sign the programs, so that Windows does not warn people.

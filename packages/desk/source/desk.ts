@@ -41,6 +41,9 @@ const NO_PRICE = "";
 /** The number of elements in an empty list. */
 const EMPTY_LENGTH = 0;
 
+/** Before the sign-on, nobody can look for a deposit. */
+const NOTHING_FOUND = "";
+
 /** The person before the sign-on. */
 const NOBODY: SelfView = { screenName: "", awayText: "", profileText: "", warningLevel: 0, awayMessages: [], pictureName: NO_PICTURE_NAME, areWordsConfirmed: true };
 
@@ -366,6 +369,9 @@ export class Desk {
         break;
       case "open-link":
         openLink(command.address);
+        break;
+      case "change-deposit":
+        this.runSlowly(account.depositKeeper.changeDeposit(command.amountText));
         break;
       case "send-postage":
         account.sendPostage(command.screenName, command.amountText);
@@ -1009,6 +1015,7 @@ export class Desk {
       handleTyping: (accountName, isTyping) => this.emitEvent({ kind: "typing", screenName: accountName, isTyping }),
       doorPause: this.rhythm.doorPause,
       findNearNode: (leastHeight) => this.nodeKeeper.readAddress(leastHeight),
+      nodeKeeper: this.nodeKeeper,
       handleUselessPictures: () => this.withKeeper((keeper) => keeper.dropLines("picture")),
     };
   }
@@ -1332,6 +1339,9 @@ export class Desk {
     // The own node holds what these people save.
     this.withAccount((account) => this.nodeKeeper.changePeople(normalizeScreenName(account.screenName), listNodePeople(account)));
 
+    // The deposit may be ready for the next step.
+    this.withAccount((account) => this.runSlowly(account.depositKeeper.look()));
+
     // Describe the state.
     const snapshotText = JSON.stringify(this.createSnapshot());
 
@@ -1434,7 +1444,7 @@ export class Desk {
   private createSnapshot(): DeskSnapshot {
 
     // These parts are always known.
-    const commonParts = { phase: this.phase, connection: this.connectionLog.isPresent ? this.connectionLog.value.readView() : NO_CONNECTION, problem: this.problem, hasLockedKey: this.visit.isPresent && this.visit.value.files.hasVault(), settings: this.settings, node: this.nodeKeeper.readView() };
+    const commonParts = { phase: this.phase, connection: this.connectionLog.isPresent ? this.connectionLog.value.readView() : NO_CONNECTION, problem: this.problem, hasLockedKey: this.visit.isPresent && this.visit.value.files.hasVault(), settings: this.settings, node: this.nodeKeeper.readView(this.account.isPresent ? this.account.value.depositKeeper.readFoundText() : NOTHING_FOUND) };
 
     // The rest needs an open account.
     return this.account.isPresent

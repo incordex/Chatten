@@ -4,16 +4,17 @@
 
 // The files, the process and the state of the Lite Client.
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { readNodePeople, readNodeSettings, replaceFile, writeNodePeople, writeNodeSettings } from "@chatten/account-store";
-import type { HeldPersonView, NodeSettings, NodeState, NodeView } from "@chatten/desk-protocol";
+import { readDepositOwner, readNodePeople, readNodeSettings, replaceFile, writeDepositOwner, writeNodePeople, writeNodeSettings } from "@chatten/account-store";
+import { formatCoins, NO_COINS } from "@chatten/archive";
+import type { HeldPersonView, NodeSettings, NodeState, NodeView, RewardView } from "@chatten/desk-protocol";
 import { type LiteChoiceStatus, type LiteReport, readLiteStatus } from "@incordex/lite-application";
-import { ABSENT, createPresent, findFirst, type Optional, readElement } from "@incordex/primitives";
+import { ABSENT, convertBytesToHexadecimal, createPresent, findFirst, type Optional, readElement } from "@incordex/primitives";
 import { type NetworkAddress, parseNetworkAddress } from "@incordex/transport";
 import { type NodeRhythm, STANDARD_NODE_RHYTHM } from "./node-rhythm.ts";
-import { createChoiceLines, createChoiceText, createNodeWords, nameChoiceFile, nameHeaderFile } from "./node-words.ts";
+import { createChoiceLines, createChoiceText, createNodeWords, nameChoiceFile, nameDepositFile, nameHeaderFile, nameKeyFile } from "./node-words.ts";
 
 /** The folder of the Lite Client inside of the directory of Chatten. */
 const NODE_FOLDER = "node";
@@ -46,6 +47,25 @@ export interface NodePerson {
   readonly walletAddress: string;
 }
 
+/** The deposit of the own node, in units. */
+export interface DepositReport {
+
+  /** The newest block that the node knows. */
+  readonly blockHeight: number;
+
+  /** The wanted deposit. */
+  readonly wantedAmount: bigint;
+
+  /** What is deposited right now. */
+  readonly depositedAmount: bigint;
+
+  /** The other coins of the same wallet. */
+  readonly freeAmount: bigint;
+}
+
+/** Rewards have many digits behind the point, and nobody needs the last ones. */
+const SHOWN_UNIT = 10_000n;
+
 /** The words that start this program as a node, the path of the program first. They are absent where that is not possible. */
 export type NodeProgram = Optional<readonly string[]>;
 
@@ -76,6 +96,65 @@ function findSearchedHeight(report: LiteReport): number {
   return Math.min(report.blockHeight, ...report.choices.map((choice) => Math.max(choice.searchedHeight, NONE)));
 }
 
+/**
+ * Writes an amount for people.
+ *
+ * @param amountText The amount in units, as the Lite Client tells it.
+ * @returns The amount in coins with few digits.
+ */
+function describeAmount(amountText: string): string {
+
+  // Leave out the smallest digits.
+  return formatCoins(BigInt(amountText) - (BigInt(amountText) % SHOWN_UNIT));
+}
+
+/**
+ * Reads the deposit out of the state of the Lite Client.
+ *
+ * @param report The state.
+ * @returns The amounts, or an absent value when the Lite Client has no key.
+ */
+function readFirstDeposit(report: LiteReport): Optional<DepositReport> {
+
+  // The list has at most one element.
+  return report.earning.reduce<Optional<DepositReport>>(
+    (_deposit, earning) =>
+      createPresent({
+        blockHeight: report.blockHeight,
+        wantedAmount: BigInt(earning.wantedDepositText),
+        depositedAmount: BigInt(earning.depositedText),
+        freeAmount: BigInt(earning.freeIcdText) + BigInt(earning.freeIcdxText),
+      }),
+    ABSENT,
+  );
+}
+
+/**
+ * Adds what the Lite Client tells about the deposit.
+ *
+ * @param report The state of the Lite Client.
+ * @param emptyView What is known without it.
+ * @returns The deposit for the windows.
+ */
+function describeEarnings(report: LiteReport, emptyView: RewardView): RewardView {
+
+  // The list has at most one element.
+  return report.earning.reduce(
+    (_view, earning) => ({
+      ...emptyView,
+      depositedText: formatCoins(BigInt(earning.depositedText)),
+      isSettled: earning.wantedDepositText === earning.depositedText && formatCoins(BigInt(earning.wantedDepositText)) === emptyView.wantedText,
+      earnedText: describeAmount(earning.earnedText),
+      dailyText: describeAmount(earning.expectedDailyText),
+      winCount: earning.paidClaimCount,
+      keptBlockCount: earning.keptChunkCount,
+      neededBlockCount: earning.neededChunkCount,
+      problemText: earning.problem,
+    }),
+    emptyView,
+  );
+}
+
 /** Starts, watches and stops the Lite Client. */
 export class NodeKeeper {
 
@@ -99,6 +178,9 @@ export class NodeKeeper {
 
   /** The people of the open account. */
   private people: readonly NodePerson[] = [];
+
+  /** To whom the deposit belongs, or an empty text. */
+  private depositOwner: string;
 
   /** The running process. */
   private child: Optional<NodeProcess> = ABSENT;
@@ -148,6 +230,9 @@ export class NodeKeeper {
 
     // Go on as before.
     this.settings = readNodeSettings(dataDirectory);
+
+    // Without an owner, the node has no deposit.
+    this.depositOwner = readDepositOwner(dataDirectory);
 
     // The node also runs before somebody signs on.
     this.startIfWanted();
@@ -234,11 +319,78 @@ export class NodeKeeper {
   }
 
   /**
+   * Tells to whom the deposit belongs.
+   *
+   * @returns The screen name, or an empty text without a deposit.
+   */
+  readDepositOwner(): string {
+
+    // There is one deposit for each computer.
+    return this.depositOwner;
+  }
+
+  /**
+   * Reads how the deposit is.
+   *
+   * @returns The amounts. They are absent while the node does not know them.
+   */
+  readDeposit(): Optional<DepositReport> {
+
+    // Without an answer, nothing is known.
+    return this.report.isPresent ? readFirstDeposit(this.report.value) : ABSENT;
+  }
+
+  /**
+   * Changes the wanted deposit. The node brings it to the chain.
+   *
+   * @param ownerName The screen name to which the deposit belongs.
+   * @param secretKey The key that owns the deposit.
+   * @param amount The wanted total in units.
+   * @returns Nothing.
+   */
+  changeDeposit(ownerName: string, secretKey: Uint8Array, amount: bigint): void {
+
+    // The first start needs the folder.
+    mkdirSync(this.folderPath, PRIVATE_FOLDER);
+
+    // The wish comes before the key, so that the node never sees a key without a wish.
+    replaceFile(nameDepositFile(this.folderPath), formatCoins(amount));
+
+    // The key is only new for the first deposit.
+    if (this.depositOwner === NO_TEXT) {
+
+      // The Lite Client reads the digits.
+      replaceFile(nameKeyFile(this.folderPath), convertBytesToHexadecimal(secretKey));
+
+      // Remember whose deposit it is.
+      this.changeDepositOwner(ownerName);
+    }
+  }
+
+  /**
+   * Takes the key away from the node, because the deposit is back.
+   *
+   * @returns Nothing.
+   */
+  forgetDeposit(): void {
+
+    // The words of the person can bring the key back.
+    rmSync(nameKeyFile(this.folderPath), WHOLE_FOLDER);
+
+    // Nothing is wanted any more.
+    rmSync(nameDepositFile(this.folderPath), WHOLE_FOLDER);
+
+    // The next deposit can belong to somebody else.
+    this.changeDepositOwner(NO_TEXT);
+  }
+
+  /**
    * Describes the node for the windows.
    *
+   * @param foundText What another computer of the same person has deposited, or an empty text.
    * @returns The state.
    */
-  readView(): NodeView {
+  readView(foundText: string): NodeView {
 
     // Without a report, everything is zero.
     const facts = this.report.isPresent
@@ -252,7 +404,7 @@ export class NodeKeeper {
       : { blockHeight: NONE, searchedHeight: NONE, heldByteLength: NONE, isSpaceUsedUp: false, problemText: this.lastProblem };
 
     // Combine everything.
-    return { ...facts, state: this.describeState(), settings: this.settings, people: this.describePeople(), hasUnusedData: !this.child.isPresent && existsSync(this.folderPath) };
+    return { ...facts, state: this.describeState(), settings: this.settings, people: this.describePeople(), hasUnusedData: !this.child.isPresent && this.depositOwner === NO_TEXT && existsSync(this.folderPath), rewards: this.describeRewards(foundText) };
   }
 
   /**
@@ -262,8 +414,8 @@ export class NodeKeeper {
    */
   deleteData(): void {
 
-    // A running node would write on.
-    if (!this.settings.isSwitchedOn && !this.child.isPresent) {
+    // A running node would write on, and the key of a deposit is still needed.
+    if (!this.settings.isSwitchedOn && !this.child.isPresent && this.depositOwner === NO_TEXT) {
 
       // The choices of the people are in another file.
       rmSync(this.folderPath, WHOLE_FOLDER);
@@ -288,6 +440,62 @@ export class NodeKeeper {
 
     // The Lite Client saves everything and ends.
     this.endChild();
+  }
+
+  /**
+   * Remembers to whom the deposit belongs, and starts the node again with or without its key.
+   *
+   * @param ownerName The screen name, or an empty text.
+   * @returns Nothing.
+   */
+  private changeDepositOwner(ownerName: string): void {
+
+    // Count from now on.
+    this.depositOwner = ownerName;
+
+    // Keep it for the next start.
+    writeDepositOwner(this.dataDirectory, ownerName);
+
+    // The key is part of the command.
+    this.startAgain();
+  }
+
+  /**
+   * Describes the deposit for the windows.
+   *
+   * @param foundText What another computer of the same person has deposited, or an empty text.
+   * @returns The deposit and its rewards.
+   */
+  private describeRewards(foundText: string): RewardView {
+
+    // Before the first answer, only the wish is known from its file.
+    const emptyView: RewardView = {
+      ownerName: this.depositOwner,
+      wantedText: this.readWantedText(),
+      depositedText: formatCoins(NO_COINS),
+      isSettled: false,
+      earnedText: formatCoins(NO_COINS),
+      dailyText: formatCoins(NO_COINS),
+      winCount: NONE,
+      keptBlockCount: NONE,
+      neededBlockCount: NONE,
+      foundText,
+      problemText: NO_TEXT,
+    };
+
+    // Everything else comes from the node.
+    return this.report.isPresent ? describeEarnings(this.report.value, emptyView) : emptyView;
+  }
+
+  /**
+   * Reads how many coins the person wants to deposit.
+   *
+   * @returns The amount in coins.
+   */
+  private readWantedText(): string {
+
+    // The file belongs to the deposit.
+    return this.depositOwner !== NO_TEXT && existsSync(nameDepositFile(this.folderPath)) ? readFileSync(nameDepositFile(this.folderPath), "utf8").trim() : formatCoins(NO_COINS);
   }
 
   /**
@@ -353,7 +561,7 @@ export class NodeKeeper {
     const [programPath = process.execPath, ...firstWords] = programWords;
 
     // A console window must not appear on Windows.
-    const child: NodeProcess = spawn(programPath, [...firstWords, ...createNodeWords(this.settings, this.folderPath)], { windowsHide: true });
+    const child: NodeProcess = spawn(programPath, [...firstWords, ...createNodeWords(this.settings, this.folderPath, this.depositOwner !== NO_TEXT)], { windowsHide: true });
 
     // Keep it.
     this.child = createPresent(child);

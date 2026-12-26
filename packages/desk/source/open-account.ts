@@ -8,6 +8,7 @@ import { ArchiveClient, type NearNodeFinder, NodeConnection, parseCoins } from "
 import type { BuddyChange, Chime, SelfView, SendFileCommand, ServerSettings, TextValues } from "@chatten/desk-protocol";
 import { deriveIdentity, encodeRecoveryWords, type Identity, type KeyCard } from "@chatten/identity";
 import { normalizeScreenName } from "@chatten/irc-client";
+import type { NodeKeeper } from "@chatten/node-keeper";
 import {
   type ChatMessage,
   cleanFileName,
@@ -29,6 +30,7 @@ import {
 } from "@chatten/messages";
 import { MAXIMUM_STATUS_TEXT_LENGTH } from "@chatten/whisper";
 import { ABSENT, createPresent, findFirst, type Optional } from "@incordex/primitives";
+import { DepositKeeper } from "./deposit-keeper.ts";
 import { FileKeeper } from "./file-keeper.ts";
 import { cleanGroupName, type GroupChange, listGroupNames } from "./groups.ts";
 import { ContactBook } from "./contact-book.ts";
@@ -64,6 +66,9 @@ export interface AccountHost {
 
   /** Finds the own node, if it knows a certain block. */
   readonly findNearNode: NearNodeFinder;
+
+  /** Runs the own node. */
+  readonly nodeKeeper: NodeKeeper;
 
   /** Pictures that still wait for their way out are useless now. */
   readonly handleUselessPictures: () => void;
@@ -176,6 +181,9 @@ export class OpenAccount {
   /** Opens chat rooms and keeps them. */
   readonly roomKeeper: RoomKeeper;
 
+  /** Looks after the deposit of the own node. */
+  readonly depositKeeper: DepositKeeper;
+
   /** Keeps photos and files. */
   private readonly fileKeeper: FileKeeper;
 
@@ -250,6 +258,9 @@ export class OpenAccount {
       readOwnFile: ({ identifier, secret }) => this.fileKeeper.readCopy(identifier, secret),
       handleNewMessages: (name, newMessages) => this.courier.processNewMessages(normalizeScreenName(name), newMessages),
     });
+
+    // The deposit is paid out of the postage.
+    this.depositKeeper = new DepositKeeper({ ...host, ownerName: screenName, secretKey: this.identity.nodeSecretKey, client: this.archiveClient, postman: this.postman });
   }
 
   /**

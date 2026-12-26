@@ -34,6 +34,9 @@ const LATTICE_PURPOSE = "lattice";
 /** Separates the hashes of these public keys from all other hashes. */
 const LATTICE_KEY_TAG = "chatten/lattice-key";
 
+/** The purpose of the key for the deposit of the own node. */
+const NODE_PURPOSE = "node";
+
 /** The purpose of the key for everything that only its owner may read. */
 const DIARY_PURPOSE = "diary";
 
@@ -42,6 +45,9 @@ export interface Identity {
 
   /** Signs transactions that pay for pages. */
   readonly walletSecretKey: Uint8Array;
+
+  /** Owns the deposit of the own node. It lies open on the computer while the node runs, so it says nothing about the other keys. */
+  readonly nodeSecretKey: Uint8Array;
 
   /** Agrees on a shared secret with each buddy. */
   readonly agreementSecretKey: Uint8Array;
@@ -116,6 +122,7 @@ export function deriveIdentity(seed: Uint8Array): Identity {
   // Combine the secret keys with the public card.
   return {
     walletSecretKey,
+    nodeSecretKey: deriveKey(seed, NODE_PURPOSE),
     agreementSecretKey,
     latticeKeyPair,
     diaryKey: deriveKey(seed, DIARY_PURPOSE),

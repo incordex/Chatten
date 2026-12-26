@@ -560,7 +560,7 @@ export function openSetupWindow(context: WindowContext): OpenWindow {
         showConnection(event.snapshot.connection);
 
         // The own node changes all the time.
-        nodePage.update(event.snapshot.node);
+        nodePage.update(event.snapshot.node, event.snapshot.self.screenName);
       }
 
       // Everything else is not important here.

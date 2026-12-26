@@ -14,6 +14,12 @@ const NODE_SETTINGS_FILE = "node-settings.json";
 /** The name of the file with the people of all accounts. */
 const NODE_PEOPLE_FILE = "node-people.json";
 
+/** The name of the file that tells to whom the deposit belongs. */
+const DEPOSIT_OWNER_FILE = "node-deposit-owner.txt";
+
+/** Nobody has a deposit. */
+const NO_OWNER = "";
+
 /** Creates missing parent directories too. */
 const WITH_PARENTS = { recursive: true };
 
@@ -83,4 +89,35 @@ export function writeNodePeople(dataDirectory: string, nodePeople: NodePeople): 
 
   // Replace the whole file.
   replaceFile(join(dataDirectory, NODE_PEOPLE_FILE), JSON.stringify(nodePeople));
+}
+
+/**
+ * Reads to whom the deposit of the own node belongs.
+ *
+ * @param dataDirectory The directory of Chatten.
+ * @returns The screen name, or an empty text.
+ */
+export function readDepositOwner(dataDirectory: string): string {
+
+  // Name the file.
+  const ownerPath = join(dataDirectory, DEPOSIT_OWNER_FILE);
+
+  // Most people have no deposit.
+  return existsSync(ownerPath) ? readFileSync(ownerPath, "utf8") : NO_OWNER;
+}
+
+/**
+ * Keeps to whom the deposit of the own node belongs.
+ *
+ * @param dataDirectory The directory of Chatten.
+ * @param ownerName The screen name, or an empty text.
+ * @returns Nothing.
+ */
+export function writeDepositOwner(dataDirectory: string, ownerName: string): void {
+
+  // The first start also needs a directory.
+  mkdirSync(dataDirectory, WITH_PARENTS);
+
+  // Replace the whole file.
+  replaceFile(join(dataDirectory, DEPOSIT_OWNER_FILE), ownerName);
 }

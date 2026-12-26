@@ -4,7 +4,7 @@
 
 // The test runner, the files and the keeper.
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,6 +38,24 @@ const FAILING_HOST = "broken";
 
 /** The first port. */
 const FIRST_PORT = 1;
+
+/** The length of a key. */
+const KEY_BYTE_LENGTH = 32;
+
+/** Every byte of the key in the test. */
+const KEY_BYTE = 7;
+
+/** The same byte as digits. */
+const KEY_BYTE_TEXT = "07";
+
+/** Three coins in units. */
+const THREE_COINS = 3_000_000_000n;
+
+/** What other people may do with a file. */
+const RIGHTS_OF_OTHERS = 0o077;
+
+/** Nothing at all. */
+const NO_RIGHTS = 0;
 
 /** Several starts in a row. */
 const SEVERAL_STARTS = "start\nstart\nstart\n";
@@ -100,6 +118,55 @@ async function waitUntil(condition: () => boolean, startTime: number = Date.now(
   }
 }
 
+// The key is money, so nobody else may read it, and nothing may delete it by accident.
+test("the key of a deposit is private, survives a restart, and goes at the end", async () => {
+
+  // Nothing runs yet.
+  const firstPlace = openPlace();
+
+  // Switch it on.
+  firstPlace.keeper.changeSettings({ ...STANDARD_NODE_SETTINGS, isSwitchedOn: true });
+
+  // Make a deposit.
+  firstPlace.keeper.changeDeposit("SunnyKat", new Uint8Array(KEY_BYTE_LENGTH).fill(KEY_BYTE), THREE_COINS);
+
+  // The key lies here.
+  const keyPath = join(firstPlace.dataDirectory, "node", "deposit.key");
+
+  // The Lite Client reads digits.
+  expect(readFileSync(keyPath, "utf8")).toBe(KEY_BYTE_TEXT.repeat(KEY_BYTE_LENGTH));
+
+  // Windows has no such rights.
+  expect(statSync(keyPath).mode & RIGHTS_OF_OTHERS).toBe(NO_RIGHTS);
+
+  // Before the first answer, the wish is known.
+  expect(firstPlace.keeper.readView("").rewards).toMatchObject({ ownerName: "SunnyKat", wantedText: "3", depositedText: "0", isSettled: false });
+
+  // Switch it off.
+  firstPlace.keeper.changeSettings(STANDARD_NODE_SETTINGS);
+
+  // The program ends.
+  firstPlace.keeper.close();
+
+  // The program starts again.
+  const secondPlace = openPlace(firstPlace.dataDirectory);
+
+  // The data belongs to a deposit, so it cannot be deleted.
+  secondPlace.keeper.deleteData();
+
+  // Everything is still there.
+  expect([existsSync(keyPath), secondPlace.keeper.readView("").hasUnusedData, secondPlace.keeper.readDepositOwner()]).toEqual([true, false, "SunnyKat"]);
+
+  // The deposit is back.
+  secondPlace.keeper.forgetDeposit();
+
+  // The key is gone, and the rest can be deleted.
+  expect([existsSync(keyPath), secondPlace.keeper.readView("").hasUnusedData, secondPlace.keeper.readDepositOwner()]).toEqual([false, true, ""]);
+
+  // End.
+  secondPlace.keeper.close();
+}, TEST_LIMIT_IN_MILLISECONDS);
+
 // The person decides, and the choice survives the end of the program.
 test("the node runs when it is wanted, also after the next start of the program", async () => {
 
@@ -107,7 +174,7 @@ test("the node runs when it is wanted, also after the next start of the program"
   const firstPlace = openPlace();
 
   // Nothing runs.
-  expect(firstPlace.keeper.readView()).toMatchObject({ state: "off", hasUnusedData: false });
+  expect(firstPlace.keeper.readView("")).toMatchObject({ state: "off", hasUnusedData: false });
 
   // Switch it on.
   firstPlace.keeper.changeSettings({ ...STANDARD_NODE_SETTINGS, isSwitchedOn: true });
@@ -137,13 +204,13 @@ test("the node runs when it is wanted, also after the next start of the program"
   secondPlace.keeper.changeSettings(STANDARD_NODE_SETTINGS);
 
   // The data stays until somebody deletes it.
-  await waitUntil(() => secondPlace.keeper.readView().hasUnusedData);
+  await waitUntil(() => secondPlace.keeper.readView("").hasUnusedData);
 
   // Delete it.
   secondPlace.keeper.deleteData();
 
   // Nothing is left.
-  expect(secondPlace.keeper.readView()).toMatchObject({ state: "off", hasUnusedData: false });
+  expect(secondPlace.keeper.readView("")).toMatchObject({ state: "off", hasUnusedData: false });
 
   // End.
   secondPlace.keeper.close();
@@ -162,16 +229,16 @@ test("after an accident, the node starts again and says what was wrong", async (
   await waitUntil(() => readDiary().startsWith(SEVERAL_STARTS));
 
   // The last line of the error explains it.
-  await waitUntil(() => keeper.readView().state === "stopped");
+  await waitUntil(() => keeper.readView("").state === "stopped");
 
   // The window can show it.
-  expect(keeper.readView().problemText).toBe("The disk is full.");
+  expect(keeper.readView("").problemText).toBe("The disk is full.");
 
   // A better address solves it at once.
   keeper.changeSettings({ ...STANDARD_NODE_SETTINGS, isSwitchedOn: true });
 
   // The old problem is gone.
-  await waitUntil(() => keeper.readView().state === "starting" && keeper.readView().problemText === "");
+  await waitUntil(() => keeper.readView("").state === "starting" && keeper.readView("").problemText === "");
 
   // End.
   keeper.close();
@@ -196,7 +263,7 @@ test("the node holds the people of all accounts", () => {
   expect(readFileSync(join(dataDirectory, "node", "choices.txt"), "utf8")).toBe("author first\nauthor second\nauthor third\n");
 
   // The window only shows the people of the open account.
-  expect(keeper.readView().people).toMatchObject([{ screenName: "Ben", isOwn: true }, { screenName: "Emil", isOwn: false }]);
+  expect(keeper.readView("").people).toMatchObject([{ screenName: "Ben", isOwn: true }, { screenName: "Emil", isOwn: false }]);
 
   // End.
   keeper.close();

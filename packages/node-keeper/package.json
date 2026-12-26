@@ -6,6 +6,7 @@
   "exports": "./source/index.ts",
   "dependencies": {
     "@chatten/account-store": "workspace:*",
+    "@chatten/archive": "workspace:*",
     "@chatten/desk-protocol": "workspace:*",
     "@incordex/lite-application": "workspace:*",
     "@incordex/primitives": "workspace:*",

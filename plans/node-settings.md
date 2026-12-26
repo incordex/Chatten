@@ -1,10 +1,10 @@
 # Node settings with the Lite Client
 
-**State:** built, except rewards, which Incordex does not pay yet
+**State:** built
 
 ## Goal
 
-An icon in the lower part of the buddy list opens the node settings. One switch there lets Chatten run the Lite Client of Incordex in the background. It keeps the saved chats and pictures of the people on the buddy list on this computer, and later earns rewards for checking blocks.
+An icon in the lower part of the buddy list opens the node settings. One switch there lets Chatten run the Lite Client of Incordex in the background. It keeps the saved chats and pictures of the people on the buddy list on this computer, and wins new coins with a deposit.
 
 - **Selected data only.** The Lite Client follows the headers of all blocks and keeps the data of the own person and of buddies. Nothing else.
 - **One switch.** Nobody has to know a command, a port or an address of a contract.
@@ -23,7 +23,7 @@ An icon in the lower part of the buddy list opens the node settings. One switch 
 | Held data | One line for each person: name, size, and how much is still missing. The own data comes first |
 | Space | 250 MB, 1 GB, 5 GB or 20 GB, with a bar. New data is left out when it is full, and old data is never deleted |
 | Sharing | "Let others fetch data here", off at first, with a warning about what others can find out |
-| Rewards | One sentence that Incordex does not pay yet. Later: what was earned |
+| Rewards | The deposit, what it has won and wins on an average day, and for how many recent blocks it can answer. A field and two buttons change it or take it back |
 | Addresses | The full node for light clients, and the own port for sharing. There is no test, because the state shows at once whether it answers |
 | Delete | Only while the node is off and data is left |
 
@@ -61,10 +61,13 @@ An icon in the lower part of the buddy list opens the node settings. One switch 
 
 ### Rewards
 
-- The rules belong to Incordex and are not finished.
-- Rewards must not say publicly whose data somebody holds, because everybody's buddy list would then be on the chain.
-- The page shows the rewards only when the network pays them. Before that it says that nothing is paid yet.
-- Nothing is paid from the postage wallet for it without a click that names the amount.
+- Incordex pays deposits, and not held data. Paying for the data of buddies would say publicly who is on the buddy list. The page says so.
+- **A wallet of its own.** The Lite Client needs an open key to answer for the deposit. The postage wallet also names the person on Incordex, so its key stays in the vault. The deposit gets another key, which grows from the same 24 words. It lies in `node/deposit.key`, readable only for this account of the computer, and only while there is a deposit.
+- **Paying in.** The person names the total, at least one coin, and confirms it. `DepositKeeper` asks the chain how much the wallet has already, adds a hundredth of a coin for fees, counts coins that are still on their way, and sends only the difference. The Lite Client does the rest.
+- **Wins become postage.** When at least 0.05 coins have come together, they are moved to the postage wallet. This happens while the person is signed on.
+- **Taking back.** The wanted total becomes zero. When the deposit is back, all coins go to the postage wallet, and then the key is deleted. The node has to run for this.
+- **One deposit for each computer.** It belongs to the screen name that made it. Others see whose it is, and cannot change it.
+- **A lost computer loses nothing.** After the sign-on, Chatten asks the chain once. The page then shows a deposit from another computer and offers to look after it here. Coins that an interrupted end has left behind come back by themselves.
 
 ## Privacy
 
@@ -72,21 +75,22 @@ An icon in the lower part of the buddy list opens the node settings. One switch 
 | --- | --- | --- |
 | The full node that is asked | Which pieces are downloaded, and so whose data matters to this address | An own full node solves it completely. The page says so |
 | Others who fetch shared data | Whose data is held here, if they ask for the right pieces | Sharing is off at first, and the text beside the switch explains it |
-| The chain | Nothing | Choices are never published |
+| The chain | Without a deposit nothing. With one, its size, and that it was paid from this postage wallet | Choices are never published. The page works without a deposit |
 | Somebody at this computer | The list of wallets in the folder of the Lite Client | The folder is readable only for this account of the computer. Wallets have no names there |
 
-- All held data stays sealed. The Lite Client gets no key.
+- All held data stays sealed. The Lite Client gets no key that opens it, and only the key of the deposit.
 
 ## Files
 
 - `packages/node-keeper`: starts, watches and stops the child, writes the choices, reads the state
 - `packages/desk-application/source/main.ts` and `second-job.ts`: run the Lite Client when the first word is `node`
 - `packages/desk/source/node-people.ts`: chooses the people
+- `packages/desk/source/deposit-keeper.ts`: pays the deposit in and out, and collects wins
 - `packages/desk/source/desk.ts`: holds the keeper and passes the commands on
 - `packages/archive/source/node-connection.ts` (`chooseNode`) and `packages/desk/source/postman.ts`: read through the own node
-- `packages/desk-protocol/source/node-view.ts`: the state, and the commands `change-node-settings` and `delete-node-data`
-- `packages/account-store/source/node-files.ts`: `node-settings.json` and `node-people.json`. They belong to the computer and not to a screen name
-- `packages/interface/source/windows/node-page.ts` and `components/node-status.ts`: the page, the words and the color of the dot
+- `packages/desk-protocol/source/node-view.ts`: the state, and the commands `change-node-settings`, `change-deposit` and `delete-node-data`
+- `packages/account-store/source/node-files.ts`: `node-settings.json`, `node-people.json` and `node-deposit-owner.txt`. They belong to the computer and not to a screen name
+- `packages/interface/source/windows/node-page.ts`, `components/reward-box.ts` and `components/node-status.ts`: the page, the words and the color of the dot
 - `packages/interface/source/windows/buddy-list-view.ts`: the icon with its dot
 
 Two screen names on one computer share one Lite Client. Each open account adds its people, and people of other accounts stay until their own account removes them.
@@ -97,7 +101,7 @@ Two screen names on one computer share one Lite Client. Each open account adds i
 - [x] **2. Buddies become choices.** Buddies, removed buddies, several accounts.
 - [x] **3. Icon and page.** In four languages, light and dark.
 - [x] **4. Reading through it.** The postman chooses the better node.
-- [ ] **5. Rewards.** Only after the rules of Incordex are finished.
+- [x] **5. Rewards.** Deposit, wins that become postage, taking back.
 
 ## Checked
 
@@ -106,6 +110,8 @@ Two screen names on one computer share one Lite Client. Each open account adds i
 | Two people chat, one of them holds data | the data of both arrives, and pages are saved through the own node (`desk.test.ts`) |
 | Buddy added and removed | data arrives, and is deleted (`desk.test.ts`) |
 | Switched off, held data deleted | nothing is left (`desk.test.ts`) |
+| Deposit made, won, raised and taken back on a real chain | the coins return as postage except for the fees, and the key is gone (`desk.test.ts`) |
+| The key of the deposit | only the owner of the files may read it, and held data cannot be deleted before the deposit is back (`node-keeper.test.ts`) |
 | The child fails again and again | it starts again each time, and the last line of its error is shown (`node-keeper.test.ts`) |
 | Chatten starts again, choices change, two accounts | the node follows (`node-keeper.test.ts`) |
 | One node does not answer, or is behind | the other one is asked (`node-connection.test.ts`) |

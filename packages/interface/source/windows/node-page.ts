@@ -8,6 +8,7 @@ import { askFirst, showToast } from "../components/boxes.ts";
 import { type Choice, createChoiceRow, createSwitchChoices } from "../components/choice-row.ts";
 import { createLabelledField, createTextButton, type LabelledField } from "../components/controls.ts";
 import { chooseNodeColor, describeNode } from "../components/node-status.ts";
+import { RewardBox } from "../components/reward-box.ts";
 import { isHostName, isPort } from "../components/server-form.ts";
 import { createElement } from "../foundation/elements.ts";
 import { describeSize } from "../foundation/file-reader.ts";
@@ -119,6 +120,9 @@ export class NodePage {
   /** Deletes what is left when the node is off. */
   private readonly deleteButton = createTextButton("delete-node-data-button", translate("Delete Held Data"), () => this.askToDelete());
 
+  /** The deposit and what it wins. */
+  private readonly rewardBox: RewardBox;
+
   /** The whole page. */
   readonly content: readonly Node[];
 
@@ -131,6 +135,9 @@ export class NodePage {
 
     // Keep the window.
     this.context = context;
+
+    // Coins have a box of their own.
+    this.rewardBox = new RewardBox(context);
 
     // Nothing is left before the first state.
     this.deleteButton.hidden = true;
@@ -148,14 +155,11 @@ export class NodePage {
         this.personList,
         createElement("div", { className: "section-buttons", identifier: "held-buttons" }, [this.deleteButton]),
       ]),
+      this.rewardBox.element,
       createElement("section", { className: "group-box", identifier: "sharing-group" }, [
         createElement("h2", { className: "group-title", text: translate("Sharing") }),
         this.sharingPlace,
         createElement("p", { className: "small-text", text: translate("Others can then fetch held data from this computer, and can find out whose data is here.") }),
-      ]),
-      createElement("section", { className: "group-box", identifier: "reward-group" }, [
-        createElement("h2", { className: "group-title", text: translate("Rewards") }),
-        createElement("p", { className: "small-text", text: translate("Incordex does not pay for checking blocks yet. As soon as it does, you find your rewards here.") }),
       ]),
       createElement("section", { className: "group-box", identifier: "address-group" }, [
         createElement("h2", { className: "group-title", text: translate("Addresses") }),
@@ -171,9 +175,10 @@ export class NodePage {
    * Shows a state.
    *
    * @param node The own node.
+   * @param ownName The screen name at this computer, or an empty text before the sign-on.
    * @returns Nothing.
    */
-  update(node: NodeView): void {
+  update(node: NodeView, ownName: string): void {
 
     // Keep it for clicks.
     this.views.splice(NONE, this.views.length, node);
@@ -202,6 +207,9 @@ export class NodePage {
 
     // Show what is held for whom.
     this.personList.replaceChildren(...(node.settings.isSwitchedOn ? createPersonLines(node.people) : []));
+
+    // Show the deposit.
+    this.rewardBox.update(node, ownName);
 
     // The data stays after switching off, until somebody deletes it.
     this.deleteButton.hidden = node.settings.isSwitchedOn || !node.hasUnusedData;
