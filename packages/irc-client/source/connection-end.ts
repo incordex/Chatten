@@ -11,9 +11,10 @@
  * - `busy`: the server does not want so many connections.
  * - `refused`: the server does not accept the password, or cannot check it at the moment.
  * - `name`: somebody else has the screen name, or the server does not allow it.
+ * - `elsewhere`: another computer of the same person has the screen name, and is really there.
  * - `unfit`: the server lacks an ability that Chatten needs, or lacks it at the moment.
  */
-export type EndReason = "wanted" | "unreachable" | "broken" | "busy" | "refused" | "name" | "unfit";
+export type EndReason = "wanted" | "unreachable" | "broken" | "busy" | "refused" | "name" | "elsewhere" | "unfit";
 
 /** Servers have no common words for this, but nearly all of them use one of these. */
 const BUSY_PATTERN = /throttl|too fast|too many|try again later/iu;

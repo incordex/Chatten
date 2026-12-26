@@ -41,3 +41,4 @@ The desk of Chatten ran against Ergo 2.16 with its default settings, and against
 
 - With the second connection, the same silent death was over after 41 seconds. Both texts that were written meanwhile arrived in the same moment, and no window saw a gap.
 - A network that stood still for 60 seconds caused no gap at all.
+- A line that only the program had lost was replaced on InspIRCd after 11 seconds with Anope and after 6 seconds with Atheme. Five of them are the question to the other computer.

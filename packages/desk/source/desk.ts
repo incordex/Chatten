@@ -178,7 +178,7 @@ export class Desk {
         this.signOff(NO_PROBLEM);
         break;
       case "connect-now":
-        this.withKeeper((keeper) => keeper.connectNow());
+        this.withKeeper((keeper) => keeper.connectNow(true));
         break;
       case "change-settings":
         this.changeSettings(command.settings);
@@ -661,6 +661,7 @@ export class Desk {
         password: credentials.password,
         isRegistration: credentials.isRegistration,
         canNameExist: false,
+        isByHand: credentials.isByHand,
       },
       {
         handleSignedOn: (isFirstTime) => this.processSignedOn(keeper, isFirstTime),

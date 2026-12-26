@@ -152,6 +152,8 @@ export class AttemptPlanner {
         return this.chooseUnreachablePause(now);
       case "busy":
         return Math.max(this.countBroken(), this.rhythm.busyPause);
+      case "elsewhere":
+        return this.rhythm.elsewherePause;
       case "refused":
       case "unfit":
         return this.countRefused();

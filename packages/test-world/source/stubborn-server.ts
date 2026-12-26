@@ -30,6 +30,12 @@ const WORD_SEPARATOR = " ";
 /** Nothing. */
 const NO_TEXT = "";
 
+/** Stands in front of a text. */
+const TEXT_MARK = ":";
+
+/** This word of the service ends the older connection, and leaves the rest to the visitor. */
+const WORD_WITHOUT_NAME = "GHOST";
+
 /** What the server can do. */
 const ABILITIES = "sasl=PLAIN account-tag message-tags draft/account-registration=before-connect";
 
@@ -39,8 +45,14 @@ const ABILITIES_WITHOUT_SERVICES = "account-tag message-tags";
 /** How the server behaves. A test changes it at any time. */
 export interface StubbornBehavior {
 
-  /** Whether the nickname still belongs to an older connection. */
-  isNameTaken: boolean;
+  /** The nickname that still belongs to an older connection, or an empty text. */
+  takenName: string;
+
+  /** Whether a living program holds that connection. */
+  isHolderAlive: boolean;
+
+  /** The word that takes the name back, or an empty text when nothing does. */
+  takingWord: string;
 
   /** Whether the service for passwords refuses everybody. */
   isPasswordRefused: boolean;
@@ -91,6 +103,9 @@ class Visitor {
 
   /** The nickname. */
   private nickname = NO_TEXT;
+
+  /** Whether the sign-on is finished. */
+  private isWelcome = false;
 
   /** The lines that a slow server has not read yet. */
   private readonly waitingLines: string[] = [];
@@ -238,7 +253,7 @@ class Visitor {
     this.server.receivedLines.push(line);
 
     // The first word is the command.
-    const [command = NO_TEXT, firstParameter = NO_TEXT] = line.split(WORD_SEPARATOR);
+    const [command = NO_TEXT, firstParameter = NO_TEXT, secondParameter = NO_TEXT, thirdParameter = NO_TEXT] = line.split(WORD_SEPARATOR);
 
     // Everything else is ignored.
     switch (command) {
@@ -253,6 +268,12 @@ class Visitor {
         break;
       case "AUTHENTICATE":
         this.authenticate(firstParameter);
+        break;
+      case "PRIVMSG":
+        this.serveName(secondParameter.replace(TEXT_MARK, NO_TEXT), thirdParameter);
+        break;
+      case "NOTICE":
+        this.answerForHolder();
         break;
       case "PING":
         this.say(`PONG stubborn ${firstParameter}`);
@@ -294,14 +315,72 @@ class Visitor {
   private takeName(nickname: string): void {
 
     // An older connection can still have it.
-    if (this.server.behavior.isNameTaken) {
+    if (this.server.behavior.takenName === nickname) {
 
       // Refuse it.
       this.say(`433 * ${nickname} :Nickname is already in use`);
     } else {
 
-      // Remember it.
-      this.nickname = nickname;
+      // Everybody hears about it.
+      this.rename(nickname);
+    }
+  }
+
+  /**
+   * Changes the nickname.
+   *
+   * @param nickname The new name.
+   * @returns Nothing.
+   */
+  private rename(nickname: string): void {
+
+    // Before the welcome, the server says nothing.
+    if (this.isWelcome) {
+
+      // The old name stands in front.
+      this.socket.write(`:${this.nickname}!user@home NICK :${nickname}${LINE_END}`);
+    }
+
+    // Remember it.
+    this.nickname = nickname;
+  }
+
+  /**
+   * Does what the service for names does.
+   *
+   * @param word The wish.
+   * @param nickname The name.
+   * @returns Nothing.
+   */
+  private serveName(word: string, nickname: string): void {
+
+    // Each service knows other words.
+    if (word === this.server.behavior.takingWord) {
+
+      // The older connection is gone.
+      this.server.behavior.takenName = NO_TEXT;
+
+      // This word does nothing else.
+      if (word !== WORD_WITHOUT_NAME) {
+
+        // The others give the name too.
+        this.rename(nickname);
+      }
+    }
+  }
+
+  /**
+   * Answers for the program that holds the older connection.
+   *
+   * @returns Nothing.
+   */
+  private answerForHolder(): void {
+
+    // A dead connection says nothing.
+    if (this.server.behavior.isHolderAlive) {
+
+      // The server stamps the line with the account.
+      this.socket.write(`@account=${this.server.behavior.takenName} :${this.server.behavior.takenName}!user@office NOTICE ${this.nickname} :chatten-alive!${LINE_END}`);
     }
   }
 
@@ -386,6 +465,9 @@ class Visitor {
    */
   private welcome(): void {
 
+    // Later changes of the name are told.
+    this.isWelcome = true;
+
     // Confirm the nickname.
     this.say(`001 ${this.nickname} :Welcome`);
 
@@ -417,7 +499,7 @@ class Visitor {
 export function startStubbornServer(): Promise<StubbornServer> {
 
   // At first, everything works.
-  const behavior: StubbornBehavior = { isNameTaken: false, isPasswordRefused: false, isServiceMissing: false, isRegistrationLost: false, farewellText: NO_TEXT, readingPause: NO_PAUSE };
+  const behavior: StubbornBehavior = { takenName: NO_TEXT, isHolderAlive: false, takingWord: NO_TEXT, isPasswordRefused: false, isServiceMissing: false, isRegistrationLost: false, farewellText: NO_TEXT, readingPause: NO_PAUSE };
 
   // All visitors share this.
   const sharedParts = { behavior, accountNames: new Set<string>(), receivedLines: [] };

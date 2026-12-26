@@ -1,6 +1,6 @@
 # Staying connected to the IRC server
 
-**State:** stages 1 to 3 of 7 are built
+**State:** stages 1 to 4 of 7 are built
 
 ## Goal
 
@@ -102,12 +102,12 @@ If `refused` lasts longer than 10 minutes, the window also says that the passwor
 
 ### Taking the name back
 
-After 433, 436, 437 or 432 for a name that has worked before:
+After 433, 436, 437 or 432, unless the name is new. The password proves that the name belongs to the person, so this also works for the first sign-on of a visit:
 
-1. Take a name for the moment, such as `Mila_482`, shortened to the limit of the server. Finish signing on with the password. The desk does not hear about this step, so nothing is sent or shown under that name.
+1. Take a name for the moment, such as `MilaS_482`. It has at most 9 characters, which every server accepts, because the limit is not known yet. Finish signing on with the password. The desk does not hear about this step, so nothing is sent or shown under that name.
 2. Ask the holder of the name with a notice whether it is alive. Chatten answers such a question only when the server confirms that it comes from the **same account**. The notice contains nothing secret.
 3. An answer within 5 seconds means that another computer of the same person is really there. See the next part.
-4. No answer: ask `NickServ` with `REGAIN`, then `RECOVER`, then `GHOST`, 5 seconds each. The first two also give the name back, so the session waits for `NICK` from the server. If it does not come, it asks for the name itself. The commands carry no password. They stop as soon as the server confirms the name.
+4. No answer: ask `NickServ` with `REGAIN`, then `RECOVER`, then `GHOST`, 5 seconds each. The first two also give the name back, so the session waits for `NICK` from the server. Before each word and after the last one it also asks for the name itself. The commands carry no password. They stop as soon as the server confirms the name.
 5. Still another name: leave, and try again after the usual pause. The old connection ends on the server alone after a few minutes.
 
 A sign-on by hand skips steps 2 and 3, because the person has decided already.
@@ -181,7 +181,7 @@ Each stage is one pull request, and Chatten is better after each of them.
 - [x] **1. Nobody is signed off anymore.** Keeper, reasons, pauses, visit with its own server, lost connection while the words are shown, repeated first sign-on. A name that is still taken is only waited for in this stage. The breakable network and the stubborn server for tests come first.
 - [x] **2. One queue.** Packs with `PING`, order, pictures in the queue, `MONITOR` limits.
 - [x] **3. Dead connections are noticed.** Unsteady state, second connection, clock and network addresses.
-- [ ] **4. The name comes back.** Five steps, two computers.
+- [x] **4. The name comes back.** Five steps, two computers.
 - [ ] **5. Quiet gaps and a true display.** Late doors, status line, list of gaps.
 - [ ] **6. Program and computer.** Desk starts again, strange lines, keeping awake, no tray, really gone.
 - [ ] **7. Long test.** See below.

@@ -42,6 +42,9 @@ export interface SignOnCommand {
 
   /** Whether the screen name is new. */
   readonly isRegistration: boolean;
+
+  /** Whether the person wants it now. A start together with the computer leaves another computer of the person alone. */
+  readonly isByHand: boolean;
 }
 
 /** Creates a new key after the first sign-on. */

@@ -79,6 +79,8 @@ const QUICK_RHYTHM: ConnectionRhythm = {
   steadyAfter: SECOND,
   chanceShare: NEVER,
   limits: [],
+  elsewherePause: LONGER_QUICK_PAUSE,
+  recoveryPause: QUICK_PAUSE,
   heartbeatPause: LONGER_QUICK_PAUSE,
   unsteadyAfter: QUICK_PAUSE,
   silentAfter: LONGER_QUICK_PAUSE,
@@ -93,6 +95,7 @@ const QUICK_RHYTHM: ConnectionRhythm = {
 const PATIENT_RHYTHM: ConnectionRhythm = {
   ...QUICK_RHYTHM,
   brokenPauses: [LONG_TIME_IN_SECONDS * SECOND],
+  elsewherePause: LONG_TIME_IN_SECONDS * SECOND,
   heartbeatPause: LONG_TIME_IN_SECONDS * SECOND,
   silentAfter: LONG_TIME_IN_SECONDS * SECOND,
   lostAfter: LONG_TIME_IN_SECONDS * SECOND,
@@ -127,6 +130,9 @@ interface VisitPlan {
   /** Whether the name is new. */
   readonly isRegistration: boolean;
 
+  /** Whether the person wants it now. */
+  readonly isByHand: boolean;
+
   /** The durations. */
   readonly rhythm: ConnectionRhythm;
 
@@ -135,7 +141,7 @@ interface VisitPlan {
 }
 
 /** The visit of most tests. */
-const ORDINARY_VISIT: VisitPlan = { isRegistration: false, rhythm: QUICK_RHYTHM, lookAtNetwork: describeNetwork };
+const ORDINARY_VISIT: VisitPlan = { isRegistration: false, isByHand: true, rhythm: QUICK_RHYTHM, lookAtNetwork: describeNetwork };
 
 /**
  * Starts a visit.
@@ -151,7 +157,7 @@ function startVisit(port: number, plan = ORDINARY_VISIT): Visit {
 
   // Go to the server.
   const keeper = new ConnectionKeeper(
-    { server: { host: LOCAL_HOST, port }, screenName: SCREEN_NAME, password: "kickflip", isRegistration: plan.isRegistration, canNameExist: false },
+    { server: { host: LOCAL_HOST, port }, screenName: SCREEN_NAME, password: "kickflip", isRegistration: plan.isRegistration, canNameExist: false, isByHand: plan.isByHand },
     {
       handleSignedOn: (isFirstTime) => report.signOns.push(isFirstTime),
       handleGap: (problem) => report.gaps.push(problem),
@@ -358,7 +364,7 @@ test("a nickname that is still taken does not sign anybody off", async () => {
   const report = await surviveTrouble((server, isTrouble) => {
 
     // Give it back later.
-    server.behavior.isNameTaken = isTrouble;
+    server.behavior.takenName = isTrouble ? SCREEN_NAME : "";
   });
 
   // There were two visits to the server, and no end.
@@ -516,7 +522,7 @@ test("nothing comes back after signing off, also in the middle of a gap", async 
   await waitUntil(() => keeper.isSignedOn);
 
   // Start a gap.
-  server.behavior.isNameTaken = true;
+  server.behavior.takenName = SCREEN_NAME;
 
   // Break the connection.
   server.hangUp();
@@ -528,13 +534,13 @@ test("nothing comes back after signing off, also in the middle of a gap", async 
   keeper.signOff();
 
   // The server is fine again.
-  server.behavior.isNameTaken = false;
+  server.behavior.takenName = "";
 
   // Give a wrong keeper the time to come back.
   await Bun.sleep(SEVERAL_ATTEMPTS_IN_MILLISECONDS);
 
   // Even impatience changes nothing.
-  keeper.connectNow();
+  keeper.connectNow(true);
 
   // Wait once more.
   await Bun.sleep(SEVERAL_ATTEMPTS_IN_MILLISECONDS);
@@ -736,4 +742,124 @@ test("a computer that wakes up is noticed", async () => {
 
   // Leave nothing running.
   watcher.stop();
+});
+
+/**
+ * Signs on, and lets the connection end while the server keeps the name.
+ *
+ * @param change Changes the behavior of the server before the end.
+ * @param plan How the visit goes.
+ * @returns A promise of the visit, which is in a gap or over it already.
+ */
+async function loseName(change: (behavior: StubbornServer["behavior"]) => void, plan = ORDINARY_VISIT): Promise<NetworkVisit> {
+
+  // Sign on.
+  const visit = await startNetworkVisit(plan);
+
+  // The server believes in the old connection.
+  visit.server.behavior.takenName = SCREEN_NAME;
+
+  // The test decides about the rest.
+  change(visit.server.behavior);
+
+  // Somebody stumbles over the cable.
+  visit.network.cut();
+
+  // The gap begins.
+  await waitUntil(() => visit.report.gaps.length > NEVER);
+
+  // Return it.
+  return visit;
+}
+
+/**
+ * Lists what a service was asked for.
+ *
+ * @param server The server.
+ * @returns The lines.
+ */
+function listWishes(server: StubbornServer): readonly string[] {
+
+  // Only services get private messages in these tests.
+  return server.receivedLines.filter((line) => line.startsWith("PRIVMSG"));
+}
+
+// Each service for names has its own word.
+test.each(["REGAIN", "RECOVER", "GHOST"])("the name comes back from an old connection with %s", async (takingWord) => {
+
+  // The service knows one word.
+  const visit = await loseName((behavior) => {
+
+    // The others do nothing.
+    behavior.takingWord = takingWord;
+  });
+
+  // The first attempt gets the name.
+  await waitUntil(() => visit.keeper.isSignedOn);
+
+  // There was one gap, and one new connection.
+  expect([visit.report.gaps.length, visit.network.connectionCount]).toEqual([ONCE, TWO_VISITS]);
+
+  // The service never sees the password.
+  expect(listWishes(visit.server).join(" ")).not.toContain("kickflip");
+
+  // Leave.
+  endNetworkVisit(visit);
+});
+
+// Two computers would take the name from each other for ever.
+test("an automatic attempt leaves a living computer alone, and a person wins", async () => {
+
+  // The other computer answers.
+  const visit = await loseName((behavior) => {
+
+    // The service would do everything.
+    behavior.takingWord = "REGAIN";
+
+    // Somebody is there.
+    behavior.isHolderAlive = true;
+  }, { ...ORDINARY_VISIT, rhythm: { ...PATIENT_RHYTHM, brokenPauses: [NEVER] } });
+
+  // The attempt ends with an explanation.
+  await waitUntil(() => visit.report.gaps.length === TWO_VISITS);
+
+  // The other computer still has the name.
+  expect(visit.report.gaps).toContainEqual(expect.objectContaining({ text: "You are signed on at another computer." }));
+
+  // The service was not asked for anything.
+  expect(listWishes(visit.server)).toEqual([]);
+
+  // The person sits at this computer.
+  visit.keeper.connectNow(true);
+
+  // Now the other one loses the name.
+  await waitUntil(() => visit.keeper.isSignedOn);
+
+  // Nobody was signed off.
+  expect(visit.report.ends).toEqual([]);
+
+  // Leave.
+  endNetworkVisit(visit);
+});
+
+// The name of a stranger stays with the stranger.
+test("a new name that somebody has already is refused at once", async () => {
+
+  // Somebody uses the name.
+  const server = await startStubbornServer();
+
+  // The name has no owner yet, but a user.
+  server.behavior.takenName = SCREEN_NAME;
+
+  // Try to create it.
+  const { report } = startVisit(server.port, { ...ORDINARY_VISIT, isRegistration: true });
+
+  // The person has to choose another one.
+  await waitUntil(() => report.ends.length > NEVER);
+
+  // Nobody asked the service.
+  expect(listWishes(server)).toEqual([]);
+
+  // End the server.
+  server.close();
 });

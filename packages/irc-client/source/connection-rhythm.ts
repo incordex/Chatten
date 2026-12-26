@@ -78,6 +78,12 @@ export interface ConnectionRhythm {
   /** What the server may see at most. */
   readonly limits: readonly ConnectionLimit[];
 
+  /** The pause while another computer of the same person has the name. */
+  readonly elsewherePause: number;
+
+  /** How long each step for taking the name back may take. */
+  readonly recoveryPause: number;
+
   /** How often the server is asked for a sign of life. */
   readonly heartbeatPause: number;
 
@@ -117,6 +123,8 @@ export const STANDARD_RHYTHM: ConnectionRhythm = {
     { connectionCount: 3, spanInMilliseconds: ONE_MINUTE },
     { connectionCount: 15, spanInMilliseconds: TEN_MINUTES },
   ],
+  elsewherePause: FIVE_MINUTES,
+  recoveryPause: FIVE_SECONDS,
   heartbeatPause: THIRTY_SECONDS,
   unsteadyAfter: TEN_SECONDS,
   silentAfter: TWENTY_SECONDS,
