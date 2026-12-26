@@ -5,6 +5,8 @@
 // Re-export the whole public surface of this module.
 export * from "./irc-line.ts";
 export * from "./line-connection.ts";
+export * from "./line-queue.ts";
+export * from "./presence-watcher.ts";
 export * from "./irc-session.ts";
 export * from "./connection-end.ts";
 export * from "./connection-rhythm.ts";

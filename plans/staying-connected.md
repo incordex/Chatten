@@ -1,6 +1,6 @@
 # Staying connected to the IRC server
 
-**State:** stage 1 of 7 is built
+**State:** stages 1 and 2 of 7 are built
 
 ## Goal
 
@@ -80,14 +80,14 @@ If `refused` lasts longer than 10 minutes, the window also says that the passwor
 
 ### One queue for all lines
 
-- Lines wait in the queue. Up to 5 lines or 2,048 bytes are on their way, followed by `PING` with a number. The next ones go out after the answer. The first line of a pack always goes, even when it is long.
+- Lines wait in the queue. Up to 5 lines or 2,048 bytes are on their way. After the third one, or when something waits, a `PING` follows. The answer proves that everything before it was read, and makes room for the next lines. A line always goes when nothing is on its way, even when it is long.
 - The server sets the pace with that. No setting is needed, and slow servers are never flooded.
-- Order: answers to the server and signing on or off, then messages, then receipts and status, then questions about buddies, then pictures. Within one kind the order stays. All lines of one whisper stay together.
+- Order: messages, then receipts and status, then questions about buddies, then pictures. Within one kind the order stays. Lines of a picture leave one at a time, so that a message never waits behind five of them.
 - Typing signs are dropped when they cannot go out at once.
-- `PONG` and `QUIT` never wait.
+- `PONG`, `QUIT` and everything for signing on never wait.
 - The pause of 700 ms between lines of a picture goes away, because the queue replaces it.
 - When a connection ends, its queue is emptied. Messages without a receipt are sent again after the next sign-on, as today.
-- Names beyond the number in `MONITOR=…`, or refused with 734, are asked with `ISON` every 2 minutes, in lines of 15 names. An answer to `ISON` counts only for the names of its question.
+- Names beyond the number in `MONITOR=…`, or refused with 734, are asked with `ISON`, in lines of 15 names, up to 60 names every 30 seconds. With more names, they take turns. An answer to `ISON` counts only for the names of its question.
 
 ### Noticing a dead connection
 
@@ -155,6 +155,7 @@ Commands go only to the service with the name `NickServ`, and only on a connecti
 - `packages/irc-client/source/irc-session.ts`: reasons for an end, name for the moment, `NICK`, 437, 734, limits from 005
 - `packages/irc-client/source/connection-keeper.ts` (new): the visit, pauses, second connection
 - `packages/irc-client/source/line-queue.ts` (new): order, packs, answers
+- `packages/irc-client/source/presence-watcher.ts` (new): who is watched by the server, and who has to be asked
 - `packages/irc-client/source/name-recovery.ts` (new): the five steps
 - `packages/irc-client/source/attempt-planner.ts` (new): how long to wait, without timers of its own
 - `packages/irc-client/source/connection-end.ts` (new): the reasons
@@ -174,7 +175,7 @@ Nothing on Incordex and no file on disk changes. No new kind of whisper is neede
 Each stage is one pull request, and Chatten is better after each of them.
 
 - [x] **1. Nobody is signed off anymore.** Keeper, reasons, pauses, visit with its own server, lost connection while the words are shown, repeated first sign-on. A name that is still taken is only waited for in this stage. The breakable network and the stubborn server for tests come first.
-- [ ] **2. One queue.** Packs with `PING`, order, pictures in the queue, `MONITOR` limits.
+- [x] **2. One queue.** Packs with `PING`, order, pictures in the queue, `MONITOR` limits.
 - [ ] **3. Dead connections are noticed.** Unsteady state, second connection, clock and network addresses.
 - [ ] **4. The name comes back.** Five steps, two computers.
 - [ ] **5. Quiet gaps and a true display.** Late doors, status line, list of gaps.

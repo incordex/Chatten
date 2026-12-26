@@ -12,6 +12,18 @@ const ANY_PORT = 0;
 /** Ends each line. */
 const LINE_END = "\r\n";
 
+/** A server that reads everything at once. */
+const NO_PAUSE = 0;
+
+/** The server hangs up when more lines wait. This is the limit of common servers. */
+const MAXIMUM_WAITING_LINES = 20;
+
+/** The start of a list. */
+const FIRST_POSITION = 0;
+
+/** One line. */
+const ONE_LINE = 1;
+
 /** Separates the words of a line. */
 const WORD_SEPARATOR = " ";
 
@@ -41,6 +53,9 @@ export interface StubbornBehavior {
 
   /** What the server says to everybody before it hangs up, or an empty text. */
   farewellText: string;
+
+  /** How long the server needs for one line, in milliseconds. */
+  readingPause: number;
 }
 
 /** A running server. */
@@ -76,6 +91,9 @@ class Visitor {
 
   /** The nickname. */
   private nickname = NO_TEXT;
+
+  /** The lines that a slow server has not read yet. */
+  private readonly waitingLines: string[] = [];
 
   /** The start of a line whose end is not here yet. */
   private incompleteLine = NO_TEXT;
@@ -136,8 +154,64 @@ class Visitor {
     // Keep it for the next time.
     this.incompleteLine = lines.pop() ?? NO_TEXT;
 
-    // Answer the others.
-    this.answerAll(lines);
+    // A slow server lets them wait.
+    if (this.server.behavior.readingPause === NO_PAUSE) {
+
+      // Answer the others.
+      this.answerAll(lines);
+    } else {
+
+      // Read them later.
+      this.keepWaiting(lines);
+    }
+  }
+
+  /**
+   * Lets lines wait, and hangs up when there are too many.
+   *
+   * @param lines The lines.
+   * @returns Nothing.
+   */
+  private keepWaiting(lines: readonly string[]): void {
+
+    // Only the first line starts the reading.
+    const isIdle = this.waitingLines.length === FIRST_POSITION;
+
+    // They stand at the end.
+    this.waitingLines.push(...lines);
+
+    // Nobody may send more than the server can hold.
+    if (this.waitingLines.length > MAXIMUM_WAITING_LINES) {
+
+      // Every common server does this.
+      this.socket.end(`ERROR :Excess Flood${LINE_END}`);
+    } else if (isIdle) {
+
+      // Start to read.
+      this.readSlowly();
+    }
+  }
+
+  /**
+   * Reads one waiting line after a pause, and then the next one.
+   *
+   * @returns Nothing.
+   */
+  private readSlowly(): void {
+
+    // The line keeps its place until it is read.
+    setTimeout(() => {
+
+      // Take it out.
+      this.answerAll(this.waitingLines.splice(FIRST_POSITION, ONE_LINE));
+
+      // Go on as long as something waits.
+      if (this.waitingLines.length > FIRST_POSITION) {
+
+        // Read the next one.
+        this.readSlowly();
+      }
+    }, this.server.behavior.readingPause);
   }
 
   /**
@@ -343,7 +417,7 @@ class Visitor {
 export function startStubbornServer(): Promise<StubbornServer> {
 
   // At first, everything works.
-  const behavior: StubbornBehavior = { isNameTaken: false, isPasswordRefused: false, isServiceMissing: false, isRegistrationLost: false, farewellText: NO_TEXT };
+  const behavior: StubbornBehavior = { isNameTaken: false, isPasswordRefused: false, isServiceMissing: false, isRegistrationLost: false, farewellText: NO_TEXT, readingPause: NO_PAUSE };
 
   // All visitors share this.
   const sharedParts = { behavior, accountNames: new Set<string>(), receivedLines: [] };

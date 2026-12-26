@@ -12,6 +12,7 @@ import { AttemptPlanner } from "./attempt-planner.ts";
 import { type EndReason, isFinalReason } from "./connection-end.ts";
 import { type ConnectionRhythm, STANDARD_RHYTHM } from "./connection-rhythm.ts";
 import { IrcSession, type IrcSessionHandler, type SignOnRequest } from "./irc-session.ts";
+import type { LineUrgency, WaitingUrgency } from "./line-queue.ts";
 
 /** Receives what happens during a visit. */
 export interface ConnectionKeeperHandler extends Pick<IrcSessionHandler, "handleNotice" | "handlePresence"> {
@@ -140,12 +141,25 @@ export class ConnectionKeeper {
    *
    * @param receiverName The screen name of the receiver.
    * @param text The text, which must fit into one line.
+   * @param urgency How urgent it is.
    * @returns Nothing.
    */
-  sendNotice(receiverName: string, text: string): void {
+  sendNotice(receiverName: string, text: string, urgency: LineUrgency): void {
 
     // The courier repeats what matters after the gap.
-    this.withSession((session) => session.sendNotice(receiverName, text));
+    this.withSession((session) => session.sendNotice(receiverName, text, urgency));
+  }
+
+  /**
+   * Forgets lines that have not left yet.
+   *
+   * @param urgency Which kind of lines.
+   * @returns Nothing.
+   */
+  dropLines(urgency: WaitingUrgency): void {
+
+    // A gap forgets them anyway.
+    this.withSession((session) => session.dropLines(urgency));
   }
 
   /**

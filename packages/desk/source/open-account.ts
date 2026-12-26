@@ -62,6 +62,9 @@ export interface AccountHost {
   /** Sends a line through the current connection. */
   readonly sendNotice: NoticeSender;
 
+  /** Pictures that still wait for their way out are useless now. */
+  readonly handleUselessPictures: () => void;
+
   /** Starts to watch somebody. */
   readonly watchPeople: (screenNames: readonly string[]) => void;
 
@@ -741,9 +744,6 @@ export class OpenAccount {
 
     // The next start shows when buddies were here.
     this.courier.noteEverybodySeen();
-
-    // The next account must not send the pictures of this one.
-    this.courier.stopPictures();
 
     // Receipts can wait for the next meeting.
     this.courier.stopReceipts();
