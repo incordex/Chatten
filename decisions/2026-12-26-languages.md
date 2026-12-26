@@ -1,5 +1,7 @@
 # English in the code, one dictionary for each language
 
+> **Changed:** a new language no longer starts the program again. See [the newer decision](2026-12-26-language-without-a-restart.md).
+
 - **Date:** 2026-12-26
 - **Decided by:** The owner wanted other languages. Claude chose the languages and the way, not reviewed by the owner
 

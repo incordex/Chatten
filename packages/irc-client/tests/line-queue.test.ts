@@ -227,7 +227,7 @@ test("many messages at once reach a slow server without an end of the connection
 
   // Sign on.
   const keeper = new ConnectionKeeper(
-    { server: { host: LOCAL_HOST, port: server.port }, screenName: "MilaSk8r", password: "kickflip", isRegistration: false, canNameExist: false, isByHand: true },
+    { server: { host: LOCAL_HOST, port: server.port }, screenName: "MilaSk8r", password: "kickflip", isRegistration: false, canNameExist: false, isByHand: true, hasWorked: false },
     {
       handleSignedOn: () => {
 
@@ -246,6 +246,10 @@ test("many messages at once reach a slow server without an end of the connection
       handleSteadiness: () => {
 
         // Nobody looks at the state.
+      },
+      handlePersistence: () => {
+
+        // These servers do not know it.
       },
       handleNotice: () => {
 

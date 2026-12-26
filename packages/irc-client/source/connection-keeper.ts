@@ -19,7 +19,7 @@ import { describeNetwork, SurroundingsWatcher } from "./surroundings-watcher.ts"
 const NO_PAUSE = 0;
 
 /** Receives what happens during a visit. */
-export interface ConnectionKeeperHandler extends Pick<IrcSessionHandler, "handleNotice" | "handlePresence" | "handleSteadiness"> {
+export interface ConnectionKeeperHandler extends Pick<IrcSessionHandler, "handleNotice" | "handlePresence" | "handleSteadiness" | "handlePersistence"> {
 
   /** The person is on the server. This happens again after each gap, and only the first time is the first one. */
   readonly handleSignedOn: (isFirstTime: boolean) => void;
@@ -68,7 +68,7 @@ export class ConnectionKeeper {
   private isOnServer = false;
 
   /** Whether the password has worked during this visit. */
-  private hasBeenOnServer = false;
+  private hasBeenOnServer: boolean;
 
   /** Whether the visit is over. */
   private isOver = false;
@@ -85,6 +85,9 @@ export class ConnectionKeeper {
 
     // Keep the request.
     this.request = request;
+
+    // A visit can go on after the program has crashed.
+    this.hasBeenOnServer = request.hasWorked;
 
     // Keep the handler.
     this.handler = handler;
@@ -265,6 +268,7 @@ export class ConnectionKeeper {
         handleSignedOff: (problem, reason) => this.processSignedOff(session, problem, reason),
         handleNotice: this.handler.handleNotice,
         handlePresence: this.handler.handlePresence,
+        handlePersistence: this.handler.handlePersistence,
         handleSteadiness: (isSteady) => this.processSteadiness(session, isSteady),
         handleSilence: () => this.processSilence(session),
       },

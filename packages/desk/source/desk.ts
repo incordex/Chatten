@@ -5,7 +5,7 @@
 // The parts of the desk.
 import { AccountFiles, readSettings, writeSettings } from "@chatten/account-store";
 import { ArchiveFailure, formatCoins, testNode } from "@chatten/archive";
-import type { ArchiveView, DeskCommand, DeskEvent, DeskPhase, DeskSnapshot, JoinRoomCommand, PersonCommand, SaveChatCommand, SelfView, ServerSettings, SignOnCommand, TextValues, UseFileCommand } from "@chatten/desk-protocol";
+import type { ArchiveView, DeskCommand, DeskEvent, DeskPhase, DeskSnapshot, JoinRoomCommand, PersonCommand, ResumeVisitCommand, SaveChatCommand, SelfView, ServerSettings, SignOnCommand, TextValues, UseFileCommand } from "@chatten/desk-protocol";
 import { createProblem, NO_PROBLEM, type Problem } from "@chatten/foundation";
 import { createSeed, decodeRecoveryWords } from "@chatten/identity";
 import { ConnectionKeeper, type EndReason, isScreenName, normalizeScreenName, testIrcServer } from "@chatten/irc-client";
@@ -53,6 +53,22 @@ interface Visit {
 
   /** The files of the screen name. */
   readonly files: AccountFiles;
+
+  /** Where the servers are. Later changes in Setup do not move this visit. */
+  readonly settings: ServerSettings;
+}
+
+/** Remembers how to go on with a visit after a crash, or forgets it. */
+export type VisitMemory = (command: Optional<ResumeVisitCommand>) => void;
+
+/**
+ * Remembers nothing, because nobody starts this desk again.
+ *
+ * @returns Nothing.
+ */
+function forgetVisits(): void {
+
+  // Tests and the preview do without it.
 }
 
 /**
@@ -90,6 +106,12 @@ export class Desk {
 
   /** Sends events to the windows. */
   private readonly emitEvent: (event: DeskEvent) => void;
+
+  /** Remembers how to go on after a crash. */
+  private readonly rememberVisit: VisitMemory;
+
+  /** What it remembers, as text, so that nothing is said twice. */
+  private lastResumptionText = JSON.stringify(ABSENT);
 
   /** All durations. */
   private readonly rhythm: DeskRhythm;
@@ -142,8 +164,9 @@ export class Desk {
    * @param dataDirectory The directory of Chatten.
    * @param emitEvent Sends events to the windows.
    * @param rhythm When to try again after a lost connection. Tests use a quicker one.
+   * @param rememberVisit Remembers how to go on after a crash.
    */
-  constructor(dataDirectory: string, emitEvent: (event: DeskEvent) => void, rhythm: DeskRhythm = STANDARD_DESK_RHYTHM) {
+  constructor(dataDirectory: string, emitEvent: (event: DeskEvent) => void, rhythm: DeskRhythm = STANDARD_DESK_RHYTHM, rememberVisit: VisitMemory = forgetVisits) {
 
     // Keep the directory for the accounts.
     this.dataDirectory = dataDirectory;
@@ -153,6 +176,9 @@ export class Desk {
 
     // Keep the durations for each visit.
     this.rhythm = rhythm;
+
+    // Keep the memory.
+    this.rememberVisit = rememberVisit;
 
     // Read where the servers are.
     this.settings = readSettings(dataDirectory);
@@ -175,6 +201,9 @@ export class Desk {
         break;
       case "sign-on":
         this.signOn(command);
+        break;
+      case "resume-visit":
+        await this.resumeVisit(command);
         break;
       case "create-key":
         await this.createKey();
@@ -228,7 +257,7 @@ export class Desk {
    * @param command The command.
    * @returns Nothing.
    */
-  private executeAccountCommand(command: Exclude<DeskCommand, Record<"kind", "refresh" | "sign-on" | "create-key" | "restore-key" | "sign-off" | "connect-now" | "change-settings" | "test-servers" | "show-chat">>): void {
+  private executeAccountCommand(command: Exclude<DeskCommand, Record<"kind", "refresh" | "sign-on" | "resume-visit" | "create-key" | "restore-key" | "sign-off" | "connect-now" | "change-settings" | "test-servers" | "show-chat">>): void {
 
     // A window can be slower than a sign-off.
     if (!this.account.isPresent) {
@@ -644,7 +673,24 @@ export class Desk {
     }
 
     // Remember who is signing on.
-    this.visit = createPresent({ credentials, files: new AccountFiles(this.dataDirectory, this.settings.ircHost, normalizeScreenName(credentials.screenName)) });
+    this.startVisit(credentials, this.settings, false);
+  }
+
+  /**
+   * Starts a visit.
+   *
+   * @param credentials The screen name and the password.
+   * @param settings Where the servers are.
+   * @param hasWorked Whether the password has worked before in this visit.
+   * @returns The visit.
+   */
+  private startVisit(credentials: SignOnCommand, settings: ServerSettings, hasWorked: boolean): Visit {
+
+    // Each server has its own names.
+    const visit: Visit = { credentials, files: new AccountFiles(this.dataDirectory, settings.ircHost, normalizeScreenName(credentials.screenName)), settings };
+
+    // Keep it.
+    this.visit = createPresent(visit);
 
     // Show the progress.
     this.phase = "signing-on";
@@ -652,32 +698,98 @@ export class Desk {
     // Start a new page.
     this.connectionLog = createPresent(new ConnectionLog());
 
-    // Ask the doorman.
-    this.connect(credentials);
+    // Ask the doorman. Without a key, the first answer leads to the choice of a key.
+    this.connect(visit, hasWorked && visit.files.hasVault());
+
+    // Return it.
+    return visit;
+  }
+
+  /**
+   * Goes on with a visit after a crash.
+   *
+   * @param command What was remembered.
+   * @returns A promise that resolves when the account is open.
+   */
+  private async resumeVisit(command: ResumeVisitCommand): Promise<void> {
+
+    // End an earlier visit first.
+    this.signOff(NO_PROBLEM);
+
+    // Go to the server.
+    const { files } = this.startVisit(command.credentials, command.settings, true);
+
+    // The key is on this computer, so the windows do not have to wait for the server.
+    if (files.hasVault()) {
+
+      // Open the account.
+      await this.unlockAccount();
+
+      // Buddies still see the away message.
+      this.withAccount((account) => this.withKeeper((keeper) => keeper.announceAway(account.changeAwayText(command.awayText))));
+    }
+  }
+
+  /**
+   * Tells the memory how to go on after a crash.
+   *
+   * @returns Nothing.
+   */
+  private updateMemory(): void {
+
+    // Only a password that has worked is worth it.
+    const resumption: Optional<ResumeVisitCommand> =
+      this.visit.isPresent && this.keeper.isPresent && this.keeper.value.wasSignedOn
+        ? createPresent({
+            kind: "resume-visit",
+            credentials: { ...this.visit.value.credentials, isRegistration: false, isByHand: false },
+            settings: this.visit.value.settings,
+            awayText: this.account.isPresent ? this.account.value.describeSelf().awayText : NOBODY.awayText,
+          })
+        : ABSENT;
+
+    // Compare it with the last one.
+    const resumptionText = JSON.stringify(resumption);
+
+    // Most updates change nothing.
+    if (resumptionText !== this.lastResumptionText) {
+
+      // Remember it.
+      this.lastResumptionText = resumptionText;
+
+      // Tell it.
+      this.rememberVisit(resumption);
+    }
   }
 
   /**
    * Goes to the IRC server, and stays there until the person signs off.
    *
-   * @param credentials The screen name and the password.
+   * @param visit Who goes where.
+   * @param hasWorked Whether the password has worked before in this visit.
    * @returns Nothing.
    */
-  private connect(credentials: SignOnCommand): void {
+  private connect(visit: Visit, hasWorked: boolean): void {
+
+    // Take the visit apart.
+    const { credentials, settings } = visit;
 
     // Go there, and pass everything on. The keeper remembers the server, so later changes in Setup do not move this visit.
     const keeper: ConnectionKeeper = new ConnectionKeeper(
       {
-        server: { host: this.settings.ircHost, port: this.settings.ircPort },
+        server: { host: settings.ircHost, port: settings.ircPort },
         screenName: credentials.screenName,
         password: credentials.password,
         isRegistration: credentials.isRegistration,
         canNameExist: false,
         isByHand: credentials.isByHand,
+        hasWorked,
       },
       {
         handleSignedOn: (isFirstTime) => this.processSignedOn(keeper, isFirstTime),
         handleGap: (problem, reason) => this.processGap(problem, reason),
         handlePlan: (nextAttemptAt) => this.changeLog((log) => log.notePlan(nextAttemptAt)),
+        handlePersistence: (isPersistent) => this.changeLog((log) => log.notePersistence(isPersistent)),
         handleAttempt: () => this.changeLog((log) => log.noteAttempt()),
         handleSteadiness: (isSteady) => this.changeLog((log) => log.noteSteadiness(isSteady)),
         handleGivenUp: (problem) => this.signOff(problem),
@@ -1182,6 +1294,9 @@ export class Desk {
 
     // The next change starts a new timer.
     this.clearTimers(this.updateTimers);
+
+    // A crash can come at any time.
+    this.updateMemory();
 
     // The place of messages can change without the book.
     this.withAccount((account) => this.emitConversations(account));

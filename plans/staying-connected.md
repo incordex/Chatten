@@ -1,6 +1,6 @@
 # Staying connected to the IRC server
 
-**State:** stages 1 to 5 of 7 are built
+**State:** stages 1 to 6 of 7 are built
 
 ## Goal
 
@@ -141,7 +141,7 @@ Commands go only to the service with the name `NickServ`, and only on a connecti
 
 ### Program and computer
 
-- **The desk crashes:** the Rust part starts it again, up to 3 times in 10 minutes. After that the program ends with a message. The Rust part keeps the last "sign on" in its memory, gives it to the new desk, and forgets it with "Sign Off". A name that was new is then an existing one. Nothing is written to the disk. The windows notice only a gap.
+- **The desk crashes:** the Rust part starts it again, up to 3 times in 10 minutes. After that the program ends with a message. The Rust part keeps the last "sign on" and the away message in its memory, gives it to the new desk, and forgets it with "Sign Off". A name that was new is then an existing one. Nothing is written to the disk. The windows notice only a gap.
 - **Another language:** every window loads its page again. The desk and the connection go on, and the windows ask for the present state.
 - **Strange lines:** each line of the server is handled on its own. A failure is written to the log of the desk, without the line itself.
 - **Sleep:** the new choice "Keep this computer awake while I am signed on" in Setup, General. It is off by default, because it costs power. It uses the crate `keepawake` 0.6 (Windows, macOS, Linux). The screen can still turn off. Closing a laptop still sends it to sleep.
@@ -164,7 +164,8 @@ Commands go only to the service with the name `NickServ`, and only on a connecti
 - `packages/irc-client/source/attempt-planner.ts` (new): how long to wait, without timers of its own
 - `packages/irc-client/source/connection-end.ts` (new): the reasons
 - `packages/irc-client/source/connection-rhythm.ts` (new): all durations in one place, so that tests can use short ones
-- `packages/irc-client/source/connection-record.ts` (new): gaps of the visit
+- `packages/desk/source/connection-log.ts` (new): gaps of the visit
+- `packages/desk/source/door-keeper.ts` (new): late doors
 - `packages/desk/source/desk.ts`: uses the keeper, keeps the visit, tick for clock and network
 - `packages/desk/source/courier.ts`: late doors, no sounds after an own reconnect, no picture timers
 - `packages/desk-protocol`: the state of the connection in the snapshot, the command "connect now", and whether a sign-on is automatic
@@ -183,7 +184,7 @@ Each stage is one pull request, and Chatten is better after each of them.
 - [x] **3. Dead connections are noticed.** Unsteady state, second connection, clock and network addresses.
 - [x] **4. The name comes back.** Five steps, two computers.
 - [x] **5. Quiet gaps and a true display.** Late doors, status line, list of gaps.
-- [ ] **6. Program and computer.** Desk starts again, strange lines, keeping awake, no tray, really gone.
+- [x] **6. Program and computer.** Desk starts again, strange lines, keeping awake, no tray, really gone.
 - [ ] **7. Long test.** See below.
 
 ## Checks

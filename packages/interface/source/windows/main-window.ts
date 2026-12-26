@@ -12,7 +12,7 @@ import type { ServerForm } from "../components/server-form.ts";
 import { createWindowFrame, type WindowFrame } from "../components/window-frame.ts";
 import { playChime } from "../foundation/sounds.ts";
 import { watchIdleness } from "../foundation/idleness.ts";
-import { changeQuietTime, changeSwitch, followPreferences, isQuietNow, isSwitchedOn, listInFront } from "../foundation/preferences.ts";
+import { changeQuietTime, changeSwitch, followPreferences, isQuietNow, isSwitchedOn, keepingAwake, listInFront, stayingOn } from "../foundation/preferences.ts";
 import type { CloseDecision, TrayEntry } from "../foundation/program-host.ts";
 import { endStaying, NO_PASSWORD, readKeptPassword, startStaying } from "../foundation/staying-on.ts";
 import type { OpenWindow, WindowContext } from "../foundation/window-context.ts";
@@ -117,6 +117,12 @@ class MainWindow implements OpenWindow {
   /** The newest state. */
   private newestSnapshot: Optional<DeskSnapshot> = ABSENT;
 
+  /** The first state after the page has loaded. */
+  private readonly firstSnapshot = Promise.withResolvers<DeskSnapshot>();
+
+  /** Whether the computer is kept awake. */
+  private isKeptAwake = false;
+
   /** Describes the view that is shown, so that typed text survives an update. */
   private shownView = "";
 
@@ -136,6 +142,9 @@ class MainWindow implements OpenWindow {
     // Setup can put the list in front of everything.
     followPreferences(() => context.keepInFront(listInFront.read() === "on"));
 
+    // Setup can keep the computer awake.
+    followPreferences(() => this.updateWakefulness());
+
     // The usual keys lead to the most important places.
     document.addEventListener("keydown", (keyboardEvent) => this.handleKey(keyboardEvent));
 
@@ -143,7 +152,7 @@ class MainWindow implements OpenWindow {
     this.start().catch(() => context.revealWindow(true));
 
     // A closed buddy list does not end the program.
-    context.stayInTray(() => this.decideClosing(), this.listTrayEntries());
+    context.stayInTray((isInTray) => this.decideClosing(isInTray), this.listTrayEntries());
 
     // A click on a notification leads to the chat.
     context.followNotifications((screenName) => this.openAfterClick(screenName));
@@ -167,6 +176,11 @@ class MainWindow implements OpenWindow {
         break;
       case "chime":
         this.playSound(event.chime);
+        break;
+      case "desk-lost":
+
+        // Nothing works without the desk.
+        showMessageBox(translate("Chatten has a problem and has to stop. Please start it again. Your messages are safe."), this.context.quitProgram);
         break;
       case "connection-lost":
         this.announceLostConnection();
@@ -222,8 +236,11 @@ class MainWindow implements OpenWindow {
     // Without a password, the person has to see the window.
     this.context.revealWindow(!isQuiet || password === NO_PASSWORD);
 
+    // The page can load again in the middle of a visit, for example with another language.
+    const { phase } = await this.firstSnapshot.promise;
+
     // With a password, nobody has to do anything.
-    if (password !== NO_PASSWORD) {
+    if (password !== NO_PASSWORD && phase === "signed-off") {
 
       // It stays in the store.
       this.signOn({ screenName, password, isStaying: true }, !isQuiet);
@@ -344,6 +361,9 @@ class MainWindow implements OpenWindow {
       return;
     }
 
+    // Whoever has chosen it before has seen the offer.
+    const isNew = stayingOn.read() === "off";
+
     // The system decides whether that works.
     startStaying(this.context, attempt.screenName, attempt.password)
       .then((isKept) => {
@@ -354,6 +374,9 @@ class MainWindow implements OpenWindow {
           // The next start asks for the password.
           showToast(translate("This system cannot keep your password. Please type it at the next start."));
         }
+
+        // Both belong together.
+        return isKept && isNew ? this.offerSelfStart() : Promise.resolve();
       })
       .catch((failure: unknown) => console.error(failure));
   }
@@ -411,15 +434,23 @@ class MainWindow implements OpenWindow {
   /**
    * Decides what happens when somebody closes the buddy list.
    *
+   * @param isInTray Whether there is an icon that brings the window back.
    * @returns The decision.
    */
-  private decideClosing(): CloseDecision {
+  private decideClosing(isInTray: boolean): CloseDecision {
 
     // Before the sign-on, nothing can arrive.
     if (!this.newestSnapshot.isPresent || !hasBuddyList(this.newestSnapshot.value.phase)) {
 
       // End the program.
       return "close";
+    }
+
+    // Some systems have no tray.
+    if (!isInTray) {
+
+      // The task bar brings the window back.
+      return "minimize";
     }
 
     // Everybody gets the explanation once.
@@ -624,6 +655,46 @@ class MainWindow implements OpenWindow {
   }
 
   /**
+   * Keeps the computer awake while somebody is signed on, if they want that.
+   *
+   * @returns Nothing.
+   */
+  private updateWakefulness(): void {
+
+    // During a gap, the computer has to stay awake too.
+    const isNeeded = keepingAwake.read() === "on" && this.newestSnapshot.isPresent && hasBuddyList(this.newestSnapshot.value.phase);
+
+    // The system needs to hear it once.
+    if (isNeeded !== this.isKeptAwake) {
+
+      // Remember it.
+      this.isKeptAwake = isNeeded;
+
+      // Tell the system.
+      this.context.keepAwake(isNeeded);
+    }
+  }
+
+  /**
+   * Offers to start Chatten together with the computer, because that belongs to staying signed on.
+   *
+   * @returns A promise that resolves after the offer.
+   */
+  private async offerSelfStart(): Promise<void> {
+
+    // Some people have it already.
+    if (this.context.canStartItself && !(await this.context.readSelfStart())) {
+
+      // One click is enough.
+      showToast(translate("Chatten can also start together with the computer."), translate("Turn On"), () => {
+
+        // The switch in Setup shows the same.
+        this.context.changeSelfStart(true).catch((failure: unknown) => console.error(failure));
+      });
+    }
+  }
+
+  /**
    * Shows a state.
    *
    * @param snapshot The state.
@@ -633,6 +704,12 @@ class MainWindow implements OpenWindow {
 
     // Notifications and the tray need it later.
     this.newestSnapshot = createPresent(snapshot);
+
+    // Only the first one counts here.
+    this.firstSnapshot.resolve(snapshot);
+
+    // A sleeping computer is not online.
+    this.updateWakefulness();
 
     // The password was right or wrong.
     this.finishAttempt(snapshot);

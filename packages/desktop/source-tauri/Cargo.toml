@@ -12,6 +12,7 @@ path = "source/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+keepawake = "0.6"
 tauri = { version = "2.13", features = ["tray-icon"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"

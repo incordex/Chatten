@@ -20,6 +20,12 @@ import { PresenceWatcher } from "./presence-watcher.ts";
 /** Lets new people create a screen name. */
 const REGISTRATION_CAPABILITY = "draft/account-registration";
 
+/** Tells whether somebody stays online without a connection. */
+const PERSISTENCE_CAPABILITY = "draft/persistence";
+
+/** The answer when it is so. */
+const PERSISTENCE_ON = "ON";
+
 /** Tells the server that a registration has no mail address. */
 const NO_MAIL_ADDRESS = "*";
 
@@ -88,6 +94,9 @@ export interface SignOnRequest {
 
   /** Whether the person wants it now. Then another computer of the same person loses the name. */
   readonly isByHand: boolean;
+
+  /** Whether the password has worked before in this visit. Then a refusal is a problem of the server. */
+  readonly hasWorked: boolean;
 }
 
 /** Receives what happens on the server. */
@@ -107,6 +116,9 @@ export interface IrcSessionHandler {
 
   /** Somebody came online or went offline. */
   readonly handlePresence: (screenName: string, isOnline: boolean) => void;
+
+  /** Whether the server shows the person as online even without a connection. Only some servers tell it. */
+  readonly handlePersistence: (isPersistent: boolean) => void;
 
   /** The server is late with an answer, or it has answered after all. */
   readonly handleSteadiness: (isSteady: boolean) => void;
@@ -513,6 +525,9 @@ export class IrcSession {
       case "NOTICE":
         this.processNotice(line, lastParameter);
         break;
+      case "PERSISTENCE":
+        this.processPersistence(lastParameter);
+        break;
       default:
         break;
     }
@@ -818,6 +833,25 @@ export class IrcSession {
 
     // Tell the program.
     this.handler.handleSignedOn();
+
+    // Some servers show people as online even without a connection.
+    if (this.capabilities.has(PERSISTENCE_CAPABILITY)) {
+
+      // Ask whether this happens here.
+      this.lineQueue.send("PERSISTENCE GET", "status");
+    }
+  }
+
+  /**
+   * Processes whether the server shows the person as online for ever.
+   *
+   * @param effect The present effect of all settings.
+   * @returns Nothing.
+   */
+  private processPersistence(effect: string): void {
+
+    // The word before it is only the wish of the person.
+    this.handler.handlePersistence(effect === PERSISTENCE_ON);
   }
 
   /**

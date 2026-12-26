@@ -20,7 +20,7 @@ const ONE_GAP = 1;
 export const NEVER = 0;
 
 /** The connection of nobody. */
-export const NO_CONNECTION: ConnectionView = { state: "none", nextAttemptAt: NEVER, connectedAt: NEVER, gapCount: NEVER, gapMilliseconds: NEVER, gaps: [] };
+export const NO_CONNECTION: ConnectionView = { state: "none", isPersistent: false, nextAttemptAt: NEVER, connectedAt: NEVER, gapCount: NEVER, gapMilliseconds: NEVER, gaps: [] };
 
 /**
  * Selects the gap that is not over yet.
@@ -141,6 +141,18 @@ export class ConnectionLog {
 
     // The reason for the waiting stays.
     this.changeState(this.view.state, nextAttemptAt);
+  }
+
+  /**
+   * Notes whether the server shows the person as online even without a connection.
+   *
+   * @param isPersistent Whether it does.
+   * @returns Nothing.
+   */
+  notePersistence(isPersistent: boolean): void {
+
+    // The rest stays the same.
+    this.view = { ...this.view, isPersistent };
   }
 
   /**

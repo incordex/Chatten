@@ -184,6 +184,7 @@ export function createConnectionReport(connection: ConnectionView): readonly Nod
       identifier: "connection-gaps",
       text: connection.gapCount === NEVER ? translate("No gaps since you signed on.") : translate("Gaps since you signed on: {count}, {duration} altogether.", { count: String(connection.gapCount), duration: describeDuration(connection.gapMilliseconds) }),
     }),
+    ...(connection.isPersistent ? [createElement("p", { className: "small-text", identifier: "persistence-hint", text: translate("This server shows you as online even after you sign off.") })] : []),
     createElement("ol", { className: "gap-list", identifier: "gap-list" }, createGapLines(connection.gaps)),
   ];
 }

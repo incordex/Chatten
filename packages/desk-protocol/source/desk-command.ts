@@ -47,6 +47,22 @@ export interface SignOnCommand {
   readonly isByHand: boolean;
 }
 
+/** Goes on with a visit after the desk has crashed. No window sends this. */
+export interface ResumeVisitCommand {
+
+  /** Identifies this command. */
+  readonly kind: "resume-visit";
+
+  /** Who was signed on. */
+  readonly credentials: SignOnCommand;
+
+  /** Where the servers of the visit are. */
+  readonly settings: ServerSettings;
+
+  /** The away message, or an empty text. */
+  readonly awayText: string;
+}
+
 /** Creates a new key after the first sign-on. */
 export interface CreateKeyCommand {
 
@@ -457,6 +473,7 @@ export interface LeaveRoomCommand {
 export type DeskCommand =
   | RefreshCommand
   | SignOnCommand
+  | ResumeVisitCommand
   | CreateKeyCommand
   | RestoreKeyCommand
   | RevealWordsCommand

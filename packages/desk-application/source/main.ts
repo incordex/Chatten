@@ -4,19 +4,37 @@
 
 // The native tools for text streams.
 import { createInterface } from "node:readline";
-import { Desk } from "@chatten/desk";
+import { Desk, STANDARD_DESK_RHYTHM } from "@chatten/desk";
 import type { AddressedCommand } from "@chatten/desk-protocol";
 import { readDataDirectory } from "./data-directory.ts";
 
 /** The exit code of a program that ended as planned. */
 const SUCCESS_EXIT_CODE = 0;
 
-/** Everything behind the windows. */
-const desk = new Desk(readDataDirectory(), (event) => {
+/** Nothing to remember. */
+const NO_TEXT = "";
 
-  // One line is one event. The native side passes it to all windows.
-  process.stdout.write(`${JSON.stringify(event)}\n`);
-});
+/** The command comes from no window. */
+const NO_WINDOW = "";
+
+/** Stands in front of a line that only the native side reads. Every event starts with a brace. */
+const MEMORY_MARK = "!";
+
+/** Everything behind the windows. */
+const desk = new Desk(
+  readDataDirectory(),
+  (event) => {
+
+    // One line is one event. The native side passes it to all windows.
+    process.stdout.write(`${JSON.stringify(event)}\n`);
+  },
+  STANDARD_DESK_RHYTHM,
+  (command) => {
+
+    // The native side gives this line to the next desk after a crash. A line without a command makes it forget.
+    process.stdout.write(`${MEMORY_MARK}${command.isPresent ? JSON.stringify({ command: command.value, windowLabel: NO_WINDOW } satisfies AddressedCommand) : NO_TEXT}\n`);
+  },
+);
 
 /** Reads one line at a time. */
 const commandReader = createInterface({ input: process.stdin });
@@ -40,3 +58,6 @@ commandReader.on("close", () => {
   // Timers would keep the program alive.
   process.exit(SUCCESS_EXIT_CODE);
 });
+
+// After a crash, the windows are open already and wait for the state.
+desk.executeCommand({ kind: "refresh" }).catch((failure: unknown) => console.error(failure));

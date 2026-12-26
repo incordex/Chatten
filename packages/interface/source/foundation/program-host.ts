@@ -25,14 +25,11 @@ const NO_TEXT = "";
 /** Nothing is new. */
 const NOTHING = 0;
 
-/** Where a restart leaves a mark for the next program. */
-const RESTART_KEY = "chatten-restart";
-
-/** The mark. */
-const RESTART_MARK = "wanted";
+/** Names the icon in the tray. */
+const TRAY_IDENTIFIER = "chatten-tray";
 
 /** What happens when somebody closes the buddy list. */
-export type CloseDecision = "close" | "hide" | "wait";
+export type CloseDecision = "close" | "hide" | "minimize" | "wait";
 
 /** One line in the menu of the tray. */
 export interface TrayEntry {
@@ -47,8 +44,8 @@ export interface TrayEntry {
 /** What a window can do with the whole program. */
 export interface ProgramHost {
 
-  /** Puts an icon into the tray, and asks before the window closes. Without a tray, nobody is asked and the window closes. */
-  readonly stayInTray: (decide: () => CloseDecision, entries: readonly TrayEntry[]) => void;
+  /** Puts an icon into the tray, and asks before the window closes. The question tells whether the icon is there. */
+  readonly stayInTray: (decide: (isInTray: boolean) => CloseDecision, entries: readonly TrayEntry[]) => void;
 
   /** Shows on the icons how many messages are new. */
   readonly showUnreadCount: (unreadCount: number) => void;
@@ -89,8 +86,14 @@ export interface ProgramHost {
   /** Tells whether the computer has started Chatten, and not the person. */
   readonly wasStartedQuietly: () => Promise<boolean>;
 
-  /** Starts the program again, so that every window speaks the new language. */
-  readonly restartProgram: () => void;
+  /** Draws all windows again, so that they speak the new language. The connection goes on. */
+  readonly reloadWindows: () => void;
+
+  /** Whether the computer can be kept awake. */
+  readonly canKeepAwake: boolean;
+
+  /** Keeps the computer awake, or lets it sleep again. */
+  readonly keepAwake: (isAwake: boolean) => void;
 
   /** Ends the program. */
   readonly quitProgram: () => void;
@@ -168,23 +171,6 @@ function handleTrayEvent(trayEvent: TrayIconEvent): void {
   }
 }
 
-/**
- * Finds out whether the person has just restarted the program, and forgets it.
- *
- * @returns True for the first question after a restart.
- */
-function takeRestartMark(): boolean {
-
-  // A program that starts again gets the same arguments as before, also the one for a quiet start.
-  const isRestarted = localStorage.getItem(RESTART_KEY) === RESTART_MARK;
-
-  // The next start is an ordinary one.
-  localStorage.removeItem(RESTART_KEY);
-
-  // Tell it.
-  return isRestarted;
-}
-
 /** The icon in the tray, once it is there. The list has at most one element. */
 const trayIcons: TrayIcon[] = [];
 
@@ -217,8 +203,11 @@ async function createTray(entries: readonly TrayEntry[]): Promise<void> {
     ],
   });
 
+  // A window that loads its page again must not leave a second icon behind.
+  await TrayIcon.removeById(TRAY_IDENTIFIER).catch(ignoreInPreview);
+
   // Put everything into the tray.
-  const trayIcon = await TrayIcon.new({ tooltip: TRAY_HINT, menu, showMenuOnLeftClick: false, action: handleTrayEvent });
+  const trayIcon = await TrayIcon.new({ "id": TRAY_IDENTIFIER, tooltip: TRAY_HINT, menu, showMenuOnLeftClick: false, action: handleTrayEvent });
 
   // Show the kitten.
   await drawTrayIcon(trayIcon, await listProgramIcons());
@@ -293,22 +282,48 @@ async function drawWindowIcon(icons: readonly Image[]): Promise<void> {
 }
 
 /**
+ * Puts an icon into the tray, if the system has one.
+ *
+ * @param entries The own lines in the menu.
+ * @returns A promise of true when the icon is there.
+ */
+async function tryTray(entries: readonly TrayEntry[]): Promise<boolean> {
+
+  // Some Linux desktops have no tray.
+  try {
+
+    // Put it there.
+    await createTray(entries);
+
+    // The window can hide.
+    return true;
+  } catch (failure) {
+
+    // Explain the problem to developers.
+    console.error(failure);
+
+    // The window has to stay in the task bar.
+    return false;
+  }
+}
+
+/**
  * Puts an icon into the tray, and asks before this window closes.
  *
  * @param decide Tells what to do when somebody closes the window.
  * @param entries The own lines in the menu.
  * @returns A promise that resolves when everything is ready.
  */
-async function stayInNativeTray(decide: () => CloseDecision, entries: readonly TrayEntry[]): Promise<void> {
+async function stayInNativeTray(decide: (isInTray: boolean) => CloseDecision, entries: readonly TrayEntry[]): Promise<void> {
 
-  // Without the icon, a hidden window could never come back, so a problem here has to stop the rest.
-  await createTray(entries);
+  // Without the icon, a hidden window could never come back.
+  const isInTray = await tryTray(entries);
 
   // From now on, somebody decides.
   await getCurrentWindow().onCloseRequested((closeEvent: CloseRequestedEvent) => {
 
     // Ask for the decision.
-    const decision = decide();
+    const decision = decide(isInTray);
 
     // Every other decision keeps the window.
     if (decision !== "close") {
@@ -322,6 +337,13 @@ async function stayInNativeTray(decide: () => CloseDecision, entries: readonly T
 
       // Hide it.
       waitForNative(getCurrentWindow().hide());
+    }
+
+    // Without a tray, the task bar keeps the window.
+    if (decision === "minimize") {
+
+      // Make it small.
+      waitForNative(getCurrentWindow().minimize());
     }
   });
 }
@@ -389,15 +411,10 @@ function createNativeProgram(): ProgramHost {
     canStartItself: true,
     readSelfStart: () => invoke<boolean>("plugin:autostart|is_enabled"),
     changeSelfStart: (isStarting) => invoke(isStarting ? "plugin:autostart|enable" : "plugin:autostart|disable"),
-    wasStartedQuietly: async () => !takeRestartMark() && (await invoke<boolean>("was_started_quietly")),
-    restartProgram: () => {
-
-      // The new program must not hide in the tray.
-      localStorage.setItem(RESTART_KEY, RESTART_MARK);
-
-      // The desk signs off and saves before that.
-      waitForNative(invoke("restart_program"));
-    },
+    wasStartedQuietly: () => invoke<boolean>("was_started_quietly"),
+    reloadWindows: () => waitForNative(invoke("reload_windows")),
+    canKeepAwake: true,
+    keepAwake: (isAwake) => waitForNative(invoke("keep_awake", { isAwake })),
     quitProgram: () => waitForNative(getCurrentWindow().destroy()),
   };
 }
@@ -435,7 +452,9 @@ function createPreviewProgram(): ProgramHost {
     readSelfStart: () => Promise.resolve(false),
     changeSelfStart: () => Promise.resolve(),
     wasStartedQuietly: () => Promise.resolve(false),
-    restartProgram: () => location.reload(),
+    reloadWindows: () => location.reload(),
+    canKeepAwake: false,
+    keepAwake: ignoreInPreview,
     quitProgram: ignoreInPreview,
   };
 }

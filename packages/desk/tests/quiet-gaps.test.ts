@@ -199,7 +199,7 @@ test("the log counts gaps and not attempts", () => {
   log.noteConnected(START + GAP_LENGTH);
 
   // There was one gap.
-  expect(log.readView()).toEqual({ state: "steady", nextAttemptAt: 0, connectedAt: START + GAP_LENGTH, gapCount: 1, gapMilliseconds: GAP_LENGTH, gaps: [{ startedAt: START, endedAt: START + GAP_LENGTH, problem: NETWORK_PROBLEM }] });
+  expect(log.readView()).toEqual({ state: "steady", isPersistent: false, nextAttemptAt: 0, connectedAt: START + GAP_LENGTH, gapCount: 1, gapMilliseconds: GAP_LENGTH, gaps: [{ startedAt: START, endedAt: START + GAP_LENGTH, problem: NETWORK_PROBLEM }] });
 
   // A second connection that takes over is no gap.
   log.noteSteadiness(false);

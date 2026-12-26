@@ -10,10 +10,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Desk, STANDARD_DESK_RHYTHM } from "@chatten/desk";
-import type { DeskEvent, DeskPhase, ServerSettings } from "@chatten/desk-protocol";
+import type { DeskEvent, DeskPhase, ResumeVisitCommand, ServerSettings } from "@chatten/desk-protocol";
 import { PLAIN_STYLE } from "@chatten/messages";
 import { BreakableNetwork, ERGO_PATH, type IrcWorld, LOCAL_HOST, startIrcWorld } from "@chatten/test-world";
-import { findFirst, readElement } from "@incordex/primitives";
+import { ABSENT, findFirst, type Optional, readElement } from "@incordex/primitives";
 
 /** Every test takes less time than this. */
 const TEST_LIMIT_IN_MILLISECONDS = 30_000;
@@ -42,6 +42,9 @@ const TWO_CONNECTIONS = 2;
 /** The last element is one step before the end. */
 const LAST_COUNT = 1;
 
+/** An away message. */
+const AWAY_TEXT = "Lunch";
+
 /** Whether the IRC server is installed. */
 const hasIrcServer = ERGO_PATH !== "";
 
@@ -62,6 +65,12 @@ interface Visitor {
 
   /** Everything that the desk has said. */
   readonly events: DeskEvent[];
+
+  /** The files of the person. */
+  readonly directory: string;
+
+  /** Everything that the desk wanted to be remembered for the time after a crash. */
+  readonly memories: Optional<ResumeVisitCommand>[];
 }
 
 /**
@@ -77,21 +86,22 @@ function describeServers(ircPort: number): ServerSettings {
 }
 
 /**
- * Lets a new person sign on through a network that can break.
+ * Opens a desk that tries again quickly.
  *
- * @param screenName The new screen name.
- * @returns A promise of the person, whose key does not exist yet.
+ * @param network The network.
+ * @param directory The files of the person.
+ * @returns The person, who has not done anything yet.
  */
-async function welcomeVisitor(screenName: string): Promise<Visitor> {
-
-  // Lay the cable to the server.
-  const network = await new BreakableNetwork(readElement(ircWorlds, FIRST_POSITION).port).open();
+function openDesk(network: BreakableNetwork, directory: string): Visitor {
 
   // Collect the phases.
   const phases: DeskPhase[] = [];
 
   // Collect the texts.
   const events: DeskEvent[] = [];
+
+  // Collect the memories.
+  const memories: Optional<ResumeVisitCommand>[] = [];
 
   // Notes a new phase.
   const noteEvent = (event: DeskEvent): void => {
@@ -107,15 +117,39 @@ async function welcomeVisitor(screenName: string): Promise<Visitor> {
     }
   };
 
-  // Open a desk that tries again quickly.
-  const desk = new Desk(mkdtempSync(join(tmpdir(), "chatten-visitor-")), noteEvent, {
+  // Shorten all durations.
+  const rhythm = {
     ...STANDARD_DESK_RHYTHM,
     brokenPauses: [QUICK_PAUSE_IN_MILLISECONDS],
     limits: [],
     heartbeatPause: LONG_ENOUGH_IN_MILLISECONDS,
     silentAfter: LONG_ENOUGH_IN_MILLISECONDS,
     patiencePerLine: QUICK_PAUSE_IN_MILLISECONDS,
-  });
+  };
+
+  // Open the desk.
+  const desk = new Desk(directory, noteEvent, rhythm, (memory) => memories.push(memory));
+
+  // Return everything.
+  return { desk, network, phases, events, directory, memories };
+}
+
+/**
+ * Lets a new person sign on through a network that can break.
+ *
+ * @param screenName The new screen name.
+ * @returns A promise of the person, whose key does not exist yet.
+ */
+async function welcomeVisitor(screenName: string): Promise<Visitor> {
+
+  // Lay the cable to the server.
+  const network = await new BreakableNetwork(readElement(ircWorlds, FIRST_POSITION).port).open();
+
+  // Open a desk with new files.
+  const visitor = openDesk(network, mkdtempSync(join(tmpdir(), "chatten-visitor-")));
+
+  // Take what the next steps need.
+  const { desk, phases } = visitor;
 
   // Tell where the servers are.
   await desk.executeCommand({ kind: "change-settings", settings: describeServers(network.port) });
@@ -126,8 +160,8 @@ async function welcomeVisitor(screenName: string): Promise<Visitor> {
   // The server confirms it.
   await waitForPhase(phases, "choosing-key");
 
-  // Return everything.
-  return { desk, network, phases, events };
+  // Return the person.
+  return visitor;
 }
 
 /**
@@ -338,4 +372,90 @@ test.skipIf(!hasIrcServer)("nothing gets lost in a connection that has died with
 
   // The other one too.
   dario.network.close();
+}, TEST_LIMIT_IN_MILLISECONDS);
+
+/**
+ * Reads what the desk wanted to be remembered last.
+ *
+ * @param visitor The person.
+ * @returns The newest memory.
+ */
+function readLastMemory(visitor: Visitor): Optional<ResumeVisitCommand> {
+
+  // Count from the end.
+  return readElement(visitor.memories, visitor.memories.length - LAST_COUNT);
+}
+
+/**
+ * Checks whether the windows have shown somebody online with the away message.
+ *
+ * @param visitor The person.
+ * @returns True when they have.
+ */
+function isAwayOnline(visitor: Visitor): boolean {
+
+  // Other events do not matter.
+  return visitor.events.some((event) => event.kind === "snapshot" && event.snapshot.phase === "online" && event.snapshot.self.awayText === AWAY_TEXT);
+}
+
+// The windows stay open when the desk stops by accident, and the native side starts a new one.
+test.skipIf(!hasIrcServer)("a new desk goes on with the visit after a crash", async () => {
+
+  // Sign on.
+  const visitor = await welcomeVisitor("Elif");
+
+  // Make the key.
+  await visitor.desk.executeCommand({ kind: "create-key" });
+
+  // Everything works.
+  await waitForPhase(visitor.phases, "online");
+
+  // Go to lunch.
+  await visitor.desk.executeCommand({ kind: "set-away", awayText: AWAY_TEXT });
+
+  // Several changes together make one memory.
+  await Bun.sleep(LONG_ENOUGH_IN_MILLISECONDS);
+
+  // The last memory counts.
+  const memory = readLastMemory(visitor);
+
+  // The password has worked, so there is one.
+  if (!memory.isPresent) {
+
+    // Stop the test.
+    throw new Error("The desk remembers nothing.");
+  }
+
+  // The new desk must not take the name from another computer or create it again.
+  expect(memory.value).toMatchObject({ awayText: AWAY_TEXT, credentials: { isRegistration: false, isByHand: false } });
+
+  // The desk is gone.
+  await visitor.desk.executeCommand({ kind: "sign-off" });
+
+  // Several changes together make one memory.
+  await Bun.sleep(LONG_ENOUGH_IN_MILLISECONDS);
+
+  // Whoever signs off is forgotten.
+  expect(readLastMemory(visitor)).toEqual(ABSENT);
+
+  // The next desk has the same files.
+  const nextVisitor = openDesk(visitor.network, visitor.directory);
+
+  // It hears about the visit first.
+  await nextVisitor.desk.executeCommand(memory.value);
+
+  // The person is back.
+  await waitForPhase(nextVisitor.phases, "online");
+
+  // Nobody had to choose a key or sign on again.
+  expect(nextVisitor.phases).not.toContainAnyValues(["signed-off", "choosing-key"]);
+
+  // Buddies still see the message.
+  expect(isAwayOnline(nextVisitor)).toBeTrue();
+
+  // Leave.
+  nextVisitor.desk.close();
+
+  // Take the network down.
+  visitor.network.close();
 }, TEST_LIMIT_IN_MILLISECONDS);
