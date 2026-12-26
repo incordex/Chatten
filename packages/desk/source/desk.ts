@@ -707,6 +707,9 @@ export class Desk {
       // Everything works again.
       this.phase = "online";
 
+      // A second connection takes over without a gap, and lines may have got lost with the old one. Meeting everybody again brings them back.
+      this.account.value.courier.forgetPresence();
+
       // Ask who is online.
       this.account.value.watchEverybody();
 

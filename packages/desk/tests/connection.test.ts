@@ -12,8 +12,9 @@ import { join } from "node:path";
 import { Desk } from "@chatten/desk";
 import type { DeskEvent, DeskPhase, ServerSettings } from "@chatten/desk-protocol";
 import { STANDARD_RHYTHM } from "@chatten/irc-client";
+import { PLAIN_STYLE } from "@chatten/messages";
 import { BreakableNetwork, ERGO_PATH, type IrcWorld, LOCAL_HOST, startIrcWorld } from "@chatten/test-world";
-import { readElement } from "@incordex/primitives";
+import { findFirst, readElement } from "@incordex/primitives";
 
 /** Every test takes less time than this. */
 const TEST_LIMIT_IN_MILLISECONDS = 30_000;
@@ -59,6 +60,9 @@ interface Visitor {
 
   /** Every phase of the visit, without repetitions. */
   readonly phases: DeskPhase[];
+
+  /** Everything that the desk has said. */
+  readonly events: DeskEvent[];
 }
 
 /**
@@ -87,8 +91,14 @@ async function welcomeVisitor(screenName: string): Promise<Visitor> {
   // Collect the phases.
   const phases: DeskPhase[] = [];
 
+  // Collect the texts.
+  const events: DeskEvent[] = [];
+
   // Notes a new phase.
-  const notePhase = (event: DeskEvent): void => {
+  const noteEvent = (event: DeskEvent): void => {
+
+    // Tests look for texts in it.
+    events.push(event);
 
     // Other events and repetitions do not matter.
     if (event.kind === "snapshot" && event.snapshot.phase !== phases.at(-LAST_COUNT)) {
@@ -99,7 +109,14 @@ async function welcomeVisitor(screenName: string): Promise<Visitor> {
   };
 
   // Open a desk that tries again quickly.
-  const desk = new Desk(mkdtempSync(join(tmpdir(), "chatten-visitor-")), notePhase, { ...STANDARD_RHYTHM, brokenPauses: [QUICK_PAUSE_IN_MILLISECONDS], limits: [] });
+  const desk = new Desk(mkdtempSync(join(tmpdir(), "chatten-visitor-")), noteEvent, {
+    ...STANDARD_RHYTHM,
+    brokenPauses: [QUICK_PAUSE_IN_MILLISECONDS],
+    limits: [],
+    heartbeatPause: LONG_ENOUGH_IN_MILLISECONDS,
+    silentAfter: LONG_ENOUGH_IN_MILLISECONDS,
+    patiencePerLine: QUICK_PAUSE_IN_MILLISECONDS,
+  });
 
   // Tell where the servers are.
   await desk.executeCommand({ kind: "change-settings", settings: describeServers(network.port) });
@@ -111,7 +128,7 @@ async function welcomeVisitor(screenName: string): Promise<Visitor> {
   await waitForPhase(phases, "choosing-key");
 
   // Return everything.
-  return { desk, network, phases };
+  return { desk, network, phases, events };
 }
 
 /**
@@ -229,4 +246,97 @@ test.skipIf(!hasIrcServer)("a gap does not disturb somebody who chooses a key", 
 
   // Take the network down.
   network.close();
+}, TEST_LIMIT_IN_MILLISECONDS);
+
+/**
+ * Checks whether an event shows a text in a chat.
+ *
+ * @param event The event.
+ * @param text The text.
+ * @returns True when one of the messages contains it.
+ */
+function hasText(event: DeskEvent, text: string): boolean {
+
+  // The place inside of the message does not matter.
+  return event.kind === "conversation" && JSON.stringify(event.messages).includes(text);
+}
+
+/**
+ * Waits until a desk has a text in one of its chats.
+ *
+ * @param visitor The person.
+ * @param text The text.
+ * @param deadline When to give up.
+ * @returns A promise that resolves when it is there.
+ */
+async function waitForMessage(visitor: Visitor, text: string, deadline = Date.now() + WAITING_LIMIT_IN_MILLISECONDS): Promise<void> {
+
+  // Look into every event.
+  const isThere = findFirst(visitor.events, (event) => hasText(event, text)).isPresent;
+
+  // Do not wait forever.
+  if (!isThere && Date.now() > deadline) {
+
+    // Name the missing text.
+    throw new Error(`Never got "${text}".`);
+  }
+
+  // Look again after a pause.
+  if (!isThere) {
+
+    // Give the others some time.
+    await Bun.sleep(LOOK_PAUSE_IN_MILLISECONDS);
+
+    // Look again.
+    await waitForMessage(visitor, text, deadline);
+  }
+}
+
+// The server believes for minutes that somebody with a dead connection is there, and takes every line.
+test.skipIf(!hasIrcServer)("nothing gets lost in a connection that has died without a word", async () => {
+
+  // Two people sign on.
+  const [clara, dario] = await Promise.all([welcomeVisitor("Clara"), welcomeVisitor("Dario")]);
+
+  // Both make a key.
+  await Promise.all([clara.desk.executeCommand({ kind: "create-key" }), dario.desk.executeCommand({ kind: "create-key" })]);
+
+  // They know each other.
+  await clara.desk.executeCommand({ kind: "add-buddy", screenName: "Dario", groupName: "Buddies" });
+
+  // Both directions count.
+  await dario.desk.executeCommand({ kind: "add-buddy", screenName: "Clara", groupName: "Buddies" });
+
+  // They talk.
+  await clara.desk.executeCommand({ kind: "send-message", screenName: "Dario", text: "Before", style: PLAIN_STYLE, reference: "" });
+
+  // Everything works.
+  await waitForMessage(dario, "Before");
+
+  // The router of Clara forgets the connection.
+  clara.network.killSilently();
+
+  // Clara notices nothing yet.
+  await clara.desk.executeCommand({ kind: "send-message", screenName: "Dario", text: "From the dead line", style: PLAIN_STYLE, reference: "" });
+
+  // Dario sees Clara online, and so does the server.
+  await dario.desk.executeCommand({ kind: "send-message", screenName: "Clara", text: "Into the dead line", style: PLAIN_STYLE, reference: "" });
+
+  // Both texts arrive over the second connection.
+  await Promise.all([waitForMessage(dario, "From the dead line"), waitForMessage(clara, "Into the dead line")]);
+
+  // Clara has never seen a gap.
+  expect(clara.phases).not.toContain("reconnecting");
+
+  // Both leave.
+  clara.desk.close();
+
+  // The other one too.
+  dario.desk.close();
+
+  // Take the networks down.
+  clara.network.close();
+
+  // The other one too.
+  dario.network.close();
 }, TEST_LIMIT_IN_MILLISECONDS);

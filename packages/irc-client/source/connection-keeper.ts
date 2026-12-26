@@ -13,6 +13,10 @@ import { type EndReason, isFinalReason } from "./connection-end.ts";
 import { type ConnectionRhythm, STANDARD_RHYTHM } from "./connection-rhythm.ts";
 import { IrcSession, type IrcSessionHandler, type SignOnRequest } from "./irc-session.ts";
 import type { LineUrgency, WaitingUrgency } from "./line-queue.ts";
+import { describeNetwork, SurroundingsWatcher } from "./surroundings-watcher.ts";
+
+/** The pause of an attempt that may start at once. */
+const NO_PAUSE = 0;
 
 /** Receives what happens during a visit. */
 export interface ConnectionKeeperHandler extends Pick<IrcSessionHandler, "handleNotice" | "handlePresence"> {
@@ -48,6 +52,12 @@ export class ConnectionKeeper {
   /** The present connection, or the present attempt. */
   private session: Optional<IrcSession> = ABSENT;
 
+  /** A second connection, while the first one does not answer. */
+  private spareSession: Optional<IrcSession> = ABSENT;
+
+  /** Notices when the computer has slept or has got another network. */
+  private readonly surroundingsWatcher: SurroundingsWatcher;
+
   /** Whether the server knows the person at the moment. */
   private isOnServer = false;
 
@@ -63,8 +73,9 @@ export class ConnectionKeeper {
    * @param request Who wants to be where.
    * @param handler Receives what happens.
    * @param rhythm The durations.
+   * @param lookAtNetwork Describes the network of the computer. Tests use another one.
    */
-  constructor(request: SignOnRequest, handler: ConnectionKeeperHandler, rhythm: ConnectionRhythm = STANDARD_RHYTHM) {
+  constructor(request: SignOnRequest, handler: ConnectionKeeperHandler, rhythm: ConnectionRhythm = STANDARD_RHYTHM, lookAtNetwork: () => string = describeNetwork) {
 
     // Keep the request.
     this.request = request;
@@ -77,6 +88,9 @@ export class ConnectionKeeper {
 
     // Plan with them.
     this.planner = new AttemptPlanner(rhythm);
+
+    // The computer can sleep or move at any time.
+    this.surroundingsWatcher = new SurroundingsWatcher(() => this.processNewSurroundings(), rhythm, lookAtNetwork);
 
     // Go there.
     this.connect();
@@ -116,6 +130,12 @@ export class ConnectionKeeper {
 
     // Forget the next attempt.
     this.clearTimers();
+
+    // Nobody has to look any more.
+    this.surroundingsWatcher.stop();
+
+    // The second connection ends too.
+    this.endSpareSession();
 
     // Say goodbye, also in the middle of an attempt.
     this.withSession((session) => session.signOff());
@@ -213,23 +233,173 @@ export class ConnectionKeeper {
     this.clearTimers();
 
     // Everything goes through the keeper.
-    this.session = createPresent(
-      new IrcSession(this.request, {
+    this.session = createPresent(this.openSession());
+  }
+
+  /**
+   * Opens a session that tells the keeper everything.
+   *
+   * @returns The session.
+   */
+  private openSession(): IrcSession {
+
+    // The name is needed inside, because two sessions can be open.
+    const session: IrcSession = new IrcSession(
+      this.request,
+      {
         handleReached: () => this.planner.noteReached(Date.now()),
-        handleSignedOn: () => this.processSignedOn(),
-        handleSignedOff: (problem, reason) => this.processEnd(problem, reason),
+        handleSignedOn: () => this.processSignedOn(session),
+        handleSignedOff: (problem, reason) => this.processSignedOff(session, problem, reason),
         handleNotice: this.handler.handleNotice,
         handlePresence: this.handler.handlePresence,
-      }),
+        handleSteadiness: (isSteady) => this.processSteadiness(session, isSteady),
+        handleSilence: () => this.processSilence(session),
+      },
+      this.rhythm,
     );
+
+    // Return it.
+    return session;
+  }
+
+  /**
+   * Checks the connection after the computer has slept or has got another network.
+   *
+   * @returns Nothing.
+   */
+  private processNewSurroundings(): void {
+
+    // An old connection has often died without a word.
+    if (this.isOnServer) {
+
+      // The answer shows whether it lives.
+      this.withSession((session) => session.probe());
+    } else {
+
+      // The server can be in reach again.
+      this.connectNow();
+    }
+  }
+
+  /**
+   * Notes whether the server answers in time.
+   *
+   * @param session The session.
+   * @param isSteady Whether it does.
+   * @returns Nothing.
+   */
+  private processSteadiness(session: IrcSession, isSteady: boolean): void {
+
+    // The first connection lives after all, so the second one is not needed.
+    if (isSteady && this.isPresentSession(session)) {
+
+      // The other side sees nothing of this.
+      this.endSpareSession();
+    }
+  }
+
+  /**
+   * Opens a second connection while the first one does not answer. A wrong alarm costs nothing this way.
+   *
+   * @param session The silent session.
+   * @returns Nothing.
+   */
+  private processSilence(session: IrcSession): void {
+
+    // One second connection is enough, and the limits of the server count for it too.
+    if (this.isPresentSession(session) && !this.spareSession.isPresent && this.planner.planNow(Date.now()) === NO_PAUSE) {
+
+      // The first one stays until the second one is ready.
+      this.spareSession = createPresent(this.openSession());
+    }
+  }
+
+  /**
+   * Ends the second connection.
+   *
+   * @returns Nothing.
+   */
+  private endSpareSession(): void {
+
+    // Forget it first, so that its end means nothing.
+    const { spareSession } = this;
+
+    // There is room for another one.
+    this.spareSession = ABSENT;
+
+    // Most of the time there is none.
+    if (spareSession.isPresent) {
+
+      // Say goodbye.
+      spareSession.value.signOff();
+    }
+  }
+
+  /**
+   * Checks whether a session is the one that counts.
+   *
+   * @param session The session.
+   * @returns False for the second one, and for one that was replaced.
+   */
+  private isPresentSession(session: IrcSession): boolean {
+
+    // Compare the objects.
+    return this.session.isPresent && this.session.value === session;
+  }
+
+  /**
+   * Checks whether a session is the second one.
+   *
+   * @param session The session.
+   * @returns True while it is not needed yet.
+   */
+  private isSpareSession(session: IrcSession): boolean {
+
+    // Compare the objects.
+    return this.spareSession.isPresent && this.spareSession.value === session;
+  }
+
+  /**
+   * Lets the second connection take the place of the first one.
+   *
+   * @returns Nothing.
+   */
+  private promoteSpareSession(): void {
+
+    // Remember the old one.
+    const oldSession = this.session;
+
+    // Lines go to the new one.
+    this.session = this.spareSession;
+
+    // There is room for another one.
+    this.spareSession = ABSENT;
+
+    // The old one has not become steady.
+    this.clearTimers();
+
+    // It can be gone already.
+    if (oldSession.isPresent) {
+
+      // Nobody hears about its end.
+      oldSession.value.signOff();
+    }
   }
 
   /**
    * Processes a successful sign-on.
    *
+   * @param session The session that is ready.
    * @returns Nothing.
    */
-  private processSignedOn(): void {
+  private processSignedOn(session: IrcSession): void {
+
+    // The second connection was quicker than the answer of the first one.
+    if (this.isSpareSession(session)) {
+
+      // It is the first one now.
+      this.promoteSpareSession();
+    }
 
     // Only the first time needs the key.
     const isFirstTime = !this.hasBeenOnServer;
@@ -248,6 +418,28 @@ export class ConnectionKeeper {
 
     // Tell the desk.
     this.handler.handleSignedOn(isFirstTime);
+  }
+
+  /**
+   * Processes the end of a session. Only the one that counts makes a gap.
+   *
+   * @param session The session.
+   * @param problem What to tell the person.
+   * @param reason Why it ended.
+   * @returns Nothing.
+   */
+  private processSignedOff(session: IrcSession, problem: Problem, reason: EndReason): void {
+
+    // The second one was only a try.
+    if (this.isSpareSession(session)) {
+
+      // The first one goes on, and gives up by itself later.
+      this.spareSession = ABSENT;
+    } else if (this.isPresentSession(session)) {
+
+      // A replaced one ends without a word.
+      this.processEnd(problem, reason);
+    }
   }
 
   /**
@@ -281,6 +473,9 @@ export class ConnectionKeeper {
       // The visit ends before it started.
       this.isOver = true;
 
+      // Nobody has to look any more.
+      this.surroundingsWatcher.stop();
+
       // Only the person can help.
       this.handler.handleGivenUp(problem);
     } else {
@@ -288,8 +483,16 @@ export class ConnectionKeeper {
       // The answer to a registration can be lost although the server has made the name.
       this.request = { ...this.request, canNameExist: this.request.canNameExist || reason === "broken" };
 
-      // Try again after a while.
-      this.scheduleAttempt(this.planner.planAfter(reason, Date.now()));
+      // A second connection may be on its way already.
+      if (this.spareSession.isPresent) {
+
+        // It is the next attempt.
+        this.promoteSpareSession();
+      } else {
+
+        // Try again after a while.
+        this.scheduleAttempt(this.planner.planAfter(reason, Date.now()));
+      }
 
       // Tell the desk.
       this.handler.handleGap(problem);

@@ -2,17 +2,26 @@
  * All durations of staying connected in one place, so that tests can use shorter ones.
  */
 
+/** The extra time that a slow server gets for each line. */
+const TWO_SECONDS = 2_000;
+
+/** The rhythm of looking at the clock and the network. */
+const FIVE_SECONDS = 5_000;
+
 /** No pause. */
 const AT_ONCE = 0;
 
-/** The second pause of a broken connection. */
+/** The second pause of a broken connection, and the first sign of a dead one. */
 const TEN_SECONDS = 10_000;
 
-/** The pause while the server is out of reach. */
+/** The pause while the server is out of reach, and the shortest sleep that matters. */
 const FIFTEEN_SECONDS = 15_000;
 
-/** The third pause of a broken connection. */
+/** The third pause of a broken connection, and the patience with a silent one. */
 const TWENTY_SECONDS = 20_000;
+
+/** The rhythm of asking for a sign of life. Every known router remembers a connection longer than this. */
+const THIRTY_SECONDS = 30_000;
 
 /** The time in which servers count connections. */
 const ONE_MINUTE = 60_000;
@@ -68,6 +77,30 @@ export interface ConnectionRhythm {
 
   /** What the server may see at most. */
   readonly limits: readonly ConnectionLimit[];
+
+  /** How often the server is asked for a sign of life. */
+  readonly heartbeatPause: number;
+
+  /** After this time without an answer, the connection is unsteady. */
+  readonly unsteadyAfter: number;
+
+  /** After this time without an answer, a second connection is opened. */
+  readonly silentAfter: number;
+
+  /** The same time after the computer has slept, or has got another network. */
+  readonly quickSilentAfter: number;
+
+  /** After this time without an answer, the connection is given up. */
+  readonly lostAfter: number;
+
+  /** The extra time for each line that the server may still have to read. */
+  readonly patiencePerLine: number;
+
+  /** How often to look at the clock and the network. */
+  readonly lookPause: number;
+
+  /** A jump of the clock that is longer than this means that the computer has slept. */
+  readonly sleepAfter: number;
 }
 
 /** The rhythm of the program. The limits stay below the standard settings of the common servers. */
@@ -84,4 +117,12 @@ export const STANDARD_RHYTHM: ConnectionRhythm = {
     { connectionCount: 3, spanInMilliseconds: ONE_MINUTE },
     { connectionCount: 15, spanInMilliseconds: TEN_MINUTES },
   ],
+  heartbeatPause: THIRTY_SECONDS,
+  unsteadyAfter: TEN_SECONDS,
+  silentAfter: TWENTY_SECONDS,
+  quickSilentAfter: FIVE_SECONDS,
+  lostAfter: ONE_MINUTE,
+  patiencePerLine: TWO_SECONDS,
+  lookPause: FIVE_SECONDS,
+  sleepAfter: FIFTEEN_SECONDS,
 };

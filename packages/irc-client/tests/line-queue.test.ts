@@ -58,6 +58,24 @@ function createNumbered(word: string, count: number): readonly string[] {
 }
 
 /**
+ * Creates a queue that writes into a list.
+ *
+ * @param lines Collects what leaves.
+ * @returns The queue.
+ */
+function createQueue(lines: string[]): LineQueue {
+
+  // The answers come from the test.
+  return new LineQueue(
+    (lineText) => lines.push(lineText),
+    () => {
+
+      // Nobody watches the time here.
+    },
+  );
+}
+
+/**
  * Puts lines into a queue.
  *
  * @param queue The queue.
@@ -133,7 +151,7 @@ test("five lines leave, and the next ones wait for the answer of the server", ()
   const lines: string[] = [];
 
   // Write seven messages.
-  const queue = new LineQueue((lineText) => lines.push(lineText));
+  const queue = createQueue(lines);
 
   // They are written at once.
   sendMessages(queue, createNumbered("line", FIRST_LINES + ONCE + ONCE));
@@ -155,7 +173,7 @@ test("long lines wait earlier", () => {
   const lines: string[] = [];
 
   // Write long messages.
-  sendMessages(new LineQueue((lineText) => lines.push(lineText)), createNumbered("x".repeat(LONG_LINE_LENGTH), MANY_LINES));
+  sendMessages(createQueue(lines), createNumbered("x".repeat(LONG_LINE_LENGTH), MANY_LINES));
 
   // One of the lines is the question.
   expect(lines).toHaveLength(FIRST_LONG_LINES + ONCE);
@@ -168,7 +186,7 @@ test("a message overtakes a picture, and a typing sign never waits", () => {
   const lines: string[] = [];
 
   // Start with a picture.
-  const queue = new LineQueue((lineText) => lines.push(lineText));
+  const queue = createQueue(lines);
 
   // Its first line leaves alone.
   queue.send("picture1", "picture");
