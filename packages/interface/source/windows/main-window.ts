@@ -192,6 +192,8 @@ class MainWindow implements OpenWindow {
         this.showTestResults(event);
         break;
       case "chat-wanted":
+      case "file-priced":
+      case "photo-loaded":
       case "conversation":
       case "notice":
       case "typing":

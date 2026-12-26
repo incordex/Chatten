@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import { type Identity, lockVault, unlockVault, type Vault } from "@chatten/identity";
 import { openBox, sealBytes } from "@chatten/sealing";
-import { ABSENT, convertTextToBytes, type Optional } from "@incordex/primitives";
+import { ABSENT, convertTextToBytes, createPresent, type Optional } from "@incordex/primitives";
 import { type AccountState, completeAccountState, EMPTY_ACCOUNT_STATE } from "./account-state.ts";
 
 /** The directory with one directory for each screen name. */
@@ -18,6 +18,12 @@ const VAULT_FILE = "vault.json";
 
 /** The file with the sealed state. */
 const STATE_FILE = "state.sealed";
+
+/** The directory with photos and files. */
+const ATTACHMENTS_DIRECTORY = "files";
+
+/** The end of the name of a sealed file. */
+const SEALED_SUFFIX = ".sealed";
 
 /** Added to the name of a file while it is written. */
 const UNFINISHED_SUFFIX = ".unfinished";
@@ -163,5 +169,48 @@ export class AccountFiles {
 
     // Encrypt everything with the key of the person.
     replaceFile(this.statePath, sealBytes(identity.diaryKey, convertTextToBytes(JSON.stringify(state)), STATE_PURPOSE));
+  }
+
+  /**
+   * Finds the place of a photo or a file.
+   *
+   * @param identifier The identifier of the message, which has only hexadecimal digits.
+   * @returns The path.
+   */
+  private findAttachment(identifier: string): string {
+
+    // Other signs never get into a path.
+    return join(this.directoryPath, ATTACHMENTS_DIRECTORY, `${identifier.replace(UNSAFE_CHARACTERS, "_")}${SEALED_SUFFIX}`);
+  }
+
+  /**
+   * Reads a photo or a file.
+   *
+   * @param identifier The identifier of the message.
+   * @returns The sealed bytes, or an absent value when this computer does not have them.
+   */
+  readAttachment(identifier: string): Optional<Uint8Array> {
+
+    // Find the file.
+    const attachmentPath = this.findAttachment(identifier);
+
+    // Incordex still has everything that is missing here.
+    return existsSync(attachmentPath) ? createPresent(readFileSync(attachmentPath)) : ABSENT;
+  }
+
+  /**
+   * Keeps a photo or a file.
+   *
+   * @param identifier The identifier of the message.
+   * @param sealedBytes The sealed bytes.
+   * @returns Nothing.
+   */
+  writeAttachment(identifier: string, sealedBytes: Uint8Array): void {
+
+    // The first file needs a directory.
+    mkdirSync(join(this.directoryPath, ATTACHMENTS_DIRECTORY), WITH_PARENTS);
+
+    // Never leave half of a file.
+    replaceFile(this.findAttachment(identifier), sealedBytes);
   }
 }

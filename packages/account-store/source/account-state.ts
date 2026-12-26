@@ -102,8 +102,27 @@ export interface StoredContact {
   readonly buddyPageCount: number;
 }
 
+/** A file on its way to Incordex. Its bytes lie sealed in a file of their own. */
+export interface WaitingFile {
+
+  /** The identifier of the message with the file. */
+  readonly identifier: string;
+
+  /** The secret of the file, as hexadecimal digits. */
+  readonly secret: string;
+
+  /** The number of parts. */
+  readonly partCount: number;
+
+  /** The number of parts that lie in the cabinet. */
+  readonly keptPartCount: number;
+}
+
 /** The state of one screen name. */
 export interface AccountState {
+
+  /** The own files that are not completely on Incordex yet, the oldest first. */
+  readonly waitingFiles: readonly WaitingFile[];
 
   /** Everybody the person knows. */
   readonly contacts: readonly StoredContact[];
@@ -138,6 +157,7 @@ export interface AccountState {
 
 /** The state of a new person. */
 export const EMPTY_ACCOUNT_STATE: AccountState = {
+  waitingFiles: [],
   contacts: [],
   profileText: "",
   groupNames: STANDARD_GROUP_NAMES,

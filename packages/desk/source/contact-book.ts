@@ -3,7 +3,7 @@
  */
 
 // The state of the account and the names on IRC.
-import { type AccountState, createContact, NO_BLOCK, NO_GROUP, type StoredContact, type StoredMessage } from "@chatten/account-store";
+import { type AccountState, createContact, NO_BLOCK, NO_GROUP, type StoredContact, type StoredMessage, type WaitingFile } from "@chatten/account-store";
 import { normalizeScreenName } from "@chatten/irc-client";
 import { NO_PICTURE } from "@chatten/messages";
 import { findFirst, type Optional } from "@incordex/primitives";
@@ -87,6 +87,45 @@ function selectPermanentMessages(messages: readonly StoredMessage[]): readonly S
 
   // Messages that arrived over IRC have no block yet.
   return messages.filter((storedMessage) => storedMessage.blockHeight !== NO_BLOCK);
+}
+
+/**
+ * Selects all files but one.
+ *
+ * @param waitingFiles The files.
+ * @param identifier The message with the file that is not wanted.
+ * @returns The others.
+ */
+function selectOtherFiles(waitingFiles: readonly WaitingFile[], identifier: string): readonly WaitingFile[] {
+
+  // Every message has one file.
+  return waitingFiles.filter((waitingFile) => waitingFile.identifier !== identifier);
+}
+
+/**
+ * Notes how many parts of one file have arrived.
+ *
+ * @param waitingFiles The files.
+ * @param identifier The message with the file.
+ * @param keptPartCount The number of parts.
+ * @returns The changed list.
+ */
+function changePartCount(waitingFiles: readonly WaitingFile[], identifier: string, keptPartCount: number): readonly WaitingFile[] {
+
+  // Change only this file.
+  return waitingFiles.map((waitingFile) => (waitingFile.identifier === identifier ? { ...waitingFile, keptPartCount } : waitingFile));
+}
+
+/**
+ * Selects the files that are not completely on Incordex.
+ *
+ * @param waitingFiles The files.
+ * @returns The files with missing parts.
+ */
+function selectUnfinishedFiles(waitingFiles: readonly WaitingFile[]): readonly WaitingFile[] {
+
+  // Compare both numbers.
+  return waitingFiles.filter((waitingFile) => waitingFile.keptPartCount < waitingFile.partCount);
 }
 
 /**
@@ -224,6 +263,43 @@ export class ContactBook {
 
     // The profile is part of the diary.
     this.replaceState({ ...this.state, profileText, isDiaryOutdated: true });
+  }
+
+  /**
+   * Remembers an own file that has to go to Incordex.
+   *
+   * @param waitingFile The file.
+   * @returns Nothing.
+   */
+  addWaitingFile(waitingFile: WaitingFile): void {
+
+    // The oldest file is the first one.
+    this.replaceState({ ...this.state, waitingFiles: [...this.state.waitingFiles, waitingFile] });
+  }
+
+  /**
+   * Notes how many parts of a file have arrived.
+   *
+   * @param identifier The identifier of the message with the file.
+   * @param keptPartCount The number of parts.
+   * @returns Nothing.
+   */
+  noteFileParts(identifier: string, keptPartCount: number): void {
+
+    // A finished file leaves the list.
+    this.replaceState({ ...this.state, waitingFiles: selectUnfinishedFiles(changePartCount(this.state.waitingFiles, identifier, keptPartCount)) });
+  }
+
+  /**
+   * Forgets a file that cannot be sent.
+   *
+   * @param identifier The identifier of the message with the file.
+   * @returns Nothing.
+   */
+  dropWaitingFile(identifier: string): void {
+
+    // Keep all others.
+    this.replaceState({ ...this.state, waitingFiles: selectOtherFiles(this.state.waitingFiles, identifier) });
   }
 
   /**

@@ -74,6 +74,13 @@ The owner asked for every improvement that the interface needs, and chose to bui
 | First start | Servers with a test of both, then name and password. The key is made without a question |
 | Setup | General, Look, Notifications, Privacy, Servers. Only the servers need "Save" |
 
+## Round 5
+
+| Part | How it works |
+| --- | --- |
+| Photos and files | A message of the kind `file` with name, size and a random secret. The parts lie in the cabinet of the writer under slots that grow out of the secret |
+| Price before sending | The desk asks the node for the price of the bytes, and simulates one drawer for the price of the work |
+
 ## Files
 
 
@@ -85,6 +92,7 @@ The owner asked for every improvement that the interface needs, and chose to bui
 
 - Round 3: `buddy-list-view.ts`, `buddy-groups.ts` and `buddy-line.ts`, `preferences.ts`, `buddy-names.ts`, `idleness.ts` and `badge.ts` in the interface, `groups.ts` in the desk, `attention.rs` in the desktop program
 - Round 4: `chats-window.ts`, `welcome-view.ts`, `problem-box.ts`, `server-form.ts`, `wallpaper-fields.ts`, `look.ts`, `open-chats.ts` and `staying-on.ts` in the interface, `server-test.ts` and `node-test.ts` in the desk packages, `passwords.rs` in the desktop program
+- Round 5: `file-facts.ts` in the messages, `file-keeper.ts` in the desk, `file-reader.ts`, `file-offer.ts` and `file-message.ts` in the interface
 
 ## Checked
 
@@ -96,6 +104,8 @@ Round 3: tests for groups, strangers, old saved lists, nicknames and sorting. Th
 
 Round 4: tests for places, sizes and the server test. The first start, tabs, colors, styles, sizes and the keyboard in the browser, light and dark. In the real Linux program: first start, a taken name, staying signed on with a secret service, start in the tray, tabs, sizes, sticking to the edge. Colors for high contrast were only read, not seen.
 
+Round 5, photos: tests for hostile facts, and a photo and a file with two parts that travel between two people with a real server and a real node. The windows in the browser with choosing, dropping, showing and saving.
+
 ## Open
 
-- Round 5.
+- Chat rooms and languages.

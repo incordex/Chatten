@@ -82,7 +82,7 @@ const FIRST_FACT_KIND = 0xe0;
 const LAST_FACT_KIND = 0xef;
 
 /** The size of a photo. */
-interface PictureSize {
+export interface PictureSize {
 
   /** The width in pixels. */
   readonly width: number;
@@ -137,6 +137,21 @@ function findPictureSize(file: DataView, segmentStart: number): Optional<Picture
 }
 
 /**
+ * Reads the size of a photo from its file.
+ *
+ * @param bytes The bytes.
+ * @returns The size, or an absent value when this is no JPEG file.
+ */
+export function readPhotoSize(bytes: Uint8Array): Optional<PictureSize> {
+
+  // Numbers in the file have the larger byte first.
+  const file = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+  // Other files are not read any further.
+  return bytes.length >= READABLE_BYTE_LENGTH && file.getUint16(FILE_START) === FILE_SIGNATURE ? findPictureSize(file, Uint16Array.BYTES_PER_ELEMENT) : ABSENT;
+}
+
+/**
  * Tells whether bytes are a picture that a window can draw without danger.
  *
  * @param bytes The bytes.
@@ -144,21 +159,11 @@ function findPictureSize(file: DataView, segmentStart: number): Optional<Picture
  */
 export function isBuddyPicture(bytes: Uint8Array): boolean {
 
-  // Look at the bytes without copying them.
-  const file = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // Find out how large the photo would be on a screen.
+  const pictureSize = readPhotoSize(bytes);
 
-  // Refuse everything that is too large or that is not a JPEG file.
-  if (bytes.length > MAXIMUM_PICTURE_BYTE_LENGTH || bytes.length < READABLE_BYTE_LENGTH || file.getUint16(FILE_START) !== FILE_SIGNATURE) {
-
-    // This is no picture.
-    return false;
-  }
-
-  // The first segment follows the signature.
-  const pictureSize = findPictureSize(file, Uint16Array.BYTES_PER_ELEMENT);
-
-  // Every program creates pictures of the same size.
-  return pictureSize.isPresent && pictureSize.value.width === PICTURE_SIDE_LENGTH && pictureSize.value.height === PICTURE_SIDE_LENGTH;
+  // Large files are too slow for IRC, and every other size of the photo is refused.
+  return bytes.length <= MAXIMUM_PICTURE_BYTE_LENGTH && pictureSize.isPresent && pictureSize.value.width === PICTURE_SIDE_LENGTH && pictureSize.value.height === PICTURE_SIDE_LENGTH;
 }
 
 /**

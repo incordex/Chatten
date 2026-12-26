@@ -346,6 +346,54 @@ export interface ShowChatCommand {
   readonly isWanted: boolean;
 }
 
+/** Asks what a file would cost. */
+export interface PriceFileCommand {
+
+  /** Identifies this command. */
+  readonly kind: "price-file";
+
+  /** The size of the file. */
+  readonly byteLength: number;
+}
+
+/** Sends a photo or a file. */
+export interface SendFileCommand {
+
+  /** Identifies this command. */
+  readonly kind: "send-file";
+
+  /** The receiver. */
+  readonly screenName: string;
+
+  /** The words that come with the file. */
+  readonly text: string;
+
+  /** How the words look. */
+  readonly style: TextStyle;
+
+  /** The message that this one answers, or an empty text. */
+  readonly reference: string;
+
+  /** The name of the file. */
+  readonly fileName: string;
+
+  /** The bytes in the base64 alphabet. */
+  readonly content: string;
+}
+
+/** Uses a photo or a file from a chat. */
+export interface UseFileCommand {
+
+  /** Shows the photo in a window, or saves the file in the downloads. */
+  readonly kind: "load-photo" | "save-file";
+
+  /** The chat. */
+  readonly screenName: string;
+
+  /** The identifier of the message. */
+  readonly identifier: string;
+}
+
 /** Every possible command. */
 export type DeskCommand =
   | RefreshCommand
@@ -370,6 +418,9 @@ export type DeskCommand =
   | MarkReadCommand
   | SaveChatCommand
   | OpenLinkCommand
+  | PriceFileCommand
+  | SendFileCommand
+  | UseFileCommand
   | SetAwayCommand
   | SetProfileCommand
   | SetPictureCommand

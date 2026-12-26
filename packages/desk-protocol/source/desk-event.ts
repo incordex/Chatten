@@ -361,5 +361,37 @@ export interface ServersTestedEvent {
   readonly nodeProblem: Problem;
 }
 
+/** Tells what a file costs before it is sent. */
+export interface FilePricedEvent {
+
+  /** Identifies this event. */
+  readonly kind: "file-priced";
+
+  /** The size of the file, which tells different questions apart. */
+  readonly byteLength: number;
+
+  /** The price in coins. It is empty when nobody knows it right now. */
+  readonly priceText: string;
+
+  /** Whether the person has enough coins. */
+  readonly isAffordable: boolean;
+}
+
+/** Carries a photo that a window wants to show. */
+export interface PhotoLoadedEvent {
+
+  /** Identifies this event. */
+  readonly kind: "photo-loaded";
+
+  /** The identifier of the message. */
+  readonly identifier: string;
+
+  /** What came of it. A late photo is still on its way to Incordex. */
+  readonly outcome: "shown" | "late" | "refused";
+
+  /** The address under which a window can draw the photo, or an empty text. */
+  readonly pictureAddress: string;
+}
+
 /** Every possible event. */
-export type DeskEvent = SnapshotEvent | ChatWantedEvent | ServersTestedEvent | BuddyOnlineEvent | ConversationEvent | ChimeEvent | MessageArrivedEvent | RecoveryWordsEvent | NoticeEvent | TypingEvent | PicturesEvent;
+export type DeskEvent = SnapshotEvent | FilePricedEvent | PhotoLoadedEvent | ChatWantedEvent | ServersTestedEvent | BuddyOnlineEvent | ConversationEvent | ChimeEvent | MessageArrivedEvent | RecoveryWordsEvent | NoticeEvent | TypingEvent | PicturesEvent;

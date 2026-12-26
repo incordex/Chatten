@@ -53,3 +53,9 @@ export const FOLD_DRAWING = `<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fil
 
 /** A folder with a plus, for a new group. */
 export const GROUP_DRAWING = `<svg viewBox="0 0 24 24"><path d="M2 7.500A2.500 2.500 0 0 1 4.500 5h4l2.500 2.500h8.500A2.500 2.500 0 0 1 22 10v7.500a2.500 2.500 0 0 1-2.500 2.500h-15A2.500 2.500 0 0 1 2 17.500z" fill="#6d9cff"/><path d="M12 10.500v6M9 13.500h6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>`;
+
+/** A photo with a hill and a sun. */
+export const PHOTO_DRAWING = `<svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3.500" fill="#6d9cff"/><circle cx="8" cy="9.500" r="2.200" fill="#ffc628"/><path d="m2.500 17.500 5-4.500 3.500 3 5-5.500 5.800 6.200A3.500 3.500 0 0 1 18.500 20h-13a3.500 3.500 0 0 1-3-2.500z" fill="#2563eb"/></svg>`;
+
+/** A sheet with a folded corner. */
+export const FILE_DRAWING = `<svg viewBox="0 0 24 24"><path d="M6.500 2H14l6 6v11.500a2.500 2.500 0 0 1-2.500 2.500h-11A2.500 2.500 0 0 1 4 19.500v-15A2.500 2.500 0 0 1 6.500 2z" fill="#6d9cff"/><path d="m14 2 6 6h-4.500A1.500 1.500 0 0 1 14 6.500z" fill="#1742a8"/><path d="M8 13h8M8 17h5" stroke="#fff" stroke-width="1.900" stroke-linecap="round"/></svg>`;

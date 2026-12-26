@@ -5,12 +5,31 @@
 // The parts of an account.
 import { type AccountFiles, NO_BLOCK, NO_GROUP } from "@chatten/account-store";
 import { ArchiveClient, NodeConnection, parseCoins } from "@chatten/archive";
-import type { BuddyChange, Chime, SelfView, ServerSettings, TextValues } from "@chatten/desk-protocol";
+import type { BuddyChange, Chime, SelfView, SendFileCommand, ServerSettings, TextValues } from "@chatten/desk-protocol";
 import { deriveIdentity, encodeRecoveryWords, type Identity } from "@chatten/identity";
 import { normalizeScreenName } from "@chatten/irc-client";
-import { type ChatMessage, createChatMessage, decodePicture, isBuddyPicture, MAXIMUM_TEXT_LENGTH, NO_PICTURE, ORDINARY_PARTS, PLAIN_STYLE, type TextStyle } from "@chatten/messages";
+import {
+  type ChatMessage,
+  cleanFileName,
+  countFileParts,
+  createChatMessage,
+  createFileSecret,
+  decodePicture,
+  encodeFileFacts,
+  type FileFacts,
+  isBuddyPicture,
+  MAXIMUM_FILE_BYTE_LENGTH,
+  MAXIMUM_TEXT_LENGTH,
+  NO_PICTURE,
+  ORDINARY_PARTS,
+  PLAIN_STYLE,
+  readFileFacts,
+  readShowableSize,
+  type TextStyle,
+} from "@chatten/messages";
 import { MAXIMUM_STATUS_TEXT_LENGTH } from "@chatten/whisper";
-import { ABSENT } from "@incordex/primitives";
+import { ABSENT, createPresent, findFirst, type Optional } from "@incordex/primitives";
+import { FileKeeper } from "./file-keeper.ts";
 import { cleanGroupName, type GroupChange, listGroupNames } from "./groups.ts";
 import { ContactBook } from "./contact-book.ts";
 import { Courier, type NoticeSender } from "./courier.ts";
@@ -66,6 +85,16 @@ export interface AccountHost {
   readonly handleTyping: (accountName: string, isTyping: boolean) => void;
 }
 
+/** A file that was found. */
+export interface FoundFile {
+
+  /** What the message says about it. */
+  readonly facts: FileFacts;
+
+  /** The bytes. */
+  readonly fileBytes: Uint8Array;
+}
+
 /** One open account. */
 export class OpenAccount {
 
@@ -80,6 +109,9 @@ export class OpenAccount {
 
   /** Carries pages to Incordex and back. */
   readonly postman: Postman;
+
+  /** Keeps photos and files. */
+  private readonly fileKeeper: FileKeeper;
 
   /** Works with cabinets. */
   readonly archiveClient: ArchiveClient;
@@ -137,9 +169,13 @@ export class OpenAccount {
     // Prepare the way to Incordex.
     this.archiveClient = new ArchiveClient(this.identity, new NodeConnection({ host: settings.nodeHost, port: settings.nodePort }));
 
+    // Photos and files take another way than words.
+    this.fileKeeper = new FileKeeper(files, this.archiveClient);
+
     // A computer without contacts gets everything from Incordex first.
     this.postman = new Postman(this.identity, this.archiveClient, this.contactBook, state.contacts.length === EMPTY_LENGTH, {
       ...host,
+      readOwnFile: ({ identifier, secret }) => this.fileKeeper.readCopy(identifier, secret),
       handleNewMessages: (name, newMessages) => this.courier.processNewMessages(normalizeScreenName(name), newMessages),
     });
   }
@@ -325,6 +361,88 @@ export class OpenAccount {
 
     // Play the sound of a sent message.
     this.host.handleChime("message-out");
+  }
+
+  /**
+   * Sends a photo or a file.
+   *
+   * @param screenName The receiver.
+   * @param command The words and the file.
+   * @returns Nothing.
+   */
+  sendFile(screenName: string, command: Pick<SendFileCommand, "text" | "style" | "reference" | "fileName" | "content">): void {
+
+    // The window sends only what fits, but nobody has to rely on that.
+    const fileBytes = decodePicture(command.content);
+
+    // An empty file would never arrive.
+    if (fileBytes.length === EMPTY_LENGTH || fileBytes.length > MAXIMUM_FILE_BYTE_LENGTH) {
+
+      // Explain it.
+      this.host.handleNotice("A file can have up to 4 MB, and it must not be empty.", {});
+
+      // Send nothing.
+      return;
+    }
+
+    // Every file has a key of its own.
+    const secret = createFileSecret();
+
+    // Photos have a size.
+    const { width, height } = readShowableSize(fileBytes);
+
+    // Describe the file.
+    const facts = { name: cleanFileName(command.fileName), byteLength: fileBytes.length, secret, isPhoto: width > EMPTY_LENGTH, width, height };
+
+    // The message carries the key.
+    const message = createChatMessage(command.text.slice(FIRST_POSITION, MAXIMUM_TEXT_LENGTH), command.style, { kind: "file", reference: command.reference, details: encodeFileFacts(facts) });
+
+    // The copy has to be there before the postman looks for it.
+    this.fileKeeper.keepCopy(message.identifier, secret, fileBytes);
+
+    // The postman takes one part after the other.
+    this.contactBook.addWaitingFile({ identifier: message.identifier, secret, partCount: countFileParts(fileBytes.length), keptPartCount: EMPTY_LENGTH });
+
+    // The words arrive at once.
+    this.deliverMessage(screenName, message);
+
+    // Make the well-known sound.
+    this.host.handleChime("message-out");
+  }
+
+  /**
+   * Finds a photo or a file from a chat.
+   *
+   * @param screenName The buddy.
+   * @param identifier The identifier of the message.
+   * @returns A promise of the facts and the bytes, or of an absent value when the file is not there yet.
+   */
+  async findFile(screenName: string, identifier: string): Promise<Optional<FoundFile>> {
+
+    // Find the chat.
+    const contact = this.contactBook.findContact(screenName);
+
+    // Find the message.
+    const storedMessage = contact.isPresent ? findFirst(contact.value.messages, (candidate) => candidate.message.identifier === identifier) : ABSENT;
+
+    // Both are there, because the window shows the message.
+    if (!contact.isPresent || !storedMessage.isPresent) {
+
+      // Nobody else asks.
+      return ABSENT;
+    }
+
+    // Read what the message says.
+    const facts = readFileFacts(storedMessage.value.message);
+
+    // Files lie in the cabinet of the writer.
+    const writerCard = storedMessage.value.isOwn ? createPresent(this.identity.keyCard) : contact.value.card;
+
+    // Load the file.
+    const fileBytes = facts.isPresent && writerCard.isPresent ? await this.fileKeeper.findFile(identifier, facts.value, writerCard.value) : ABSENT;
+
+    // Return both together.
+    return facts.isPresent && fileBytes.isPresent ? createPresent({ facts: facts.value, fileBytes: fileBytes.value }) : ABSENT;
   }
 
   /**

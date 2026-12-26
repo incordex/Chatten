@@ -25,6 +25,9 @@ const DIARY_SALT = convertTextToBytes("chatten/diary/1");
 /** Separates the keys of the own pictures from all other keys. */
 const PICTURE_SALT = convertTextToBytes("chatten/picture/1");
 
+/** Separates photos and files from everything else. */
+const FILE_SALT = convertTextToBytes("chatten/file/1");
+
 /** The purpose of the key that seals content. */
 const CONTENT_PURPOSE = convertTextToBytes("content");
 
@@ -108,6 +111,18 @@ export function derivePictureKeys(identity: Identity): LaneKeys {
 
   // The same secret with another purpose gives independent keys.
   return splitSecret(identity.diaryKey, PICTURE_SALT);
+}
+
+/**
+ * Derives the keys for the parts of one file. Whoever gets the message with the secret can read the file, and nothing else.
+ *
+ * @param secret The random secret of the file.
+ * @returns The keys.
+ */
+export function deriveFileKeys(secret: Uint8Array): LaneKeys {
+
+  // Every file has its own secret.
+  return splitSecret(secret, FILE_SALT);
 }
 
 /**
