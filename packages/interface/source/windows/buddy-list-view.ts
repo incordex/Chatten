@@ -5,7 +5,7 @@
 // The controls, the drawings and the state.
 import type { ArchiveView, BuddyView, DeskSnapshot } from "@chatten/desk-protocol";
 import { createBanner, createPictureButton } from "../components/controls.ts";
-import { ADD_DRAWING, AWAY_DRAWING, DELETE_DRAWING, INFO_DRAWING, MESSAGE_DRAWING, POSTAGE_DRAWING } from "../components/drawings.ts";
+import { ADD_DRAWING, AWAY_DRAWING, DELETE_DRAWING, FOLD_DRAWING, INFO_DRAWING, MESSAGE_DRAWING, POSTAGE_DRAWING } from "../components/drawings.ts";
 import { createMenuBar } from "../components/menu-bar.ts";
 import { createButton, createDrawing, createElement } from "../foundation/elements.ts";
 import type { WindowContext } from "../foundation/window-context.ts";
@@ -530,7 +530,10 @@ class BuddyList {
     const isFolded = this.foldedGroups.has(group.name);
 
     // A click on the name folds the group.
-    const groupLabel = createButton({ className: "group-label", text: `${isFolded ? "▸" : "▾"} ${group.name} ${group.countText}`, attributes: { "aria-expanded": String(!isFolded) } }, () => this.toggleGroup(group.name));
+    const groupLabel = createButton({ className: "group-label", attributes: { "aria-expanded": String(!isFolded) } }, () => this.toggleGroup(group.name), [
+      createDrawing(FOLD_DRAWING, "fold-picture"),
+      createElement("span", { text: `${group.name} ${group.countText}` }),
+    ]);
 
     // Combine the name with the buddies.
     return createElement("div", { className: "buddy-group", attributes: { role: "group", "data-group": group.name } }, [groupLabel, ...(isFolded ? [] : this.createBuddyElements(group.buddies))]);

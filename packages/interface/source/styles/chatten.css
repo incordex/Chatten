@@ -8,16 +8,16 @@
   --line-strong: #b3bccb;
   --dark: #1c2330;
   --quiet: #566072;
-  --title-start: #14348f;
-  --title-end: #2f7de1;
-  --selection: #2563d9;
+  --title-start: #1b4fcf;
+  --title-end: #2f74f2;
+  --selection: #2563eb;
   --hover: #dde6f5;
   --pressed-face: #ccdaf1;
   --link: #1d55c4;
   --own-name: #c9252d;
   --buddy-name: #1d4fd0;
-  --sun: #ffd21f;
-  --ink: #1b2a6b;
+  --sun: #ffc628;
+  --ink: #16244f;
   --round: 6px;
   --small-round: 4px;
   --edge: inset 0 0 0 1px var(--line);
@@ -82,11 +82,11 @@ button, summary, .buddy, .tab, .text-field, .text-area, .message-input { transit
 
 /* The banner. */
 
-.banner { align-items: flex-end; background: radial-gradient(circle at 24% 120%, #fff7c2 0, #ffe25e 22%, transparent 46%), linear-gradient(180deg, #14348f, #3f86e0 70%, #8cc4ff); border-radius: var(--round); display: flex; flex: none; gap: 4px; height: 64px; overflow: hidden; padding: 0 8px 4px 12px; }
+.banner { align-items: flex-end; background: radial-gradient(circle at 17% 105%, #4d86f7 0 56px, transparent 57px), radial-gradient(circle at 96% -10%, #3f7bf3 0 48px, transparent 49px), #2563eb; border-radius: var(--round); display: flex; flex: none; gap: 4px; height: 64px; overflow: hidden; padding: 0 8px 4px 12px; }
 
 .banner-kitten { height: 52px; width: 52px; }
 
-.banner-name { color: var(--light); font: italic 800 26px/1 "Trebuchet MS", "Segoe UI", Verdana, sans-serif; letter-spacing: -1px; padding-bottom: 12px; text-shadow: 0 1px 3px rgb(20 40 110 / 55%); }
+.banner-name { color: var(--light); font: italic 800 26px/1 "Trebuchet MS", "Segoe UI", Verdana, sans-serif; letter-spacing: -1px; padding-bottom: 12px; }
 
 /* Fields and buttons. */
 
@@ -216,7 +216,11 @@ button, summary, .buddy, .tab, .text-field, .text-area, .message-input { transit
 
 .buddy-tree { background: var(--light); border-radius: var(--round); box-shadow: var(--edge); flex: 1; min-height: 60px; overflow: auto; padding: 7px 5px; }
 
-.group-label { background: none; border: 0; border-radius: var(--small-round); display: block; font-weight: 600; padding: 3px 4px; text-align: left; width: 100%; }
+.group-label { align-items: center; background: none; border: 0; border-radius: var(--small-round); display: flex; gap: 4px; font-weight: 600; padding: 3px 4px; text-align: left; width: 100%; }
+
+.fold-picture { height: 12px; transition: transform 120ms; width: 12px; }
+
+.group-label[aria-expanded="false"] .fold-picture { transform: rotate(-90deg); }
 
 .group-label:hover, .buddy:hover { background: var(--hover); }
 
@@ -268,13 +272,13 @@ button, summary, .buddy, .tab, .text-field, .text-area, .message-input { transit
 
 .place-posted { background: linear-gradient(135deg, var(--sun) 50%, transparent 50%); }
 
-.place-permanent { background: var(--sun); border-color: #a67c00; }
+.place-permanent { background: var(--sun); border-color: #e0a100; }
 
 .smiley { height: 18px; margin: -3px 1px 0; width: 18px; }
 
 .format-bar { align-items: center; display: flex; flex: none; gap: 2px; }
 
-.format-button { align-items: center; background: none; border: 0; border-radius: var(--small-round); cursor: default; display: flex; font: 14px/1 Georgia, "Times New Roman", serif; height: 25px; justify-content: center; list-style: none; min-width: 27px; padding: 0 4px; }
+.format-button { align-items: center; background: none; border: 0; border-radius: var(--small-round); cursor: default; display: flex; font: 14px/1 var(--text-font); height: 25px; justify-content: center; list-style: none; min-width: 27px; padding: 0 4px; }
 
 .format-button::-webkit-details-marker { display: none; }
 
