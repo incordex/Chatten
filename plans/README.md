@@ -17,6 +17,7 @@ How each part is built, and what is still open. A plan describes what really exi
 | [Buddy pictures](buddy-pictures.md) | Round pictures of people |
 | [Sixty interface improvements](interface-improvements.md) | What the interface gets, in five rounds |
 | [Staying connected](staying-connected.md) | On the IRC server for as long as Chatten is online |
+| [Node settings](node-settings.md) | The Lite Client that keeps the data of buddies |
 
 ```md
 # <Part>

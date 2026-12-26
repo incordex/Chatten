@@ -265,6 +265,9 @@ export class Postman {
   /** Whether the lanes have to be read even without a new block. */
   private isReadingDue = true;
 
+  /** Whether the node did not answer in the last round. */
+  private hasFailed = false;
+
   /** Whether the chain of the node was recognized since the start. */
   private isChainKnown = false;
 
@@ -386,6 +389,16 @@ export class Postman {
    */
   private async runRound(): Promise<void> {
 
+    // Only the node that got the last transaction knows that it is waiting.
+    if (this.hasFailed || !this.shipment.isPresent) {
+
+      // Another node may be better by now.
+      this.client.chooseNode(this.view.blockHeight, this.hasFailed);
+    }
+
+    // Hope for the best.
+    this.hasFailed = false;
+
     // A missing node must not stop the program.
     try {
 
@@ -399,6 +412,9 @@ export class Postman {
         // Do not hide it.
         throw failure;
       }
+
+      // Another node may answer.
+      this.hasFailed = failure.kind === "unreachable";
 
       // Note the problem.
       this.noteFailure(failure);

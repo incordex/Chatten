@@ -66,6 +66,7 @@ Chatten looks for an IRC server on `127.0.0.1:6667` and for an Incordex node on 
 
 - **IRC server:** it needs accounts (SASL), `account-tag`, and for "Get a Screen Name" also `draft/account-registration`. Ergo has all of them. Every server that is not on your own computer must offer TLS.
 - **Incordex node:** follow the README of Incordex. To earn postage, start the node with `--mine` and the address from the postage window. The interface of the node has no password, so keep it on your own computer.
+- **Your own small node:** the icon at the bottom right of the buddy list opens its settings. Switched on, Chatten checks every block itself and keeps what your buddies have saved. It needs a full node that was started with `--light`.
 
 ## The packages
 
@@ -84,6 +85,7 @@ Chatten looks for an IRC server on `127.0.0.1:6667` and for an Incordex node on 
 | `messages` | The format of messages and pages |
 | `account-store` | The files on your disk |
 | `foundation` | Small helpers |
+| `node-keeper` | Runs the Lite Client of Incordex in the background |
 | `test-world` | A real IRC server and a real node for tests and the playground |
 
 On Linux, the tray needs `libayatana-appindicator3`. On Windows, notifications need the installer.

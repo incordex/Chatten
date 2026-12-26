@@ -13,6 +13,7 @@
     "@chatten/identity": "workspace:*",
     "@chatten/irc-client": "workspace:*",
     "@chatten/messages": "workspace:*",
+    "@chatten/node-keeper": "workspace:*",
     "@chatten/sealing": "workspace:*",
     "@chatten/whisper": "workspace:*",
     "@incordex/wallet": "workspace:*"

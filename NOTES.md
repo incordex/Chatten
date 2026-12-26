@@ -53,6 +53,11 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - **The state knows its chain.** `chainIdentifier` is the first mined block. Another one makes `startOnNewChain` forget all page counts. New counts of pages belong there too.
 - **A program without `ERGO_PATH` looks tested, but is not.** The most important tests are skipped then.
 
+- **The desk program has a second job.** With the word `node` it is only the Lite Client. `NodeKeeper` in `packages/node-keeper` starts it, watches it and ends it by closing its input. The node belongs to the computer: `node-settings.json` and `node-people.json` are outside of the accounts.
+- **`listNodePeople` decides whose data is held.** Only people with a group and a key card, never rooms, strangers or blocked people. The own node learns wallet addresses and no names.
+- **The node is chosen once for each round of the postman.** While a transaction waits for its block, the node stays the same, because only that one knows about it. See `chooseNode` in `node-connection.ts`.
+- **Say that the own node checks blocks,** and not that it checks everything. It does not check payments. And do not promise rewards before Incordex pays them.
+- **`@types/node` stays at the version of Incordex,** otherwise its code does not pass the type check.
 - **Incordex is pinned.** `tools/setup/setup.ts` names the commit. A newer one can bring a new chain, and then all addresses and saved chats of tests are gone. Run the whole check after moving it.
 - **Incordex has two coins.** Fees need ICDx, so gifts and beacons are ICDx. Add both up for the balance, because the chain exchanges them.
 
@@ -64,4 +69,5 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 
 - Run the installer on Windows, and look at the tray and the notifications there.
 - Use one name on two computers at the same time.
+- Show rewards on the page of the own node, once Incordex pays for checking blocks.
 - Sign the programs, so that Windows does not warn people.

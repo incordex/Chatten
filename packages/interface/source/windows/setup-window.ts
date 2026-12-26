@@ -7,8 +7,10 @@ import type { ConnectionView, ServerSettings, ServersTestedEvent } from "@chatte
 import { findFirst } from "@incordex/primitives";
 import { showToast } from "../components/boxes.ts";
 import { createConnectionReport } from "../components/connection-status.ts";
+import { type Choice, createChoiceRow, createSwitchChoices } from "../components/choice-row.ts";
 import { createButtonRow, createTextButton } from "../components/controls.ts";
 import { createServerForm, type ServerForm } from "../components/server-form.ts";
+import { NODE_PAGE_NAME } from "../components/node-status.ts";
 import { createWindowFrame } from "../components/window-frame.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
 import { ALL_LANGUAGES, LANGUAGE_NAMES, translate } from "../foundation/language.ts";
@@ -16,6 +18,7 @@ import { accentColor, automaticAway, changeSwitch, chatWindows, colorSet, emptyG
 import { endStaying } from "../foundation/staying-on.ts";
 import { changeTheme, readThemeChoice, type ThemeChoice } from "../foundation/theme.ts";
 import type { OpenWindow, WindowContext } from "../foundation/window-context.ts";
+import { NodePage } from "./node-page.ts";
 import { readLastScreenName } from "./sign-on-view.ts";
 
 /** The main colors with their names. */
@@ -29,7 +32,7 @@ const ACCENTS = [
 ] as const;
 
 /** The name of a page of the settings. */
-type SectionName = "general" | "look" | "notifications" | "privacy" | "connection" | "servers";
+type SectionName = "general" | "look" | "notifications" | "privacy" | "connection" | "node" | "servers";
 
 /** A page of the settings. */
 interface Section {
@@ -42,79 +45,6 @@ interface Section {
 
   /** Draws the page. */
   readonly createContent: (settings: ServerSettings) => readonly Node[];
-}
-
-/** One choice of a setting. */
-interface Choice<Value extends string> {
-
-  /** The value. */
-  readonly value: Value;
-
-  /** The word on the button. */
-  readonly label: string;
-}
-
-/**
- * Creates a row with a few choices, of which one is pressed.
- *
- * @param identifier The name of the setting.
- * @param label What the setting is about.
- * @param choices The choices.
- * @param readValue Reads the present choice.
- * @param changeValue Changes it.
- * @returns The row.
- */
-export function createChoiceRow<Value extends string>(identifier: string, label: string, choices: readonly Choice<Value>[], readValue: () => Value, changeValue: (value: Value) => void): HTMLElement {
-
-  // The buttons belong together.
-  const choiceElement = createElement("div", { className: "choice", attributes: { role: "group", "aria-label": label, "data-setting": identifier } });
-
-  /**
-   * Draws the button of one choice.
-   *
-   * @param choice The choice.
-   * @returns The button.
-   */
-  function createChoiceButton(choice: Choice<Value>): HTMLElement {
-
-    // The present choice is pressed.
-    return createButton({ className: "choice-button", text: choice.label, attributes: { "data-choice": choice.value, "aria-pressed": String(readValue() === choice.value) } }, () => {
-
-      // It counts at once.
-      changeValue(choice.value);
-
-      // Show it.
-      markChoice();
-    });
-  }
-
-  /**
-   * Presses the button of the present choice.
-   *
-   * @returns Nothing.
-   */
-  function markChoice(): void {
-
-    // The buttons stay, so that the keyboard keeps its place.
-    choiceElement.querySelectorAll("button").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset["choice"] === readValue())));
-  }
-
-  /**
-   * Draws the buttons of all choices.
-   *
-   * @returns Nothing.
-   */
-  function drawChoices(): void {
-
-    // Choices stay in their order.
-    choiceElement.append(...choices.map(createChoiceButton));
-  }
-
-  // Draw all choices.
-  drawChoices();
-
-  // The label stands on the left.
-  return createElement("div", { className: "choice-row" }, [createElement("span", { text: label }), choiceElement]);
 }
 
 /**
@@ -130,20 +60,6 @@ function createPreferenceRow<Value extends string>(identifier: string, label: st
 
   // The setting knows how to read and to change itself.
   return createChoiceRow<Value>(identifier, label, choices, preference.read, preference.change);
-}
-
-/**
- * Lists the two sides of a switch.
- *
- * @returns The choices.
- */
-function createSwitchChoices(): readonly Choice<"on" | "off">[] {
-
-  // The words are the same everywhere.
-  return [
-    { value: "on", label: translate("On") },
-    { value: "off", label: translate("Off") },
-  ];
 }
 
 /**
@@ -495,6 +411,7 @@ export function openSetupWindow(context: WindowContext): OpenWindow {
     { name: "notifications", label: translate("Notifications"), createContent: createNotificationSection },
     { name: "privacy", label: translate("Privacy"), createContent: createPrivacySection },
     { name: "connection", label: translate("Connection"), createContent: () => [connectionReport] },
+    { name: "node", label: translate("Node"), createContent: () => nodePage.content },
     { name: "servers", label: translate("Servers"), createContent: (settings) => showServers(settings) },
   ];
 
@@ -559,6 +476,9 @@ export function openSetupWindow(context: WindowContext): OpenWindow {
 
   // The report about the connection has a page of its own.
   const connectionReport = createElement("section", { className: "group-box connection-report", identifier: "connection-report" });
+
+  // The page about the own node shows every change at once.
+  const nodePage = new NodePage(context);
 
   // The fields of the servers, when their page is open. The list has at most one element.
   let serverForms: readonly ServerForm[] = [];
@@ -638,6 +558,9 @@ export function openSetupWindow(context: WindowContext): OpenWindow {
 
         // Show it.
         showConnection(event.snapshot.connection);
+
+        // The own node changes all the time.
+        nodePage.update(event.snapshot.node);
       }
 
       // Everything else is not important here.
@@ -659,8 +582,8 @@ export function openSetupWindow(context: WindowContext): OpenWindow {
         createButtonRow([createTextButton("close-setup-button", translate("Close"), context.closeWindow)]),
       ]);
 
-      // Before the sign-on, people come for the servers.
-      const firstSection = findFirst(sections, (section) => section.name === (event.snapshot.phase === "signed-off" ? "servers" : "general"));
+      // The icon in the buddy list names its page. Before the sign-on, people come for the servers.
+      const firstSection = findFirst(sections, (section) => section.name === (context.screenName === NODE_PAGE_NAME ? "node" : event.snapshot.phase === "signed-off" ? "servers" : "general"));
 
       // Both pages exist.
       if (firstSection.isPresent) {

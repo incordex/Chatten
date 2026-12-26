@@ -8,9 +8,10 @@ import { isScreenName } from "@chatten/foundation";
 import { askFirst, askTexts, showToast } from "../components/boxes.ts";
 import { createBuddyLine, describeSecondLine } from "../components/buddy-line.ts";
 import { ConnectionLine } from "../components/connection-status.ts";
+import { chooseNodeColor, describeNode, NODE_PAGE_NAME } from "../components/node-status.ts";
 import { attachContextMenu, openContextMenu } from "../components/context-menu.ts";
 import { createBanner, createParagraph, createPictureButton, createTextButton } from "../components/controls.ts";
-import { ADD_DRAWING, AWAY_DRAWING, DELETE_DRAWING, FOLD_DRAWING, GROUP_DRAWING, INFO_DRAWING, KEY_DRAWING, MESSAGE_DRAWING, POSTAGE_DRAWING, ROOM_DRAWING } from "../components/drawings.ts";
+import { ADD_DRAWING, AWAY_DRAWING, DELETE_DRAWING, FOLD_DRAWING, GROUP_DRAWING, INFO_DRAWING, KEY_DRAWING, MESSAGE_DRAWING, NODE_DRAWING, POSTAGE_DRAWING, ROOM_DRAWING } from "../components/drawings.ts";
 import { nameBuddy } from "../foundation/buddy-names.ts";
 import { askLeaving } from "./room-window.ts";
 import { createCheckEntry, createEntry, findFocusedPosition, type MenuEntry, separateEntry } from "../components/menu-list.ts";
@@ -206,6 +207,12 @@ class BuddyList {
   /** The line about Incordex. */
   private readonly archiveElement = createElement("span", { identifier: "archive-text" });
 
+  /** Opens the settings of the own node. Its dot shows how the node is. */
+  private readonly nodeButton = createButton({ className: "node-button", identifier: "node-button" }, () => this.open("setup", NODE_PAGE_NAME), [
+    createDrawing(NODE_DRAWING, "node-picture"),
+    createElement("span", { className: "node-dot", identifier: "node-dot" }),
+  ]);
+
   /** The line about the own status. */
   private readonly ownStatusElement = createElement("span", { className: "own-status", identifier: "own-status" });
 
@@ -284,9 +291,12 @@ class BuddyList {
       this.listElement,
       this.emptyPlace,
       this.toolbarElement,
-      createButton({ className: "status-bar", identifier: "archive-bar", hint: translate("Your chats on Incordex") }, () => this.open(this.snapshot.archive.state === "needs-postage" ? "saving" : "postage", NOBODY), [
-        createDrawing(POSTAGE_DRAWING, "status-picture"),
-        this.archiveElement,
+      createElement("div", { className: "bottom-bar", identifier: "bottom-bar" }, [
+        createButton({ className: "status-bar", identifier: "archive-bar", hint: translate("Your chats on Incordex") }, () => this.open(this.snapshot.archive.state === "needs-postage" ? "saving" : "postage", NOBODY), [
+          createDrawing(POSTAGE_DRAWING, "status-picture"),
+          this.archiveElement,
+        ]),
+        this.nodeButton,
       ]),
     ];
   }
@@ -322,6 +332,15 @@ class BuddyList {
 
     // Describe Incordex.
     this.archiveElement.textContent = describeArchive(snapshot.archive);
+
+    // Show how the own node is.
+    this.nodeButton.dataset["color"] = chooseNodeColor(snapshot.node);
+
+    // The color alone does not reach everybody.
+    this.nodeButton.title = translate("Own node: {state}", { state: describeNode(snapshot.node) });
+
+    // Screen readers get the same words.
+    this.nodeButton.setAttribute("aria-label", this.nodeButton.title);
 
     // Say when the server is away.
     this.connectionLine.update(snapshot.connection);

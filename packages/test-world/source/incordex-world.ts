@@ -5,9 +5,11 @@
 // The node consists of the modules of Incordex.
 import { DEVELOPMENT_NETWORK_PARAMETERS } from "@incordex/chain";
 import { TypeScriptContractEngine } from "@incordex/contract-engine";
+import { DEFAULT_LIGHT_SERVER_LIMITS, LightServer } from "@incordex/light-server";
 import { DEFAULT_NETWORK_LIMITS, PeerNetwork } from "@incordex/networking";
 import { createDefaultDependencies, IncordexNode } from "@incordex/node";
 import { openNodeInterface } from "@incordex/node-interface";
+import { generateNodeIdentity } from "@incordex/secure-transport";
 import { MemoryBlockStore } from "@incordex/storage";
 import { decodeAddress } from "@incordex/wallet";
 
@@ -27,13 +29,16 @@ const MAXIMUM_ATTEMPT_COUNT = 100_000;
 const NO_ADDRESS = "";
 
 /** Two networks almost never choose the same of so many seconds. */
-const LONGEST_HEAD_START_IN_SECONDS = 1_000_000;
+const LONGEST_HEAD_START_IN_SECONDS = 100_000;
 
 /** A running node. */
 export interface IncordexWorld {
 
   /** The port for wallets. */
   readonly port: number;
+
+  /** The port for light clients. */
+  readonly lightPort: number;
 
   /** Decides who receives the rewards. Without an address, no blocks are mined. */
   readonly mineFor: (address: string) => void;
@@ -85,6 +90,12 @@ export async function startIncordexWorld(): Promise<IncordexWorld> {
   // Open the port.
   const listener = await openNodeInterface({ host: LOCAL_HOST, port: ANY_PORT }, { node, network, contractEngine });
 
+  // Light clients get proofs in place of the whole chain.
+  const lightServer = new LightServer({ node, network, contractEngine }, { ...DEFAULT_LIGHT_SERVER_LIMITS, identity: generateNodeIdentity(), report: () => {} });
+
+  // Open their port too.
+  const lightPort = await lightServer.listen({ host: LOCAL_HOST, port: ANY_PORT });
+
   // Wait for an address before mining.
   let miningAddress = NO_ADDRESS;
 
@@ -102,6 +113,7 @@ export async function startIncordexWorld(): Promise<IncordexWorld> {
   // Hand out only what others need.
   return {
     port: listener.port,
+    lightPort,
     mineFor: (address) => {
 
       // The next block belongs to this address.
@@ -114,6 +126,9 @@ export async function startIncordexWorld(): Promise<IncordexWorld> {
 
       // Close the port.
       listener.close();
+
+      // Close the other one.
+      lightServer.close();
     },
   };
 }

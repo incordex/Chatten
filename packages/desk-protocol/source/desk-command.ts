@@ -4,6 +4,7 @@
 
 // Messages have a look.
 import type { TextStyle } from "@chatten/messages";
+import type { ChangeNodeSettingsCommand, DeleteNodeDataCommand } from "./node-view.ts";
 
 /** Where the servers are. */
 export interface ServerSettings {
@@ -482,6 +483,8 @@ export type DeskCommand =
   | SignOffCommand
   | ConnectNowCommand
   | ChangeSettingsCommand
+  | ChangeNodeSettingsCommand
+  | DeleteNodeDataCommand
   | ShowChatCommand
   | AddBuddyCommand
   | PersonCommand

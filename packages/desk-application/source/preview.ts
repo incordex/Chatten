@@ -5,11 +5,13 @@
  */
 
 // The desk and the pages.
-import { Desk } from "@chatten/desk";
+import { Desk, STANDARD_DESK_RHYTHM } from "@chatten/desk";
 import type { AddressedCommand } from "@chatten/desk-protocol";
 import windowPage from "@chatten/interface/index.html";
 import desktopPage from "@chatten/interface/preview.html";
+import { createPresent } from "@incordex/primitives";
 import { readDataDirectory } from "./data-directory.ts";
+import { createNodeProgram } from "./second-job.ts";
 
 /** The computer on which everything runs. */
 const LOCAL_HOST = "127.0.0.1";
@@ -73,11 +75,20 @@ const server = Bun.serve({
 });
 
 /** Everything behind the windows. */
-const desk = new Desk(readDataDirectory(), (event) => {
+const desk = new Desk(
+  readDataDirectory(),
+  (event) => {
 
-  // Every window gets every event.
-  server.publish(WINDOW_TOPIC, JSON.stringify(event));
-});
+    // Every window gets every event.
+    server.publish(WINDOW_TOPIC, JSON.stringify(event));
+  },
+  STANDARD_DESK_RHYTHM,
+  () => {
+
+    // Nobody starts the preview again after a crash.
+  },
+  createPresent(createNodeProgram()),
+);
 
 // Tell the developer where to look.
 console.log(`Chatten preview: http://${LOCAL_HOST}:${port}`);
