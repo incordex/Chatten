@@ -3,10 +3,10 @@
  */
 
 // The parts of an account.
-import { type AccountFiles, NO_BLOCK, NO_GROUP } from "@chatten/account-store";
+import { type AccountFiles, NO_BLOCK, NO_GROUP, NO_WRITER, type StoredContact } from "@chatten/account-store";
 import { ArchiveClient, NodeConnection, parseCoins } from "@chatten/archive";
 import type { BuddyChange, Chime, SelfView, SendFileCommand, ServerSettings, TextValues } from "@chatten/desk-protocol";
-import { deriveIdentity, encodeRecoveryWords, type Identity } from "@chatten/identity";
+import { deriveIdentity, encodeRecoveryWords, type Identity, type KeyCard } from "@chatten/identity";
 import { normalizeScreenName } from "@chatten/irc-client";
 import {
   type ChatMessage,
@@ -35,6 +35,8 @@ import { ContactBook } from "./contact-book.ts";
 import { Courier, type NoticeSender } from "./courier.ts";
 import { computePictureName } from "./picture-name.ts";
 import { Postman } from "./postman.ts";
+import { RoomKeeper } from "./room-keeper.ts";
+import { findSeat, listNeighbours } from "./rooms.ts";
 
 /** Changes are written together after this pause. */
 const SAVING_PAUSE_IN_MILLISECONDS = 500;
@@ -95,6 +97,58 @@ export interface FoundFile {
   readonly fileBytes: Uint8Array;
 }
 
+/**
+ * Finds the key card of somebody who wrote a message.
+ *
+ * @param contact The chat.
+ * @param writerName The writer in a chat room, or an empty text.
+ * @returns The card, or an absent value.
+ */
+function findWriterCard(contact: StoredContact, writerName: string): Optional<KeyCard> {
+
+  // Look for the seat.
+  const seat = contact.room.isPresent ? findSeat(contact.room.value.seats, writerName) : ABSENT;
+
+  // In a chat of two, there is only one other writer.
+  return seat.isPresent ? createPresent(seat.value.card) : contact.card;
+}
+
+/**
+ * Leaves out the rooms.
+ *
+ * @param contacts The buddies and the rooms.
+ * @returns The people.
+ */
+function listPeople(contacts: readonly StoredContact[]): readonly StoredContact[] {
+
+  // The server knows nothing about rooms.
+  return contacts.filter((contact) => !contact.room.isPresent);
+}
+
+/**
+ * Brings names into the form of the server.
+ *
+ * @param people People with names.
+ * @returns The names in lower case.
+ */
+function normalizeNames(people: readonly Pick<StoredContact, "screenName">[]): readonly string[] {
+
+  // Capital letters make no difference.
+  return people.map((person) => normalizeScreenName(person.screenName));
+}
+
+/**
+ * Lists everybody whom the server should watch.
+ *
+ * @param contacts The buddies and the rooms.
+ * @returns The names in lower case. They can repeat.
+ */
+function listWatchedNames(contacts: readonly StoredContact[]): readonly string[] {
+
+  // A room is no person, but people sit in it.
+  return normalizeNames([...listPeople(contacts), ...listNeighbours(contacts)]);
+}
+
 /** One open account. */
 export class OpenAccount {
 
@@ -109,6 +163,9 @@ export class OpenAccount {
 
   /** Carries pages to Incordex and back. */
   readonly postman: Postman;
+
+  /** Opens chat rooms and keeps them. */
+  readonly roomKeeper: RoomKeeper;
 
   /** Keeps photos and files. */
   private readonly fileKeeper: FileKeeper;
@@ -127,6 +184,9 @@ export class OpenAccount {
 
   /** The desk. */
   private readonly host: AccountHost;
+
+  /** Everybody whom the server watches. */
+  private readonly watchedNames = new Set<string>();
 
   /** The timer of the next saving. */
   private readonly savingTimers = new Set<NodeJS.Timeout>();
@@ -161,10 +221,13 @@ export class OpenAccount {
     const state = files.readState(this.identity);
 
     // Open the book.
-    this.contactBook = new ContactBook(state, { handleChange: () => this.scheduleSaving(), handleConversationChange: host.handleConversationChange });
+    this.contactBook = new ContactBook(this.identity.keyCard, state, { handleChange: () => this.scheduleSaving(), handleConversationChange: host.handleConversationChange });
 
     // Prepare the way through IRC.
     this.courier = new Courier(this.identity, this.contactBook, host.sendNotice, { ...host, handleNewCard: () => this.postman.requestReading() });
+
+    // Everything about rooms has a place of its own.
+    this.roomKeeper = new RoomKeeper(screenName, this.identity.keyCard, this.contactBook, { deliverMessage: (name, message) => this.deliverMessage(name, message), handleNotice: host.handleNotice });
 
     // Prepare the way to Incordex.
     this.archiveClient = new ArchiveClient(this.identity, new NodeConnection({ host: settings.nodeHost, port: settings.nodePort }));
@@ -204,8 +267,90 @@ export class OpenAccount {
    */
   watchEverybody(): void {
 
+    // A new connection knows nobody.
+    this.watchedNames.clear();
+
     // The server reports who is online.
-    this.host.watchPeople(this.contactBook.readState().contacts.map((contact) => contact.screenName));
+    this.watchNewPeople();
+  }
+
+  /**
+   * Starts to watch everybody who has become known since the last time. Buddies can come back with the diary, and rooms can grow.
+   *
+   * @returns Nothing.
+   */
+  private watchNewPeople(): void {
+
+    // Leave out everybody who is watched already.
+    const newNames = this.selectUnwatched(listWatchedNames(this.contactBook.readState().contacts));
+
+    // Most changes bring nobody new.
+    if (newNames.size > EMPTY_LENGTH) {
+
+      // Remember them first, because the greeting can change the book.
+      this.noteWatched(newNames);
+
+      // Ask the server for all of them together.
+      this.host.watchPeople(Array.from(newNames));
+
+      // Somebody can be online already, for example a stranger who becomes a neighbour.
+      this.greetEverybody(newNames);
+
+      // There may be pages from the time before.
+      this.postman.requestReading();
+    }
+  }
+
+  /**
+   * Selects the names that the server does not watch yet.
+   *
+   * @param names The names.
+   * @returns The new ones, each once.
+   */
+  private selectUnwatched(names: readonly string[]): ReadonlySet<string> {
+
+    // A set leaves out repeated names.
+    return new Set(names.filter((name) => !this.watchedNames.has(name)));
+  }
+
+  /**
+   * Remembers whom the server watches.
+   *
+   * @param names The names.
+   * @returns Nothing.
+   */
+  private noteWatched(names: ReadonlySet<string>): void {
+
+    // The order does not matter.
+    names.forEach((name) => this.watchedNames.add(name));
+  }
+
+  /**
+   * Shows the key card to everybody who is online.
+   *
+   * @param names The names.
+   * @returns Nothing.
+   */
+  private greetEverybody(names: ReadonlySet<string>): void {
+
+    // The others are greeted when they come.
+    names.forEach((name) => this.greetIfOnline(name));
+  }
+
+  /**
+   * Shows the key card to somebody who is online.
+   *
+   * @param accountName The name in lower case.
+   * @returns Nothing.
+   */
+  private greetIfOnline(accountName: string): void {
+
+    // Nobody else can hear it.
+    if (this.courier.isOnline(accountName)) {
+
+      // Ask for the other card.
+      this.courier.sendCard(accountName, "card");
+    }
   }
 
   /**
@@ -303,6 +448,9 @@ export class OpenAccount {
    * @returns Nothing.
    */
   trustNewKey(screenName: string): void {
+
+    // The person sits in chat rooms with the new key too.
+    this.roomKeeper.replaceSeatCards(screenName);
 
     // The new key has new lanes, so reading and writing start over.
     this.contactBook.changeContactInDiary(screenName, (contact) =>
@@ -436,7 +584,7 @@ export class OpenAccount {
     const facts = readFileFacts(storedMessage.value.message);
 
     // Files lie in the cabinet of the writer.
-    const writerCard = storedMessage.value.isOwn ? createPresent(this.identity.keyCard) : contact.value.card;
+    const writerCard = storedMessage.value.isOwn ? createPresent(this.identity.keyCard) : findWriterCard(contact.value, storedMessage.value.writerName);
 
     // Load the file.
     const fileBytes = facts.isPresent && writerCard.isPresent ? await this.fileKeeper.findFile(identifier, facts.value, writerCard.value) : ABSENT;
@@ -468,8 +616,21 @@ export class OpenAccount {
    */
   private deliverMessage(screenName: string, message: ChatMessage): void {
 
+    // Look before the message changes something.
+    const contact = this.contactBook.findContact(screenName);
+
     // Keep it first. The postman finds it there.
-    this.contactBook.addMessages(screenName, [{ message, isOwn: true, blockHeight: NO_BLOCK }]);
+    this.contactBook.addMessages(screenName, [{ message, isOwn: true, blockHeight: NO_BLOCK, writerName: NO_WRITER }]);
+
+    // A room has many receivers.
+    if (contact.isPresent && contact.value.room.isPresent) {
+
+      // They get it at once, if possible.
+      this.courier.sendRoomMessage(screenName, contact.value.room.value.seats, message);
+
+      // Nothing else belongs to a room.
+      return;
+    }
 
     // An answer to a stranger accepts the chat.
     this.courier.acceptPerson(screenName);
@@ -619,6 +780,9 @@ export class OpenAccount {
    * @returns Nothing.
    */
   private scheduleSaving(): void {
+
+    // The change can bring somebody new.
+    this.watchNewPeople();
 
     // Several changes share one writing.
     if (this.savingTimers.size === EMPTY_LENGTH) {

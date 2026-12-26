@@ -3,13 +3,14 @@
  */
 
 // The state, the views and the safety numbers.
-import { NO_BLOCK, type StoredContact, type StoredMessage, type WaitingFile } from "@chatten/account-store";
-import type { BuddyView, ConversationEvent, MessageState, MessageView, Presence, ReactionView, ReceiptState } from "@chatten/desk-protocol";
+import { NO_BLOCK, type RoomSeat, type StoredContact, type StoredMessage, type WaitingFile } from "@chatten/account-store";
+import type { BuddyView, ConversationEvent, MessageState, MessageView, Presence, ReactionView, ReceiptState, RoomMemberView } from "@chatten/desk-protocol";
 import { computeSafetyNumber, type KeyCard } from "@chatten/identity";
 import { findFirst, type Optional } from "@incordex/primitives";
 import type { Courier } from "./courier.ts";
-import { computePictureName } from "./picture-name.ts";
+import { computePictureName, NO_PICTURE_NAME } from "./picture-name.ts";
 import { selectWaitingMessages } from "./postman.ts";
+import { findSeat, nameContact } from "./rooms.ts";
 
 /** The most messages that a window shows. Older ones stay on this computer and on Incordex. */
 const MAXIMUM_SHOWN_MESSAGES = 500;
@@ -57,14 +58,81 @@ function describePresence(contact: StoredContact, courier: Courier): Presence {
 }
 
 /**
+ * Describes everybody in a chat room.
+ *
+ * @param seats The seats.
+ * @param contacts The contacts. Some of the members are among them.
+ * @param courier Knows who is online.
+ * @returns The members in order.
+ */
+function createMemberViews(seats: readonly RoomSeat[], contacts: readonly StoredContact[], courier: Courier): readonly RoomMemberView[] {
+
+  // A member can be a buddy, or somebody whom only another member knows.
+  return seats.map((seat) => {
+
+    // Look for the buddy.
+    const contact = findFirst(contacts, (candidate) => findSeat([seat], candidate.screenName).isPresent);
+
+    // Buddies have pictures and nicknames.
+    return {
+      screenName: seat.screenName,
+      shownName: contact.isPresent ? nameContact(contact.value) : seat.screenName,
+      pictureName: contact.isPresent ? computePictureName(contact.value.picture) : NO_PICTURE_NAME,
+      presence: contact.isPresent ? describePresence(contact.value, courier) : courier.isOnline(seat.screenName) ? "online" : "offline",
+      hasLeft: seat.hasLeft,
+    };
+  });
+}
+
+/**
+ * Tells whether somebody in a room can be reached.
+ *
+ * @param members The members.
+ * @returns True when at least one of them is here.
+ */
+function isAnybodyHere(members: readonly RoomMemberView[]): boolean {
+
+  // Somebody who is away still gets messages.
+  return members.some((member) => !member.hasLeft && member.presence !== "offline");
+}
+
+/**
+ * Describes the parts of a contact that only rooms have.
+ *
+ * @param contact The contact.
+ * @param contacts All contacts.
+ * @param courier Knows who is online.
+ * @returns The parts, which replace those of a buddy.
+ */
+function describeRoom(contact: StoredContact, contacts: readonly StoredContact[], courier: Courier): Pick<BuddyView, "isRoom" | "hasLeftRoom" | "members"> & Partial<BuddyView> {
+
+  // Most contacts are buddies.
+  if (!contact.room.isPresent) {
+
+    // They have nothing of this.
+    return { isRoom: false, hasLeftRoom: false, members: [] };
+  }
+
+  // Take the room out of the optional.
+  const { hasLeft, seats } = contact.room.value;
+
+  // Describe the people.
+  const members = createMemberViews(seats, contacts, courier);
+
+  // The invitation brought all keys, and the title stands where buddies have a nickname.
+  return { isRoom: true, hasLeftRoom: hasLeft, members, nickname: nameContact(contact), hasKey: true, presence: !hasLeft && isAnybodyHere(members) ? "online" : "offline" };
+}
+
+/**
  * Describes one contact.
  *
  * @param contact The contact.
+ * @param contacts All contacts.
  * @param courier Knows who is online.
  * @param ownCard The own card.
  * @returns The view.
  */
-function createBuddyView(contact: StoredContact, courier: Courier, ownCard: KeyCard): BuddyView {
+function createBuddyView(contact: StoredContact, contacts: readonly StoredContact[], courier: Courier, ownCard: KeyCard): BuddyView {
 
   // The status is empty for people who are offline.
   const status = courier.readStatus(contact.screenName);
@@ -92,6 +160,7 @@ function createBuddyView(contact: StoredContact, courier: Courier, ownCard: KeyC
     hasNewKey: contact.offeredCard.isPresent,
     safetyNumber: describeSafetyNumber(ownCard, contact.card),
     newSafetyNumber: describeSafetyNumber(ownCard, contact.offeredCard),
+    ...describeRoom(contact, contacts, courier),
   };
 }
 
@@ -106,7 +175,7 @@ function createBuddyView(contact: StoredContact, courier: Courier, ownCard: KeyC
 export function createBuddyViews(contacts: readonly StoredContact[], courier: Courier, ownCard: KeyCard): readonly BuddyView[] {
 
   // Each contact is described alone.
-  return contacts.map((contact) => createBuddyView(contact, courier, ownCard));
+  return contacts.map((contact) => createBuddyView(contact, contacts, courier, ownCard));
 }
 
 /**
@@ -151,20 +220,99 @@ function describeMessageState(storedMessage: StoredMessage, postedIdentifiers: R
 }
 
 /**
+ * Finds the first reaction of the same person.
+ *
+ * @param reactions The reactions.
+ * @param reaction One of them.
+ * @returns The position of the first one.
+ */
+function findFirstOf(reactions: readonly StoredMessage[], reaction: StoredMessage): number {
+
+  // Own reactions have no name.
+  return reactions.findIndex((candidate) => candidate.isOwn === reaction.isOwn && candidate.writerName === reaction.writerName);
+}
+
+/**
+ * Keeps only the newest reaction of everybody.
+ *
+ * @param reactions The reactions to one message, the newest first.
+ * @returns One reaction for each person, the newest first. Reactions that were taken back are among them.
+ */
+function selectNewest(reactions: readonly StoredMessage[]): readonly StoredMessage[] {
+
+  // Everybody has only one reaction, and the newest one counts.
+  return reactions.filter((reaction, position) => findFirstOf(reactions, reaction) === position);
+}
+
+/**
  * Selects the reactions to one message.
  *
  * @param reactions All reactions of a chat in order.
  * @param identifier The message.
- * @param isOwn Whether the reactions of the person at this computer are wanted.
- * @returns The newest reaction in a list, or an empty list.
+ * @returns The reactions, the newest first.
  */
-function selectReaction(reactions: readonly StoredMessage[], identifier: string, isOwn: boolean): readonly ReactionView[] {
+function selectReactionsTo(reactions: readonly StoredMessage[], identifier: string): readonly StoredMessage[] {
 
-  // Everybody has only one reaction, and the newest one counts.
-  const newestReaction = findFirst(reactions.toReversed(), (reaction) => reaction.isOwn === isOwn && reaction.message.reference === identifier);
+  // Turn the order around first.
+  return reactions.toReversed().filter((reaction) => reaction.message.reference === identifier);
+}
 
-  // An empty text takes the reaction back.
-  return newestReaction.isPresent && newestReaction.value.message.text !== NO_EMOJI ? [{ emoji: newestReaction.value.message.text, isOwn }] : [];
+/**
+ * Lists who else reacted with an emoji.
+ *
+ * @param reactions The reactions with this emoji.
+ * @returns The names. In a chat of two, the only name is empty.
+ */
+function listReactingNames(reactions: readonly StoredMessage[]): readonly string[] {
+
+  // The person at this computer is no news.
+  return reactions.flatMap((reaction) => (reaction.isOwn ? [] : [reaction.writerName]));
+}
+
+/**
+ * Tells whether the person at this computer is among the writers.
+ *
+ * @param reactions The reactions.
+ * @returns True when one of them is an own one.
+ */
+function containsOwn(reactions: readonly StoredMessage[]): boolean {
+
+  // There is at most one.
+  return reactions.some((reaction) => reaction.isOwn);
+}
+
+/**
+ * Describes the reactions to one message.
+ *
+ * @param reactions All reactions of a chat in order.
+ * @param identifier The message.
+ * @returns Every emoji once, with everybody who chose it.
+ */
+function describeReactions(reactions: readonly StoredMessage[], identifier: string): readonly ReactionView[] {
+
+  // Put the first reaction first again.
+  const newestReactions = selectNewest(selectReactionsTo(reactions, identifier)).toReversed();
+
+  // The same emoji is shown only once.
+  const reactionsByEmoji = Map.groupBy(newestReactions, (reaction) => reaction.message.text);
+
+  // An empty text takes a reaction back.
+  reactionsByEmoji.delete(NO_EMOJI);
+
+  // Describe each emoji.
+  return createReactionViews(reactionsByEmoji);
+}
+
+/**
+ * Describes groups of reactions.
+ *
+ * @param reactionsByEmoji The reactions by their emoji.
+ * @returns The views in order.
+ */
+function createReactionViews(reactionsByEmoji: ReadonlyMap<string, readonly StoredMessage[]>): readonly ReactionView[] {
+
+  // The first emoji stays the first one.
+  return Array.from(reactionsByEmoji, ([emoji, reactions]) => ({ emoji, isOwn: containsOwn(reactions), writerNames: listReactingNames(reactions) }));
 }
 
 /**
@@ -286,10 +434,11 @@ function describeLines(contact: StoredContact, lines: readonly StoredMessage[], 
     return {
       message: storedMessage.message,
       isOwn: storedMessage.isOwn,
+      writerName: storedMessage.writerName,
       state: describeMessageState(storedMessage, postedIdentifiers, unfinishedIdentifiers),
       blockHeight: storedMessage.blockHeight,
       receipt: describeReceipt(storedMessage, position, deliveredPosition, readPosition),
-      reactions: [...selectReaction(reactions, identifier, true), ...selectReaction(reactions, identifier, false)],
+      reactions: describeReactions(reactions, identifier),
       isUnread: unreadIdentifiers.has(identifier),
     };
   }

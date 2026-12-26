@@ -33,6 +33,9 @@ const RICH_MESSAGE_CODE = 8;
 /** The number of a receipt. */
 const RECEIPT_CODE = 9;
 
+/** The number of a message in a chat room. */
+const ROOM_MESSAGE_CODE = 10;
+
 /** The highest warning level in percent. */
 const MAXIMUM_WARNING_LEVEL = 100;
 
@@ -138,8 +141,21 @@ export interface ReceiptWhisper {
   readonly readIdentifier: string;
 }
 
+/** Carries a message of a chat room to one of its members. */
+export interface RoomMessageWhisper {
+
+  /** Identifies this kind of whisper. */
+  readonly kind: "room-message";
+
+  /** The name of the room. */
+  readonly roomName: string;
+
+  /** The message. */
+  readonly message: ChatMessage;
+}
+
 /** Every possible whisper. */
-export type WhisperContent = MessageWhisper | ReceiptWhisper | StatusWhisper | WarningWhisper | TypingWhisper | PictureNameWhisper | PictureRequestWhisper | PictureWhisper;
+export type WhisperContent = MessageWhisper | RoomMessageWhisper | ReceiptWhisper | StatusWhisper | WarningWhisper | TypingWhisper | PictureNameWhisper | PictureRequestWhisper | PictureWhisper;
 
 /**
  * Lists the parts of an encoded whisper.
@@ -155,6 +171,8 @@ function encodeWhisperParts(content: WhisperContent): readonly Uint8Array[] {
       return isOrdinaryMessage(content.message)
         ? [encodeUnsigned32(MESSAGE_CODE), encodeChatMessage(content.message)]
         : [encodeUnsigned32(RICH_MESSAGE_CODE), encodeRichMessage(content.message)];
+    case "room-message":
+      return [encodeUnsigned32(ROOM_MESSAGE_CODE), encodeText(content.roomName), encodeRichMessage(content.message)];
     case "receipt":
       return [encodeUnsigned32(RECEIPT_CODE), encodeText(content.deliveredIdentifier), encodeText(content.readIdentifier)];
     case "status":
@@ -269,6 +287,8 @@ function readWhisper(reader: BinaryReader): WhisperContent {
       return { kind: "message", message: readChatMessage(reader) };
     case RICH_MESSAGE_CODE:
       return { kind: "message", message: readRichMessage(reader) };
+    case ROOM_MESSAGE_CODE:
+      return { kind: "room-message", roomName: readShortText(reader), message: readRichMessage(reader) };
     case RECEIPT_CODE:
       return { kind: "receipt", deliveredIdentifier: readShortText(reader), readIdentifier: readShortText(reader) };
     case STATUS_CODE:

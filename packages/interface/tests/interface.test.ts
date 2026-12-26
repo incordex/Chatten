@@ -38,6 +38,9 @@ const PLAIN_BUDDY: BuddyView = {
   hasNewKey: false,
   safetyNumber: "",
   newSafetyNumber: "",
+  isRoom: false,
+  hasLeftRoom: false,
+  members: [],
 };
 
 /** Different kinds of people. */

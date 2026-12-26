@@ -178,6 +178,11 @@ class MainWindow implements OpenWindow {
       case "buddy-online":
         this.announceBuddy(event);
         break;
+      case "room-opened":
+
+        // The person has asked for it.
+        this.context.openWindow({ view: "conversation", screenName: event.screenName });
+        break;
       case "message-arrived":
         this.announceMessage(event);
         break;
@@ -612,7 +617,7 @@ class MainWindow implements OpenWindow {
     if (isSwitchedOn("notifications")) {
 
       // The host knows whether the person looks at Chatten already.
-      this.context.notifyPerson(PROGRAM_NAME, translate(event.isRequest ? "{name} is not on your list and wants to talk to you." : "{name} has sent you a message.", { name: event.spelledName }), event.screenName);
+      this.context.notifyPerson(PROGRAM_NAME, translate(event.isRequest ? "{name} is not on your list and wants to talk to you." : event.isRoom ? "There is something new in {name}." : "{name} has sent you a message.", { name: event.spelledName }), event.screenName);
     }
   }
 

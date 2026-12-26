@@ -9,7 +9,9 @@ import { askFirst, askTexts, showToast } from "../components/boxes.ts";
 import { createBuddyLine, describeSecondLine } from "../components/buddy-line.ts";
 import { attachContextMenu, openContextMenu } from "../components/context-menu.ts";
 import { createBanner, createParagraph, createPictureButton, createTextButton } from "../components/controls.ts";
-import { ADD_DRAWING, AWAY_DRAWING, DELETE_DRAWING, FOLD_DRAWING, GROUP_DRAWING, INFO_DRAWING, KEY_DRAWING, MESSAGE_DRAWING, POSTAGE_DRAWING } from "../components/drawings.ts";
+import { ADD_DRAWING, AWAY_DRAWING, DELETE_DRAWING, FOLD_DRAWING, GROUP_DRAWING, INFO_DRAWING, KEY_DRAWING, MESSAGE_DRAWING, POSTAGE_DRAWING, ROOM_DRAWING } from "../components/drawings.ts";
+import { nameBuddy } from "../foundation/buddy-names.ts";
+import { askLeaving } from "./room-window.ts";
 import { createCheckEntry, createEntry, findFocusedPosition, type MenuEntry, separateEntry } from "../components/menu-list.ts";
 import { createMenuBar } from "../components/menu-bar.ts";
 import { createPortrait } from "../components/portrait.ts";
@@ -666,7 +668,8 @@ class BuddyList {
           createEntry(translate("Send Instant Message"), () => this.openForSelection("conversation")),
           createEntry(translate("Get Buddy Info"), () => this.openForSelection("buddy-info")),
           createEntry(translate("Send Postage"), () => this.openForSelection("postage")),
-          createEntry(translate("Add a Buddy..."), () => this.open("add-buddy", NOBODY)),
+          separateEntry(createEntry(translate("Add a Buddy..."), () => this.open("add-buddy", NOBODY))),
+          createEntry(translate("New Chat Room..."), () => this.open("room", NOBODY)),
         ],
       },
       {
@@ -765,6 +768,7 @@ class BuddyList {
     return [
       createPictureButton("message-button", translate("IM"), MESSAGE_DRAWING, () => this.openForSelection("conversation")),
       createPictureButton("info-button", translate("Info"), INFO_DRAWING, () => this.openForSelection("buddy-info")),
+      createPictureButton("room-button", translate("Room"), ROOM_DRAWING, () => this.open("room", NOBODY)),
       createPictureButton("away-button", isAway ? translate("I'm Back") : translate("Away"), AWAY_DRAWING, () => this.changeAway()),
     ];
   }
@@ -797,8 +801,14 @@ class BuddyList {
    */
   private open(view: WindowView, screenName: string): void {
 
+    // Look for a room.
+    const buddy = findBuddy(this.snapshot, screenName);
+
+    // A room has no key card and no wallet, but it has people.
+    const isPersonWindow = view === "buddy-info" || view === "postage";
+
     // The host shows an open window again.
-    this.context.openWindow({ view, screenName });
+    this.context.openWindow({ view: buddy.isPresent && buddy.value.isRoom && isPersonWindow ? "room" : view, screenName });
   }
 
   /**
@@ -831,10 +841,14 @@ class BuddyList {
     // Look for the buddy.
     const buddy = findBuddy(this.snapshot, this.selectedName);
 
-    // People from outside of the list cannot be removed from it.
-    if (buddy.isPresent && buddy.value.groupName !== NOBODY) {
+    // Rooms are left, not removed.
+    if (buddy.isPresent && buddy.value.isRoom && !buddy.value.hasLeftRoom) {
 
-      // Remove the buddy.
+      // Ask first.
+      askLeaving(this.context, buddy.value);
+    } else if (buddy.isPresent && buddy.value.groupName !== NOBODY) {
+
+      // People from outside of the list cannot be removed from it.
       this.removeBuddy(buddy.value);
     } else {
 
@@ -925,6 +939,34 @@ class BuddyList {
   }
 
   /**
+   * Lists what one can do with a chat room.
+   *
+   * @param room The room.
+   * @returns The lines of the menu.
+   */
+  private listRoomEntries(room: BuddyView): readonly MenuEntry[] {
+
+    // Read what decides about the lines.
+    const { screenName, isFavorite, isMuted, hasLeftRoom } = room;
+
+    // Only news can be read.
+    const readEntries = room.unreadCount > NOTHING ? [createEntry(translate("Mark as Read"), () => this.context.sendCommand({ kind: "mark-read", screenName, isBuddyTold: false }))] : [];
+
+    // A room that the person has left is only a memory.
+    const memberEntries = hasLeftRoom
+      ? []
+      : [
+          createEntry(translate("People in This Room..."), () => this.open("room", screenName)),
+          separateEntry(createCheckEntry(translate("Favorite"), isFavorite, () => this.changeBuddy(screenName, { isFavorite: !isFavorite }))),
+          createCheckEntry(translate("No Sounds"), isMuted, () => this.changeBuddy(screenName, { isMuted: !isMuted })),
+          separateEntry(createEntry(translate("Leave Room..."), () => askLeaving(this.context, room))),
+        ];
+
+    // The most common line comes first.
+    return [createEntry(translate("Open Room"), () => this.open("conversation", screenName)), ...readEntries, createEntry(translate("Nickname and Note..."), () => this.askNames(room)), ...memberEntries];
+  }
+
+  /**
    * Changes what the person knows about a buddy.
    *
    * @param screenName The buddy.
@@ -948,7 +990,7 @@ class BuddyList {
     // The buddy never sees either of them.
     askTexts(
       [
-        { identifier: "nickname", label: translate("Nickname for {name}, only for you", { name: buddy.screenName }), type: "text", value: buddy.nickname },
+        { identifier: "nickname", label: translate("Nickname for {name}, only for you", { name: buddy.isRoom ? nameBuddy(buddy) : buddy.screenName }), type: "text", value: buddy.nickname },
         { identifier: "note", label: translate("Note, only for you"), type: "text", value: buddy.note },
       ],
       translate("OK"),
@@ -1246,7 +1288,7 @@ class BuddyList {
       this.selectBuddy(buddyElement, buddy.screenName);
 
       // List what is possible.
-      return this.listBuddyEntries(buddy);
+      return buddy.isRoom ? this.listRoomEntries(buddy) : this.listBuddyEntries(buddy);
     });
 
     // The keyboard can do the same.
@@ -1260,8 +1302,12 @@ class BuddyList {
       }
     });
 
-    // The buddy can be dragged into another group.
-    this.offerDrag(buddyElement, { kind: "buddy", name: buddy.screenName });
+    // Rooms have a group of their own.
+    if (!buddy.isRoom) {
+
+      // The buddy can be dragged into another group.
+      this.offerDrag(buddyElement, { kind: "buddy", name: buddy.screenName });
+    }
 
     // A buddy also stands for the group around it.
     if (group.isOwn) {

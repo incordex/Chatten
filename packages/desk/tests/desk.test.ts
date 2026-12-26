@@ -10,7 +10,7 @@ import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Desk } from "@chatten/desk";
-import type { BuddyView, DeskCommand, DeskEvent, DeskSnapshot, MessageView, PictureView } from "@chatten/desk-protocol";
+import type { BuddyView, DeskCommand, DeskEvent, DeskSnapshot, MessageView, PictureView, ReactionView, RoomMemberView } from "@chatten/desk-protocol";
 import { NO_PROBLEM } from "@chatten/foundation";
 import { encodePicture, NO_PICTURE, PICTURE_SIDE_LENGTH, PLAIN_STYLE } from "@chatten/messages";
 import { createTestPicture, ERGO_PATH, type IncordexWorld, type IrcWorld, LOCAL_HOST, startIncordexWorld, startIrcWorld } from "@chatten/test-world";
@@ -21,6 +21,12 @@ const TEST_LIMIT_IN_MILLISECONDS = 60_000;
 
 /** The pause between two looks at the state. */
 const LOOK_PAUSE_IN_MILLISECONDS = 50;
+
+/** An empty wallet. */
+const NO_COINS_TEXT = "0";
+
+/** So long, the diary needs for its way into a block. */
+const DIARY_PAUSE_IN_MILLISECONDS = 6_000;
 
 /** The longest wait for one thing. */
 const WAITING_LIMIT_IN_MILLISECONDS = 20_000;
@@ -390,6 +396,94 @@ class Person {
   }
 
   /**
+   * Receives the rewards of the node until there are some coins.
+   *
+   * @returns A promise that resolves when pages can be paid.
+   */
+  async earnCoins(): Promise<void> {
+
+    // Every new block belongs to this person from now on.
+    readElement(incordexWorlds, FIRST_POSITION).mineFor(this.readSnapshot().archive.walletAddress);
+
+    // Wait for the first coins.
+    await this.waitUntil("coins", () => this.readSnapshot().archive.balanceText !== NO_COINS_TEXT);
+  }
+
+  /**
+   * Reads which room has opened most recently.
+   *
+   * @returns The name of the room, or an empty text.
+   */
+  readOpenedRoom(): string {
+
+    // Search from the end.
+    const roomEvent = findFirst(this.events.toReversed(), (event) => event.kind === "room-opened");
+
+    // Before the first room, there is no event.
+    return roomEvent.isPresent && roomEvent.value.kind === "room-opened" ? roomEvent.value.screenName : "";
+  }
+
+  /**
+   * Reacts to the first line of a room.
+   *
+   * @param roomName The room.
+   * @returns A promise that resolves when the desk has taken the reaction.
+   */
+  praiseFirstLine(roomName: string): Promise<void> {
+
+    // Leave out what only tells about the room.
+    const firstLine = readElement(selectWords(this.readMessages(roomName)), FIRST_POSITION);
+
+    // Everybody likes it.
+    return this.run({ kind: "react", screenName: roomName, reference: firstLine.message.identifier, emoji: "👍" });
+  }
+
+  /**
+   * Waits for an invitation, and accepts it.
+   *
+   * @param buddyName The buddy who invites.
+   * @returns A promise that resolves when the room is open.
+   */
+  async acceptInvitation(buddyName: string): Promise<void> {
+
+    // The invitation is a message.
+    await this.waitUntil("an invitation", () => this.readMessages(buddyName).some((view) => view.message.kind === "invitation"));
+
+    // The newest message is the invitation.
+    await this.run({ kind: "join-room", screenName: buddyName, identifier: readElement(this.readMessages(buddyName).toReversed(), FIRST_POSITION).message.identifier });
+
+    // The window opens.
+    await this.waitUntil("the room", () => this.readOpenedRoom() !== "");
+  }
+
+  /**
+   * Reads the lines of a room.
+   *
+   * @param roomName The room.
+   * @returns The lines with the names of their writers.
+   */
+  readRoomLines(roomName: string): readonly string[] {
+
+    // Everything else in the room is no line.
+    return listLines(this.readMessages(roomName));
+  }
+
+  /**
+   * Becomes the buddy of somebody, and waits for the key.
+   *
+   * @param buddyName The buddy.
+   * @returns A promise that resolves when both can seal messages.
+   */
+  async befriend(buddyName: string): Promise<void> {
+
+    // Put the buddy on the list.
+    await this.run({ kind: "add-buddy", screenName: buddyName, groupName: "Buddies" });
+
+    // The key arrives over IRC.
+    await this.waitUntil("the key of a buddy", () => this.readSnapshot().buddies.some((view) => view.screenName === buddyName && view.hasKey));
+  }
+
+  /**
    * Writes a message.
    *
    * @param buddyName The receiver.
@@ -401,6 +495,78 @@ class Person {
     // The look does not matter here.
     return this.run({ kind: "send-message", screenName: buddyName, text, style: PLAIN_STYLE, reference: "" });
   }
+}
+
+/**
+ * Selects the messages with words.
+ *
+ * @param messages The messages.
+ * @returns The messages in the same order.
+ */
+function selectWords(messages: readonly MessageView[]): readonly MessageView[] {
+
+  // Leave out invitations and news about the room.
+  return messages.filter((view) => view.message.kind === "text");
+}
+
+/**
+ * Lists who wrote words, and which words.
+ *
+ * @param messages The messages.
+ * @returns Lines such as "Mila: Hello". Own lines have no name.
+ */
+function listLines(messages: readonly MessageView[]): readonly string[] {
+
+  // Leave out what only tells about the room itself.
+  return messages.flatMap((view) => (view.message.kind === "text" ? [`${view.writerName}: ${view.message.text}`] : []));
+}
+
+/**
+ * Lists all reactions.
+ *
+ * @param messages The messages.
+ * @returns The reactions to all of them.
+ */
+function listReactions(messages: readonly MessageView[]): readonly ReactionView[] {
+
+  // Every message has a list of its own.
+  return messages.flatMap((view) => view.reactions);
+}
+
+/**
+ * Lists everybody who reacted to messages.
+ *
+ * @param messages The messages.
+ * @returns The names. The person at this computer is not among them.
+ */
+function listReactingNames(messages: readonly MessageView[]): readonly string[] {
+
+  // Every emoji has a list of its own.
+  return listReactions(messages).flatMap((reaction) => reaction.writerNames);
+}
+
+/**
+ * Lists the members of all rooms.
+ *
+ * @param buddies The buddies and the rooms.
+ * @returns The members.
+ */
+function listMembers(buddies: readonly BuddyView[]): readonly RoomMemberView[] {
+
+  // Buddies have no members.
+  return buddies.flatMap((buddy) => buddy.members);
+}
+
+/**
+ * Lists everybody who has left a room.
+ *
+ * @param buddies The buddies and the rooms.
+ * @returns The names.
+ */
+function listGoneNames(buddies: readonly BuddyView[]): readonly string[] {
+
+  // The seat stays.
+  return listMembers(buddies).flatMap((member) => (member.hasLeft ? [member.screenName] : []));
 }
 
 /**
@@ -758,4 +924,128 @@ test.skipIf(!hasIrcServer)("a photo and a large file arrive through Incordex, an
 
   // The receiver leaves too.
   receiver.desk.close();
+}, TEST_LIMIT_IN_MILLISECONDS);
+
+// A room has no owner and no server.
+test.skipIf(!hasIrcServer)("three people talk in a chat room, and a new computer finds everything", async () => {
+
+  // Two of the guests do not know each other.
+  const host = new Person("Nora");
+
+  // The first guest stays online.
+  const firstGuest = new Person("Emil");
+
+  // The second guest comes later.
+  const secondGuest = new Person("Ida");
+
+  // Everybody signs on.
+  await Promise.all([host.join(), firstGuest.join(), secondGuest.join()]);
+
+  // The host needs coins for the pages.
+  await host.earnCoins();
+
+  // So does a guest.
+  await firstGuest.earnCoins();
+
+  // The host knows both.
+  await Promise.all([host.befriend("Emil"), host.befriend("Ida")]);
+
+  // Open the room with one of them.
+  await host.run({ kind: "open-room", title: "Book Club", screenNames: ["Emil"] });
+
+  // The window opens.
+  await host.waitUntil("the own room", () => host.readOpenedRoom() !== "");
+
+  // All of them use the same name for the room.
+  const roomName = host.readOpenedRoom();
+
+  // The first guest comes in.
+  await firstGuest.acceptInvitation("Nora");
+
+  // Both have the same room.
+  expect(firstGuest.readOpenedRoom()).toBe(roomName);
+
+  // Both know the title.
+  await firstGuest.waitUntil("the title", () => firstGuest.readSnapshot().buddies.some((view) => view.isRoom && view.nickname === "Book Club"));
+
+  // Say something.
+  await host.write(roomName, "Welcome!");
+
+  // Everybody has a name in the room.
+  await firstGuest.waitUntil("the first words", () => firstGuest.readRoomLines(roomName).includes("Nora: Welcome!"));
+
+  // Answer.
+  await firstGuest.write(roomName, "Thank you.");
+
+  // The answer has a name too.
+  await host.waitUntil("the answer", () => host.readRoomLines(roomName).includes("Emil: Thank you."));
+
+  // Everything goes to Incordex.
+  await host.waitUntil("saved words", () => areAllPermanent(host.readMessages(roomName)));
+
+  // One more guest.
+  await host.run({ kind: "invite", screenName: roomName, screenNames: ["Ida"] });
+
+  // The second guest comes in.
+  await secondGuest.acceptInvitation("Nora");
+
+  // The past is there, also from somebody unknown.
+  await secondGuest.waitUntil("the past", () => secondGuest.readRoomLines(roomName).join() === "Nora: Welcome!,Emil: Thank you.");
+
+  // Strangers can talk to each other in the room.
+  await secondGuest.write(roomName, "Hello Emil!");
+
+  // The words arrive although this guest has no coins.
+  await firstGuest.waitUntil("words from a stranger", () => firstGuest.readRoomLines(roomName).includes("Ida: Hello Emil!"));
+
+  // Two people like the same line.
+  await Promise.all([firstGuest.praiseFirstLine(roomName), secondGuest.praiseFirstLine(roomName)]);
+
+  // The emoji stands there once.
+  await host.waitUntil("both reactions", () => listReactingNames(host.readMessages(roomName)).toSorted().join() === "Emil,Ida");
+
+  // The first guest leaves.
+  await firstGuest.run({ kind: "leave-room", screenName: roomName });
+
+  // The others see it.
+  await secondGuest.waitUntil("somebody leaving", () => listGoneNames(secondGuest.readSnapshot().buddies).join() === "Emil");
+
+  // Nobody can write after leaving.
+  await firstGuest.write(roomName, "One more thing");
+
+  // The line exists nowhere.
+  expect(firstGuest.readRoomLines(roomName)).not.toContain(": One more thing");
+
+  // The diary has to be on Incordex before the computer breaks.
+  await host.waitUntil("everything saved", () => host.readSnapshot().archive.waitingMessageCount === FIRST_POSITION);
+
+  // Read the words that bring everything back.
+  const recoveryWords = host.readRecoveryWords();
+
+  // Give the diary one more block.
+  await Bun.sleep(DIARY_PAUSE_IN_MILLISECONDS);
+
+  // The old computer is gone.
+  await host.run({ kind: "sign-off" });
+
+  // Buy a new one.
+  const newComputer = new Person("Nora");
+
+  // The name is known already.
+  await newComputer.signOn(false);
+
+  // Bring the key back.
+  await newComputer.run({ kind: "restore-key", recoveryWords });
+
+  // The room comes back with all its lines.
+  await newComputer.waitUntil("the old room", () => newComputer.readSnapshot().buddies.some((view) => view.isRoom && view.nickname === "Book Club"));
+
+  // Open it.
+  await newComputer.run({ kind: "open-conversation", screenName: roomName });
+
+  // Everything that was saved is there.
+  await newComputer.waitUntil("the old lines", () => newComputer.readRoomLines(roomName).join().startsWith(": Welcome!,Emil: Thank you."));
+
+  // Everybody goes home.
+  await Promise.all([firstGuest.run({ kind: "sign-off" }), secondGuest.run({ kind: "sign-off" }), newComputer.run({ kind: "sign-off" })]);
 }, TEST_LIMIT_IN_MILLISECONDS);

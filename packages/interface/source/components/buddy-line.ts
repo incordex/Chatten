@@ -3,12 +3,12 @@
  */
 
 // The state, the drawings and the names.
-import type { BuddyView } from "@chatten/desk-protocol";
+import type { BuddyView, RoomMemberView } from "@chatten/desk-protocol";
 import { nameBuddy } from "../foundation/buddy-names.ts";
 import { createDrawing, createElement } from "../foundation/elements.ts";
 import { translate } from "../foundation/language.ts";
 import { describeLastSeen } from "../foundation/times.ts";
-import { AWAY_DRAWING } from "./drawings.ts";
+import { AWAY_DRAWING, ROOM_DRAWING } from "./drawings.ts";
 import { createPortrait } from "./portrait.ts";
 
 /** Buddies are the second level of the tree. */
@@ -24,12 +24,76 @@ const NOTHING = 0;
 const LARGEST_COUNT = 99;
 
 /**
+ * Selects the members who can be reached.
+ *
+ * @param members The members of a room.
+ * @returns Everybody who is here now.
+ */
+function selectPresent(members: readonly RoomMemberView[]): readonly RoomMemberView[] {
+
+  // Somebody who has left can be online too.
+  return members.filter((member) => !member.hasLeft && member.presence !== "offline");
+}
+
+/**
+ * Selects the members who have not left.
+ *
+ * @param members The members of a room.
+ * @returns Everybody who still belongs to the room.
+ */
+export function selectSitting(members: readonly RoomMemberView[]): readonly RoomMemberView[] {
+
+  // Their messages stay, but they do not come back by themselves.
+  return members.filter((member) => !member.hasLeft);
+}
+
+/**
+ * Lists the names of members.
+ *
+ * @param members The members.
+ * @returns The names in one text.
+ */
+function joinNames(members: readonly RoomMemberView[]): string {
+
+  // Nicknames are easier to recognize.
+  return members.map((member) => member.shownName).join(", ");
+}
+
+/**
+ * Describes who is in a chat room.
+ *
+ * @param room The room.
+ * @returns How many are online, and all names.
+ */
+export function describeRoom(room: BuddyView): string {
+
+  // Count only people who still belong to the room.
+  const members = selectSitting(room.members);
+
+  // The names say more than the numbers.
+  return room.hasLeftRoom ? translate("You have left this room") : translate("{online} of {all} online: {names}", { online: String(selectPresent(members).length), all: String(members.length), names: joinNames(members) });
+}
+
+/**
+ * Draws the picture of a buddy or of a chat room.
+ *
+ * @param buddy The buddy or the room.
+ * @param className The class with the size.
+ * @returns The picture.
+ */
+export function createBuddyPortrait(buddy: BuddyView, className: string): HTMLElement {
+
+  // A room has many faces.
+  return buddy.isRoom ? createElement("span", { className: `portrait room-portrait ${className}`, attributes: { "aria-hidden": "true" } }, [createDrawing(ROOM_DRAWING, "room-picture")]) : createPortrait(buddy.screenName, buddy.pictureName, className);
+}
+
+/**
  * Describes whether a buddy can be reached.
  *
  * @param buddy The buddy.
  * @returns The words.
  */
-export function describePresence(buddy: BuddyView): string {
+export function describePresence(buddy: Pick<BuddyView, "presence" | "isBlocked">): string {
 
   // Blocked buddies always look offline.
   if (buddy.isBlocked) {
@@ -64,6 +128,13 @@ export function describeSecondLine(buddy: BuddyView): string {
     return translate("Wants to talk to you");
   }
 
+  // A room is what its people are.
+  if (buddy.isRoom) {
+
+    // Name them.
+    return describeRoom(buddy);
+  }
+
   // Each kind of presence has something else to say.
   switch (buddy.presence) {
     case "online":
@@ -82,6 +153,13 @@ export function describeSecondLine(buddy: BuddyView): string {
  * @returns The lines under the mouse.
  */
 function explainBuddy(buddy: BuddyView): string {
+
+  // The random name of a room says nothing.
+  if (buddy.isRoom) {
+
+    // The line can be too short for all names.
+    return [nameBuddy(buddy), describeRoom(buddy), buddy.note].join("\n").trim();
+  }
 
   // The screen name matters when there is a nickname.
   const lines = [buddy.screenName, describePresence(buddy), translate("Warning level: {level}%", { level: String(buddy.warningLevel) }), buddy.awayText, buddy.note];
@@ -158,7 +236,7 @@ function createUnreadSign(unreadCount: number): readonly HTMLElement[] {
 export function createBuddyLine(buddy: BuddyView, isRoomy: boolean): HTMLElement {
 
   // The sign sits on the edge of the picture.
-  const portrait = createElement("span", { className: "buddy-portrait-place" }, [createPortrait(buddy.screenName, buddy.pictureName, "buddy-portrait"), ...createPresenceSign(buddy)]);
+  const portrait = createElement("span", { className: "buddy-portrait-place" }, [createBuddyPortrait(buddy, "buddy-portrait"), ...createPresenceSign(buddy)]);
 
   // Not everybody has a second line.
   const secondLine = isRoomy ? describeSecondLine(buddy) : NO_TEXT;
@@ -175,7 +253,7 @@ export function createBuddyLine(buddy: BuddyView, isRoomy: boolean): HTMLElement
     {
       className: `buddy buddy-${buddy.presence}${buddy.unreadCount > NOTHING ? " has-news" : NO_TEXT}`,
       hint: explainBuddy(buddy),
-      attributes: { "aria-label": listenToBuddy(buddy), role: "treeitem", tabindex: "0", draggable: "true", "aria-level": BUDDY_LEVEL, "data-screen-name": buddy.screenName },
+      attributes: { "aria-label": listenToBuddy(buddy), role: "treeitem", tabindex: "0", draggable: String(!buddy.isRoom), "aria-level": BUDDY_LEVEL, "data-screen-name": buddy.screenName },
     },
     [
       portrait,

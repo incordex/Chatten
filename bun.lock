@@ -134,6 +134,7 @@
       "name": "@chatten/messages",
       "version": "0.1.0",
       "dependencies": {
+        "@chatten/foundation": "workspace:*",
         "@incordex/primitives": "workspace:*",
         "@scure/base": "^2.5.1",
       },

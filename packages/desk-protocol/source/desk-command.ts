@@ -394,6 +394,55 @@ export interface UseFileCommand {
   readonly identifier: string;
 }
 
+/** Opens a new chat room. */
+export interface OpenRoomCommand {
+
+  /** Identifies this command. */
+  readonly kind: "open-room";
+
+  /** The title of the room. */
+  readonly title: string;
+
+  /** The buddies who are invited. */
+  readonly screenNames: readonly string[];
+}
+
+/** Invites more buddies into a chat room. */
+export interface InviteCommand {
+
+  /** Identifies this command. */
+  readonly kind: "invite";
+
+  /** The room. */
+  readonly screenName: string;
+
+  /** The buddies who are invited. */
+  readonly screenNames: readonly string[];
+}
+
+/** Accepts an invitation into a chat room. */
+export interface JoinRoomCommand {
+
+  /** Identifies this command. */
+  readonly kind: "join-room";
+
+  /** The buddy who has sent the invitation. */
+  readonly screenName: string;
+
+  /** The identifier of the message with the invitation. */
+  readonly identifier: string;
+}
+
+/** Leaves a chat room. */
+export interface LeaveRoomCommand {
+
+  /** Identifies this command. */
+  readonly kind: "leave-room";
+
+  /** The room. */
+  readonly screenName: string;
+}
+
 /** Every possible command. */
 export type DeskCommand =
   | RefreshCommand
@@ -421,6 +470,10 @@ export type DeskCommand =
   | PriceFileCommand
   | SendFileCommand
   | UseFileCommand
+  | OpenRoomCommand
+  | InviteCommand
+  | JoinRoomCommand
+  | LeaveRoomCommand
   | SetAwayCommand
   | SetProfileCommand
   | SetPictureCommand

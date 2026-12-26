@@ -4,7 +4,7 @@
 
 // The protocol, the elements and the times.
 import type { MessageState, MessageView, PhotoLoadedEvent, ReactionView } from "@chatten/desk-protocol";
-import { summarizeMessage } from "@chatten/messages";
+import { describeMessage } from "@chatten/messages";
 import { ABSENT, createPresent, findFirst, type Optional, readElement } from "@incordex/primitives";
 import { removeElements, takeFirst } from "../foundation/element-lists.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
@@ -17,9 +17,20 @@ import { type FileActions, FileShelf } from "./file-message.ts";
 import type { MenuEntry } from "./menu-list.ts";
 import { createMessageText } from "./message-text.ts";
 import { createPortrait } from "./portrait.ts";
+import { createInvitation, describeIncident } from "./room-message.ts";
 import { applyTextStyle } from "./text-style.ts";
 
-/** The two people of a chat. */
+/** How a member of a chat room appears. */
+export interface ChatMember {
+
+  /** The name. */
+  readonly name: string;
+
+  /** The picture, or an empty text. */
+  readonly pictureName: string;
+}
+
+/** The people of a chat. */
 export interface ChatPeople {
 
   /** The name of the person at this computer. */
@@ -33,6 +44,9 @@ export interface ChatPeople {
 
   /** The picture of the buddy. */
   readonly buddyPictureName: string;
+
+  /** Everybody else in a chat room, by screen name. */
+  readonly members: ReadonlyMap<string, ChatMember>;
 }
 
 /** What the messages can ask for. */
@@ -56,6 +70,9 @@ export interface TranscriptActions {
   /** Asks for all messages of the past. */
   readonly showHistory: () => void;
 
+  /** Accepts an invitation into a chat room. */
+  readonly joinRoom: (identifier: string) => void;
+
   /** What photos and files can ask for. */
   readonly files: FileActions;
 
@@ -67,7 +84,7 @@ export interface TranscriptActions {
 const NO_TEXT = "";
 
 /** The kinds of messages that this version can show. */
-const KNOWN_KINDS: ReadonlySet<string> = new Set(["text", "file"]);
+const KNOWN_KINDS: ReadonlySet<string> = new Set(["text", "file", "invitation"]);
 
 /** The number of elements in an empty list. */
 const NOTHING = 0;
@@ -97,7 +114,7 @@ const MARKED_CLASS = "is-marked";
 export const STATE_HINTS: Readonly<Record<MessageState, string>> = {
   waiting: "Not saved yet. It is waiting on this computer.",
   posted: "Being saved right now.",
-  permanent: "Saved forever, and sealed for the two of you.",
+  permanent: "Saved forever, and sealed for the people in this chat.",
 };
 
 /**
@@ -221,7 +238,19 @@ function markLines(container: HTMLElement, identifiers: ReadonlySet<string>): vo
 function nameReactions(reactions: readonly ReactionView[]): string {
 
   // The owner matters for the look.
-  return reactions.map((reaction) => `${reaction.emoji}${String(reaction.isOwn)}`).join(NO_TEXT);
+  return reactions.map((reaction) => [reaction.emoji, String(reaction.isOwn), ...reaction.writerNames].join("/")).join(NO_TEXT);
+}
+
+/**
+ * Describes how many people chose the same emoji.
+ *
+ * @param count The number of people.
+ * @returns The number in a list, or an empty list for one person.
+ */
+function describeCount(count: number): readonly string[] {
+
+  // One emoji alone stands for one person.
+  return count > ONE_POSITION ? [String(count)] : [];
 }
 
 /** Shows the messages of one chat. */
@@ -248,8 +277,8 @@ export class Transcript {
   /** The messages that are shown. */
   private messages: readonly MessageView[] = [];
 
-  /** The two people. */
-  private people: ChatPeople = { ownName: NO_TEXT, ownPictureName: NO_TEXT, buddyName: NO_TEXT, buddyPictureName: NO_TEXT };
+  /** The people. */
+  private people: ChatPeople = { ownName: NO_TEXT, ownPictureName: NO_TEXT, buddyName: NO_TEXT, buddyPictureName: NO_TEXT, members: new Map() };
 
   /** Whether there are more messages in the past. */
   private hasEarlierMessages = false;
@@ -305,7 +334,7 @@ export class Transcript {
    * Shows messages.
    *
    * @param messages The messages.
-   * @param people The two people.
+   * @param people The people.
    * @param hasEarlierMessages Whether there are more messages in the past.
    * @returns Nothing.
    */
@@ -535,7 +564,7 @@ export class Transcript {
 
     // It can be older than everything here.
     return quotedView.isPresent
-      ? `${this.nameWriter(quotedView.value)}: ${summarizeMessage(quotedView.value.message).slice(NOTHING, QUOTE_LENGTH)}`
+      ? `${this.nameWriter(quotedView.value)}: ${describeMessage(quotedView.value.message).slice(NOTHING, QUOTE_LENGTH)}`
       : translate("An earlier message");
   }
 
@@ -547,8 +576,39 @@ export class Transcript {
    */
   private nameWriter(view: MessageView): string {
 
-    // There are only two people.
-    return view.isOwn ? this.people.ownName : this.people.buddyName;
+    // Everybody has one name.
+    return this.findWriter(view).name;
+  }
+
+  /**
+   * Finds a member of a chat room.
+   *
+   * @param writerName The screen name.
+   * @returns The name and the picture.
+   */
+  private findMember(writerName: string): ChatMember {
+
+    // The desk may not have described the room yet.
+    return this.people.members.get(writerName) ?? { name: writerName, pictureName: NO_TEXT };
+  }
+
+  /**
+   * Finds out how the writer of a message appears.
+   *
+   * @param view The message.
+   * @returns The name and the picture.
+   */
+  private findWriter(view: MessageView): ChatMember {
+
+    // The person at this computer.
+    if (view.isOwn) {
+
+      // The names are the ones of the buddy list.
+      return { name: this.people.ownName, pictureName: this.people.ownPictureName };
+    }
+
+    // In a chat of two, nobody else can write.
+    return view.writerName === NO_TEXT ? { name: this.people.buddyName, pictureName: this.people.buddyPictureName } : this.findMember(view.writerName);
   }
 
   /**
@@ -816,7 +876,7 @@ export class Transcript {
     const isSameDay = nameDay(earlierView.message.sentAt) === nameDay(view.message.sentAt);
 
     // A pause starts a new group.
-    return !isSameDay || earlierView.isOwn !== view.isOwn || view.message.sentAt - earlierView.message.sentAt > GROUP_DISTANCE_IN_MILLISECONDS;
+    return !isSameDay || earlierView.message.kind === "room" || earlierView.isOwn !== view.isOwn || earlierView.writerName !== view.writerName || view.message.sentAt - earlierView.message.sentAt > GROUP_DISTANCE_IN_MILLISECONDS;
   }
 
   /**
@@ -829,11 +889,15 @@ export class Transcript {
    */
   private describeLine(view: MessageView, position: number, receiptWord: string): KeyedEntry {
 
-    // Use the spelling of the buddy list.
-    const writerName = this.nameWriter(view);
+    // Use the spelling of the buddy list. Pictures can change.
+    const { name: writerName, pictureName } = this.findWriter(view);
 
-    // Pictures can change.
-    const pictureName = view.isOwn ? this.people.ownPictureName : this.people.buddyPictureName;
+    // Nobody can answer to somebody who comes or leaves.
+    if (view.message.kind === "room") {
+
+      // One quiet sentence is enough.
+      return this.describeIncidentLine(view, writerName);
+    }
 
     // The first message of a group has a name.
     const isGroupStart = this.startsGroup(view, position);
@@ -858,6 +922,22 @@ export class Transcript {
         this.showReactions(line, view);
       },
     };
+  }
+
+  /**
+   * Describes a line about the room itself.
+   *
+   * @param view The message.
+   * @param writerName The name of the writer.
+   * @returns The line.
+   */
+  private describeIncidentLine(view: MessageView, writerName: string): KeyedEntry {
+
+    // The names can change.
+    const text = describeIncident(view, writerName);
+
+    // The line looks like the name of a day.
+    return { key: view.message.identifier, version: text, createLine: () => createElement("div", { className: "day-line", text, hint: describeExactTime(view.message.sentAt), attributes: { "data-message-id": view.message.identifier } }), refreshLine: keepLine };
   }
 
   /**
@@ -911,17 +991,17 @@ export class Transcript {
   private createWords(view: MessageView): readonly Node[] {
 
     // A newer version can send things that this one does not know.
-    const fileContent = view.message.kind === "file" ? this.fileShelf.createContent(view) : [];
+    const richContent = view.message.kind === "file" ? this.fileShelf.createContent(view) : createInvitation(view, this.actions.joinRoom);
 
-    // The same counts for a file with facts that make no sense.
-    if (!KNOWN_KINDS.has(view.message.kind) || (view.message.kind === "file" && fileContent.length === NOTHING)) {
+    // The same counts for a file or an invitation with facts that make no sense.
+    if (!KNOWN_KINDS.has(view.message.kind) || (view.message.kind !== "text" && richContent.length === NOTHING)) {
 
       // Say so instead of showing nothing.
       return [document.createTextNode(translate("This message needs a newer version of Chatten."))];
     }
 
     // Words can come with a photo.
-    return [...fileContent, ...createMessageText(view.message.text, this.actions.openLink)];
+    return [...richContent, ...createMessageText(view.message.text, this.actions.openLink)];
   }
 
   /**
@@ -969,6 +1049,33 @@ export class Transcript {
   }
 
   /**
+   * Explains who reacted with an emoji.
+   *
+   * @param reaction The emoji.
+   * @returns The lines under the mouse.
+   */
+  private explainReaction(reaction: ReactionView): string {
+
+    // The names of the others come first.
+    const otherLines = reaction.writerNames.length === NOTHING ? [] : [translate("Reaction of {name}", { name: this.nameWriters(reaction.writerNames).join(", ") })];
+
+    // The own one can be taken back.
+    return [...otherLines, ...(reaction.isOwn ? [translate("Your reaction. Click to take it back.")] : [])].join("\n");
+  }
+
+  /**
+   * Finds the names of several writers.
+   *
+   * @param writerNames Their screen names. In a chat of two, the only name is empty.
+   * @returns The names for people.
+   */
+  private nameWriters(writerNames: readonly string[]): readonly string[] {
+
+    // The buddy list can have nicknames for them.
+    return writerNames.map((writerName) => (writerName === NO_TEXT ? this.people.buddyName : this.findMember(writerName).name));
+  }
+
+  /**
    * Draws the reactions to a message.
    *
    * @param view The message.
@@ -981,8 +1088,8 @@ export class Transcript {
       createButton(
         {
           className: "reaction",
-          text: reaction.emoji,
-          hint: reaction.isOwn ? translate("Your reaction. Click to take it back.") : translate("Reaction of {name}", { name: this.people.buddyName }),
+          text: [reaction.emoji, ...describeCount(reaction.writerNames.length + (reaction.isOwn ? ONE_POSITION : NOTHING))].join(" "),
+          hint: this.explainReaction(reaction),
           attributes: { "aria-pressed": String(reaction.isOwn) },
         },
         () => this.actions.react(view, reaction.isOwn ? NO_TEXT : reaction.emoji),

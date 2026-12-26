@@ -112,7 +112,7 @@ function createStepLines(archive: ArchiveView): readonly HTMLElement[] {
 function selectHelpers(snapshot: DeskSnapshot): readonly BuddyView[] {
 
   // Without a key, the message would have to wait.
-  return snapshot.buddies.filter((buddy) => buddy.presence !== "offline" && buddy.hasKey && !buddy.hasNewKey);
+  return snapshot.buddies.filter((buddy) => !buddy.isRoom && buddy.presence !== "offline" && buddy.hasKey && !buddy.hasNewKey);
 }
 
 /**

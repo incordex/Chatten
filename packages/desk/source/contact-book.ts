@@ -7,7 +7,9 @@ import { type AccountState, createContact, NO_BLOCK, NO_GROUP, type StoredContac
 import { normalizeScreenName } from "@chatten/irc-client";
 import { NO_PICTURE } from "@chatten/messages";
 import { findFirst, type Optional } from "@incordex/primitives";
+import type { KeyCard } from "@chatten/identity";
 import { applyDiary, createDiaryContent, type DiaryContent } from "./diary.ts";
+import { applyRoomMessages, changeRoom, containRoomFacts } from "./rooms.ts";
 
 /** The first page of a lane. */
 const FIRST_PAGE = 0;
@@ -146,16 +148,23 @@ export class ContactBook {
   /** The current state. */
   private state: AccountState;
 
+  /** The own card, which tells the own seat in a room from all others. */
+  private readonly ownCard: KeyCard;
+
   /** Receives what has changed. */
   private readonly listener: ContactBookListener;
 
   /**
    * Opens the book.
    *
+   * @param ownCard The own key card.
    * @param state The state from the last time.
    * @param listener Receives what has changed.
    */
-  constructor(state: AccountState, listener: ContactBookListener) {
+  constructor(ownCard: KeyCard, state: AccountState, listener: ContactBookListener) {
+
+    // Keep the card.
+    this.ownCard = ownCard;
 
     // Go on where the last session ended.
     this.state = state;
@@ -371,6 +380,13 @@ export class ContactBook {
       ...contact,
       messages: [...noteBlocks(contact.messages, mapHeights(selectPermanentMessages(arrivedMessages))), ...newMessages].toSorted(compareByTime),
     }));
+
+    // Somebody has come to a room or has left it.
+    if (containRoomFacts(newMessages)) {
+
+      // The own diary brings the room back on another computer.
+      this.changeContactInDiary(screenName, (contact) => changeRoom(contact, (room) => applyRoomMessages(room, newMessages, this.ownCard)));
+    }
 
     // The caller may want to ring a bell.
     return newMessages;

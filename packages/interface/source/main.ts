@@ -31,6 +31,7 @@ import {
 import { openMainWindow } from "./windows/main-window.ts";
 import { openPictureWindow } from "./windows/picture-window.ts";
 import { openRecoveryWordsWindow } from "./windows/recovery-words-window.ts";
+import { openRoomWindow } from "./windows/room-window.ts";
 import { openSavingWindow } from "./windows/saving-window.ts";
 import { openSetupWindow } from "./windows/setup-window.ts";
 
@@ -54,6 +55,7 @@ const WINDOW_OPENERS: Readonly<Record<WindowView, (context: WindowContext) => Op
   profile: openProfileWindow,
   picture: openPictureWindow,
   saving: openSavingWindow,
+  room: openRoomWindow,
 };
 
 /**

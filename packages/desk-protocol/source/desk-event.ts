@@ -84,6 +84,34 @@ export interface BuddyView {
 
   /** The number of the new key card. It is empty unless there is one. */
   readonly newSafetyNumber: string;
+
+  /** Whether this is a chat room. Its screen name is random, and its title is the nickname. */
+  readonly isRoom: boolean;
+
+  /** Whether the person has left the room. */
+  readonly hasLeftRoom: boolean;
+
+  /** Everybody else in the room. The list is empty for a buddy. */
+  readonly members: readonly RoomMemberView[];
+}
+
+/** Somebody in a chat room. */
+export interface RoomMemberView {
+
+  /** The screen name. */
+  readonly screenName: string;
+
+  /** What the person calls the member, or the screen name. */
+  readonly shownName: string;
+
+  /** The name of the picture, or an empty text. */
+  readonly pictureName: string;
+
+  /** Whether the member can be reached. */
+  readonly presence: Presence;
+
+  /** Whether the member has left the room. */
+  readonly hasLeft: boolean;
 }
 
 /** The person at this computer. */
@@ -161,14 +189,17 @@ export interface DeskSnapshot {
 /** How far an own message has come. Older versions of Chatten send no receipts. */
 export type ReceiptState = "none" | "delivered" | "read";
 
-/** The reaction of one person. */
+/** One emoji below a message. */
 export interface ReactionView {
 
   /** The emoji. */
   readonly emoji: string;
 
-  /** Whether the person at this computer reacted. */
+  /** Whether the person at this computer reacted with it. */
   readonly isOwn: boolean;
+
+  /** The others who reacted with it. In a chat of two, the names are empty. */
+  readonly writerNames: readonly string[];
 }
 
 /** A message in a window. */
@@ -179,6 +210,9 @@ export interface MessageView {
 
   /** Whether the person at this computer wrote it. */
   readonly isOwn: boolean;
+
+  /** Who wrote it in a chat room. The text is empty for own messages and in chats of two. */
+  readonly writerName: string;
 
   /** Where the message stands. */
   readonly state: MessageState;
@@ -204,6 +238,16 @@ export interface SnapshotEvent {
 
   /** The state. */
   readonly snapshot: DeskSnapshot;
+}
+
+/** Asks the main window to open a chat room, because the person has just entered it. */
+export interface RoomOpenedEvent {
+
+  /** Identifies this event. */
+  readonly kind: "room-opened";
+
+  /** The name of the room. */
+  readonly screenName: string;
 }
 
 /** Tells all messages of one chat. */
@@ -255,6 +299,9 @@ export interface MessageArrivedEvent {
 
   /** Whether a stranger wrote. */
   readonly isRequest: boolean;
+
+  /** Whether the message was written in a chat room. */
+  readonly isRoom: boolean;
 }
 
 /** Tells that somebody for whom the person waits has come online. */
@@ -394,4 +441,4 @@ export interface PhotoLoadedEvent {
 }
 
 /** Every possible event. */
-export type DeskEvent = SnapshotEvent | FilePricedEvent | PhotoLoadedEvent | ChatWantedEvent | ServersTestedEvent | BuddyOnlineEvent | ConversationEvent | ChimeEvent | MessageArrivedEvent | RecoveryWordsEvent | NoticeEvent | TypingEvent | PicturesEvent;
+export type DeskEvent = SnapshotEvent | RoomOpenedEvent | FilePricedEvent | PhotoLoadedEvent | ChatWantedEvent | ServersTestedEvent | BuddyOnlineEvent | ConversationEvent | ChimeEvent | MessageArrivedEvent | RecoveryWordsEvent | NoticeEvent | TypingEvent | PicturesEvent;

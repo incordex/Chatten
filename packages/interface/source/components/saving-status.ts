@@ -25,6 +25,15 @@ const NOTHING = 0;
 /** One message has its own words. */
 const ONE_MESSAGE = 1;
 
+/** What a chat of two says when nothing waits. */
+const PAIR_TEXTS = { saved: "Saved forever. Only the two of you can read this chat.", sealed: "Only the two of you can read this chat." } as const;
+
+/** What a chat room says when nothing waits. */
+const ROOM_TEXTS = { saved: "Saved forever. Only people who were invited can read this chat.", sealed: "Only people who were invited can read this chat." } as const;
+
+/** What the person sees after leaving a room. */
+const LEFT_TEXT = "You have left this chat room. Nothing new arrives here.";
+
 /** Why messages wait, for each state of the connection to Incordex. */
 const WAITING_REASONS: Readonly<Record<ArchiveState, string>> = {
   searching: "Not saved yet: {count}. Looking for Incordex.",
@@ -77,8 +86,18 @@ export function describeSaving(messages: readonly MessageView[], buddy: BuddyVie
   // Most of the time, nothing waits.
   if (waitingCount === NOTHING) {
 
+    // Nothing new comes after leaving.
+    if (buddy.hasLeftRoom) {
+
+      // The messages stay readable.
+      return { text: translate(LEFT_TEXT), help: "none" };
+    }
+
     // The other person can still be waiting.
-    return { text: messages.length > NOTHING && isEverythingSaved(messages) ? translate("Saved forever. Only the two of you can read this chat.") : translate("Only the two of you can read this chat."), help: "none" };
+    const progress = messages.length > NOTHING && isEverythingSaved(messages) ? "saved" : "sealed";
+
+    // Name who can read along.
+    return { text: translate(buddy.isRoom ? ROOM_TEXTS[progress] : PAIR_TEXTS[progress]), help: "none" };
   }
 
   // The person has to decide about a new key first.

@@ -6,15 +6,16 @@
  */
 
 // The archive, the keys and the messages.
-import { NO_BLOCK, type StoredContact, type StoredMessage, type WaitingFile } from "@chatten/account-store";
+import { NO_BLOCK, NO_WRITER, type RoomRecord, type RoomSeat, type StoredContact, type StoredMessage, type WaitingFile } from "@chatten/account-store";
 import { type ArchiveClient, ArchiveFailure, NO_COINS, type PageToKeep, type PostageGift } from "@chatten/archive";
 import type { ArchiveState, TextValues } from "@chatten/desk-protocol";
 import type { Identity, KeyCard } from "@chatten/identity";
 import { type ChatMessage, decodeMessagePage, decodePicture, encodeMessagePage, encodePicture, MAXIMUM_MESSAGES_PER_PAGE, NO_PICTURE, selectFilePart } from "@chatten/messages";
-import { computeSlot, deriveConversationKeys, deriveDiaryKeys, deriveFileKeys, derivePictureKeys, type LaneKeys, openBox, sealBytes } from "@chatten/sealing";
+import { computeSlot, deriveConversationKeys, deriveDiaryKeys, deriveFileKeys, derivePictureKeys, deriveRoomKeys, type LaneKeys, openBox, sealBytes } from "@chatten/sealing";
 import { ABSENT, convertHexadecimalToBytes, createPresent, DecodingError, findFirst, lookUp, type Optional } from "@incordex/primitives";
 import type { ContactBook } from "./contact-book.ts";
 import { decodeDiary, encodeDiary } from "./diary.ts";
+import { changeRoom, changeSeat } from "./rooms.ts";
 
 /** The pause between two rounds. */
 const ROUND_PAUSE_IN_MILLISECONDS = 2_000;
@@ -192,12 +193,13 @@ function collectIdentifiers(pages: readonly PreparedPage[]): ReadonlySet<string>
  * @param messages The messages.
  * @param isOwn Whether the person at this computer wrote them.
  * @param blockHeight The block with the page.
+ * @param writerName Who wrote them in a chat room, or an empty text.
  * @returns The messages with their places.
  */
-function addPlace(messages: readonly ChatMessage[], isOwn: boolean, blockHeight: number): readonly StoredMessage[] {
+function addPlace(messages: readonly ChatMessage[], isOwn: boolean, blockHeight: number, writerName: string): readonly StoredMessage[] {
 
   // All messages of a page are in the same block.
-  return messages.map((message) => ({ message, isOwn, blockHeight }));
+  return messages.map((message) => ({ message, isOwn, blockHeight, writerName }));
 }
 
 /**
@@ -761,6 +763,13 @@ export class Postman {
    */
   private async readConversation(contact: StoredContact, ownCabinet: Optional<string>, trustedHeight: number): Promise<void> {
 
+    // Many people write in a room.
+    if (contact.room.isPresent) {
+
+      // Read all of them.
+      return this.readRoom(contact, contact.room.value, ownCabinet, trustedHeight);
+    }
+
     // Without a card, there are no lanes.
     if (!contact.card.isPresent) {
 
@@ -775,16 +784,7 @@ export class Postman {
     if (ownCabinet.isPresent) {
 
       // Read the own lane.
-      await this.readLane(
-        {
-          cabinetAddress: ownCabinet.value,
-          keys,
-          authorKey: this.identity.keyCard.agreementKey,
-          trustedHeight,
-          deliverPage: (content, blockHeight, nextPageIndex) => this.deliverOwnPage(contact.screenName, content, blockHeight, nextPageIndex),
-        },
-        contact.ownPageCount,
-      );
+      await this.readOwnLane(contact, keys, ownCabinet.value, trustedHeight);
     }
 
     // The pages of the buddy are in another cabinet.
@@ -808,6 +808,127 @@ export class Postman {
   }
 
   /**
+   * Reads the own pages of a chat.
+   *
+   * @param contact The chat.
+   * @param keys The keys of the chat.
+   * @param cabinetAddress The own cabinet.
+   * @param trustedHeight The newest block that can be trusted.
+   * @returns A promise that resolves when everything is read.
+   */
+  private readOwnLane(contact: StoredContact, keys: LaneKeys, cabinetAddress: string, trustedHeight: number): Promise<void> {
+
+    // Go on behind the last known page.
+    return this.readLane(
+      {
+        cabinetAddress,
+        keys,
+        authorKey: this.identity.keyCard.agreementKey,
+        trustedHeight,
+        deliverPage: (content, blockHeight, nextPageIndex) => this.deliverOwnPage(contact.screenName, content, blockHeight, nextPageIndex),
+      },
+      contact.ownPageCount,
+    );
+  }
+
+  /**
+   * Reads the lanes of everybody in a chat room.
+   *
+   * @param contact The chat.
+   * @param room The room.
+   * @param ownCabinet The own cabinet.
+   * @param trustedHeight The newest block that can be trusted.
+   * @returns A promise that resolves when everything is read.
+   */
+  private async readRoom(contact: StoredContact, room: RoomRecord, ownCabinet: Optional<string>, trustedHeight: number): Promise<void> {
+
+    // Everybody in the room uses the same keys.
+    const keys = deriveRoomKeys(convertHexadecimalToBytes(room.secret));
+
+    // The own pages tell which messages are permanent.
+    if (ownCabinet.isPresent) {
+
+      // Read the own lane.
+      await this.readOwnLane(contact, keys, ownCabinet.value, trustedHeight);
+    }
+
+    // Whoever has left does not read on.
+    if (!room.hasLeft) {
+
+      // The others can be read at the same time.
+      await this.readSeats(contact.screenName, room.seats, keys, trustedHeight);
+    }
+  }
+
+  /**
+   * Reads the lanes of several people in a chat room.
+   *
+   * @param roomName The room.
+   * @param seats The people.
+   * @param keys The keys of the room.
+   * @param trustedHeight The newest block that can be trusted.
+   * @returns A promise that resolves when everything is read.
+   */
+  private async readSeats(roomName: string, seats: readonly RoomSeat[], keys: LaneKeys, trustedHeight: number): Promise<void> {
+
+    // Nobody waits for the others.
+    await Promise.all(seats.map((seat) => this.readSeat(roomName, seat, keys, trustedHeight)));
+  }
+
+  /**
+   * Reads the lane of one person in a chat room.
+   *
+   * @param roomName The room.
+   * @param seat The person.
+   * @param keys The keys of the room.
+   * @param trustedHeight The newest block that can be trusted.
+   * @returns A promise that resolves when everything is read.
+   */
+  private async readSeat(roomName: string, seat: RoomSeat, keys: LaneKeys, trustedHeight: number): Promise<void> {
+
+    // The person may also be a buddy.
+    const contact = this.contactBook.findContact(seat.screenName);
+
+    // Everybody writes into the own cabinet, so nobody can write in the name of somebody else.
+    const cabinet = await this.findCabinet(seat.card);
+
+    // Pages of blocked people stay where they are.
+    if (cabinet.isPresent && !(contact.isPresent && contact.value.isBlocked)) {
+
+      // Go on behind the last known page.
+      await this.readLane(
+        {
+          cabinetAddress: cabinet.value,
+          keys,
+          authorKey: seat.card.agreementKey,
+          trustedHeight,
+          deliverPage: (content, blockHeight, nextPageIndex) => this.deliverRoomPage(roomName, seat.screenName, content, blockHeight, nextPageIndex),
+        },
+        seat.pageCount,
+      );
+    }
+  }
+
+  /**
+   * Finds the keys of a chat.
+   *
+   * @param contact The buddy or the room.
+   * @returns The keys. They are absent until the buddy has shown a key card that the person trusts.
+   */
+  private findKeys(contact: StoredContact): Optional<LaneKeys> {
+
+    // The secret of a room came with the invitation.
+    if (contact.room.isPresent) {
+
+      // Everybody in the room uses the same keys.
+      return createPresent(deriveRoomKeys(convertHexadecimalToBytes(contact.room.value.secret)));
+    }
+
+    // A doubtful card has to be checked by the person first.
+    return contact.card.isPresent && !contact.offeredCard.isPresent ? createPresent(deriveConversationKeys(this.identity, contact.card.value)) : ABSENT;
+  }
+
+  /**
    * Hands an own page to the book.
    *
    * @param screenName The buddy.
@@ -819,7 +940,7 @@ export class Postman {
   private deliverOwnPage(screenName: string, content: Optional<Uint8Array>, blockHeight: number, nextPageIndex: number): void {
 
     // The messages are permanent now.
-    this.contactBook.addMessages(screenName, addPlace(readMessages(content), true, blockHeight));
+    this.contactBook.addMessages(screenName, addPlace(readMessages(content), true, blockHeight, NO_WRITER));
 
     // Go on behind the page.
     this.contactBook.changeContact(screenName, (contact) => ({ ...contact, ownPageCount: nextPageIndex }));
@@ -837,10 +958,45 @@ export class Postman {
   private deliverBuddyPage(screenName: string, content: Optional<Uint8Array>, blockHeight: number, nextPageIndex: number): void {
 
     // Most messages are known already, because they came over IRC.
-    const newMessages = this.contactBook.addMessages(screenName, addPlace(readMessages(content), false, blockHeight));
+    const newMessages = this.contactBook.addMessages(screenName, addPlace(readMessages(content), false, blockHeight, NO_WRITER));
 
     // Go on behind the page.
     this.contactBook.changeContact(screenName, (contact) => ({ ...contact, buddyPageCount: nextPageIndex }));
+
+    // The person may want to know.
+    this.announceMessages(screenName, newMessages);
+  }
+
+  /**
+   * Hands a page of somebody in a chat room to the book.
+   *
+   * @param roomName The room.
+   * @param writerName Who wrote the page.
+   * @param content The readable page.
+   * @param blockHeight The block with the page.
+   * @param nextPageIndex The position of the next page.
+   * @returns Nothing.
+   */
+  private deliverRoomPage(roomName: string, writerName: string, content: Optional<Uint8Array>, blockHeight: number, nextPageIndex: number): void {
+
+    // Most messages are known already, because they came over IRC.
+    const newMessages = this.contactBook.addMessages(roomName, addPlace(readMessages(content), false, blockHeight, writerName));
+
+    // Go on behind the page.
+    this.contactBook.changeContact(roomName, (contact) => changeRoom(contact, (room) => changeSeat(room, writerName, { pageCount: nextPageIndex })));
+
+    // The person may want to know.
+    this.announceMessages(roomName, newMessages);
+  }
+
+  /**
+   * Announces messages from Incordex.
+   *
+   * @param screenName The chat.
+   * @param newMessages The messages that were not known before.
+   * @returns Nothing.
+   */
+  private announceMessages(screenName: string, newMessages: readonly StoredMessage[]): void {
 
     // The buddy wrote while the person was offline.
     if (newMessages.length > EMPTY_LENGTH && this.isBellOn) {
@@ -887,15 +1043,18 @@ export class Postman {
     // Take as many messages as fit on a page.
     const messages = listMessages(selectWaitingMessages(contact).slice(FIRST_POSITION, MAXIMUM_MESSAGES_PER_PAGE));
 
-    // Without a card or a message, there is no page. A doubtful card has to be checked by the person first.
-    if (!contact.card.isPresent || contact.offeredCard.isPresent || messages.length === EMPTY_LENGTH) {
+    // Look for the keys only when there is something to seal.
+    const keys = messages.length === EMPTY_LENGTH ? ABSENT : this.findKeys(contact);
+
+    // Without keys or a message, there is no page.
+    if (!keys.isPresent) {
 
       // Skip the chat.
       return [];
     }
 
     // Seal the page for its drawer.
-    const page = preparePage(deriveConversationKeys(this.identity, contact.card.value), this.identity.keyCard.agreementKey, contact.ownPageCount, encodeMessagePage(messages));
+    const page = preparePage(keys.value, this.identity.keyCard.agreementKey, contact.ownPageCount, encodeMessagePage(messages));
 
     // Remember which messages are on the page.
     return [{ ...page, messageIdentifiers: listIdentifiers(messages) }];

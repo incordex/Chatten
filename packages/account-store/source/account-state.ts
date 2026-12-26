@@ -7,6 +7,12 @@ import type { KeyCard } from "@chatten/identity";
 import { type ChatMessage, NO_PICTURE, ORDINARY_PARTS } from "@chatten/messages";
 import { ABSENT, type Optional } from "@incordex/primitives";
 
+/** Nobody else wrote a message. */
+export const NO_WRITER = "";
+
+/** What messages of older versions do not have. They knew only chats of two. */
+const EARLIER_MESSAGE_PARTS: Partial<StoredMessage> = { writerName: NO_WRITER };
+
 /** The first position of a lane. */
 const FIRST_PAGE = 0;
 
@@ -33,9 +39,44 @@ export interface StoredMessage {
 
   /** The block with the message, or zero. */
   readonly blockHeight: number;
+
+  /** Who wrote it in a chat room. The text is empty for own messages and in chats of two. */
+  readonly writerName: string;
 }
 
-/** Somebody the person knows. */
+/** Everybody else in a chat room has a seat. */
+export interface RoomSeat {
+
+  /** The screen name. */
+  readonly screenName: string;
+
+  /** The key card, which leads to the cabinet with the messages. */
+  readonly card: KeyCard;
+
+  /** Whether the person has left the room. */
+  readonly hasLeft: boolean;
+
+  /** How many pages of the person are read from Incordex. */
+  readonly pageCount: number;
+}
+
+/** What makes a chat a chat room. */
+export interface RoomRecord {
+
+  /** The title. */
+  readonly title: string;
+
+  /** The secret from which the keys of the room grow, as hexadecimal digits. */
+  readonly secret: string;
+
+  /** Whether the person at this computer has left the room. */
+  readonly hasLeft: boolean;
+
+  /** Everybody else. */
+  readonly seats: readonly RoomSeat[];
+}
+
+/** Somebody the person knows, or a chat room. */
 export interface StoredContact {
 
   /** The screen name as it was typed. */
@@ -43,6 +84,9 @@ export interface StoredContact {
 
   /** The group, or an empty text for somebody who is not on the buddy list. */
   readonly groupName: string;
+
+  /** The room, when this is a chat room. All other parts of the contact mean the same as for a buddy. */
+  readonly room: Optional<RoomRecord>;
 
   /** Whether messages are dropped. */
   readonly isBlocked: boolean;
@@ -183,6 +227,7 @@ export function createContact(screenName: string, groupName: string): StoredCont
   return {
     screenName,
     groupName,
+    room: ABSENT,
     isBlocked: false,
     card: ABSENT,
     offeredCard: ABSENT,
@@ -213,8 +258,8 @@ export function createContact(screenName: string, groupName: string): StoredCont
  */
 function completeMessages(messages: readonly StoredMessage[]): readonly StoredMessage[] {
 
-  // Older versions knew only ordinary messages.
-  return messages.map((storedMessage) => ({ ...storedMessage, message: { ...ORDINARY_PARTS, ...storedMessage.message } }));
+  // Older versions knew only ordinary messages in chats of two.
+  return messages.map((storedMessage) => ({ ...EARLIER_MESSAGE_PARTS, ...storedMessage, message: { ...ORDINARY_PARTS, ...storedMessage.message } }));
 }
 
 /**

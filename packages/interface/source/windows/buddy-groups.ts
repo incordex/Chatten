@@ -47,6 +47,9 @@ export interface BuddyGroup {
 /** The group of strangers who wrote first. */
 const REQUEST_GROUP = "Want to Talk";
 
+/** The group of all chat rooms. */
+const ROOM_GROUP = "Chat Rooms";
+
 /** The group of buddies at the top. */
 const FAVORITE_GROUP = "Favorites";
 
@@ -127,6 +130,18 @@ function isReachable(buddy: BuddyView): boolean {
 
   // Somebody who is away gets messages too.
   return buddy.presence !== "offline";
+}
+
+/**
+ * Tells whether this is a chat room in which the person sits.
+ *
+ * @param buddy The buddy or the room.
+ * @returns False for rooms that the person has left. They are only a memory.
+ */
+function isOpenRoom(buddy: BuddyView): boolean {
+
+  // Buddies are never rooms.
+  return buddy.isRoom && !buddy.hasLeftRoom;
 }
 
 /**
@@ -222,7 +237,10 @@ export function createGroups(snapshot: Pick<DeskSnapshot, "buddies" | "groupName
   const requestGroup = createFixedGroup(REQUEST_GROUP, selectBuddies(buddies, (buddy) => buddy.isRequest));
 
   // People without a group only wrote a message.
-  const recentGroup = createFixedGroup(RECENT_GROUP, selectBuddies(buddies, (buddy) => buddy.groupName === NO_GROUP && !buddy.isRequest));
+  const recentGroup = createFixedGroup(RECENT_GROUP, selectBuddies(buddies, (buddy) => buddy.groupName === NO_GROUP && !buddy.isRequest && !isOpenRoom(buddy)));
+
+  // Rooms stay together, wherever their members are.
+  const roomGroup = createFixedGroup(ROOM_GROUP, selectBuddies(buddies, (buddy) => isOpenRoom(buddy) && !(options.tab === "online" && buddy.isFavorite)));
 
   // These are the groups of the person.
   const ownGroups = createOwnGroups(snapshot.groupNames, buddies, options);
@@ -231,15 +249,15 @@ export function createGroups(snapshot: Pick<DeskSnapshot, "buddies" | "groupName
   if (options.tab === "setup") {
 
     // Empty groups can get members there.
-    return [...ownGroups, ...leaveOutEmpty([recentGroup])];
+    return [...ownGroups, ...leaveOutEmpty([roomGroup, recentGroup])];
   }
 
   // Favorites stay at the top even when they are offline.
-  const favoriteGroup = createFixedGroup(FAVORITE_GROUP, selectBuddies(buddies, (buddy) => buddy.isFavorite && buddy.groupName !== NO_GROUP));
+  const favoriteGroup = createFixedGroup(FAVORITE_GROUP, selectBuddies(buddies, (buddy) => buddy.isFavorite && (buddy.groupName !== NO_GROUP || isOpenRoom(buddy))));
 
   // Everybody else who is offline stands at the end.
   const offlineGroup = createFixedGroup(OFFLINE_GROUP, selectBuddies(buddies, (buddy) => !isReachable(buddy) && !buddy.isFavorite && buddy.groupName !== NO_GROUP));
 
   // The person decides about empty groups.
-  return [...leaveOutEmpty([requestGroup, favoriteGroup]), ...(options.areEmptyGroupsVisible ? ownGroups : leaveOutEmpty(ownGroups)), ...leaveOutEmpty([recentGroup, offlineGroup])];
+  return [...leaveOutEmpty([requestGroup, favoriteGroup, roomGroup]), ...(options.areEmptyGroupsVisible ? ownGroups : leaveOutEmpty(ownGroups)), ...leaveOutEmpty([recentGroup, offlineGroup])];
 }

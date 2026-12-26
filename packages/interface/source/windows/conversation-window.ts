@@ -4,23 +4,24 @@
 
 // The controls, the drawings and the state.
 import type { ArchiveState, BuddyView, DeskEvent, DeskSnapshot, MessageView } from "@chatten/desk-protocol";
-import { type FileFacts, MAXIMUM_TEXT_LENGTH, splitLongText, summarizeMessage, type TextStyle } from "@chatten/messages";
+import { describeMessage, type FileFacts, MAXIMUM_TEXT_LENGTH, splitLongText, type TextStyle } from "@chatten/messages";
 import { ABSENT, createPresent, type Optional, readElement } from "@incordex/primitives";
 import { askFirst, showMessageBox, showToast } from "../components/boxes.ts";
 import { createPictureButton, createTextButton } from "../components/controls.ts";
-import { ADD_DRAWING, BLOCK_DRAWING, INFO_DRAWING, PHOTO_DRAWING, SEND_DRAWING, WARN_DRAWING } from "../components/drawings.ts";
+import { ADD_DRAWING, BLOCK_DRAWING, INFO_DRAWING, PHOTO_DRAWING, ROOM_DRAWING, SEND_DRAWING, WARN_DRAWING } from "../components/drawings.ts";
 import { createEmojiPicker, createEmojiRow, readRecentEmoji, rememberEmoji } from "../components/emoji-picker.ts";
+import { createBuddyPortrait, describeRoom } from "../components/buddy-line.ts";
 import { carriesFiles, FileOffer, listChosenFiles, listTransferredFiles } from "../components/file-offer.ts";
 import { createCheckEntry, createEntry, type MenuEntry, separateEntry } from "../components/menu-list.ts";
 import { createMenuBar } from "../components/menu-bar.ts";
-import { createPortrait } from "../components/portrait.ts";
 import { closePopover, openPopover } from "../components/popover.ts";
 import { describeSaving, type SavingHelp, type SavingStatus } from "../components/saving-status.ts";
 import { createSearchBar, type SearchBar } from "../components/search-bar.ts";
 import { createSmiley, SMILEY_SIGNS } from "../components/smileys.ts";
 import { applyTextStyle, createColorFields, createColorReference, keepStyle, readKeptStyle } from "../components/text-style.ts";
-import { STATE_HINTS, Transcript, type TranscriptActions } from "../components/transcript.ts";
+import { type ChatMember, STATE_HINTS, Transcript, type TranscriptActions } from "../components/transcript.ts";
 import { createWallpaperFields } from "../components/wallpaper-fields.ts";
+import { askLeaving } from "./room-window.ts";
 import { createWindowFrame, type WindowFrame } from "../components/window-frame.ts";
 import { clearTimers } from "../foundation/element-lists.ts";
 import { createButton, createDrawing, createElement } from "../foundation/elements.ts";
@@ -104,6 +105,18 @@ function showMessageDetails(view: MessageView): void {
 
   // One line for each fact.
   showMessageBox(lines.join("\n"));
+}
+
+/**
+ * Lists how the members of a chat room appear.
+ *
+ * @param buddy The buddy or the room.
+ * @returns The names and the pictures by screen name. A buddy has none.
+ */
+function mapMembers(buddy: BuddyView): ReadonlyMap<string, ChatMember> {
+
+  // People who have left stay beside their messages.
+  return new Map(buddy.members.map((member) => [member.screenName, { name: member.shownName, pictureName: member.pictureName }]));
 }
 
 /** A chat that can stand alone in a window, or together with others behind tabs. */
@@ -397,7 +410,7 @@ class ChatView implements ChatPage {
     if (this.buddy.isPresent) {
 
       // Use the spelling of the buddy list.
-      this.frame.changeTitle(translate("{name} - Instant Message", { name: nameBuddy(this.buddy.value) }));
+      this.frame.changeTitle(translate(this.buddy.value.isRoom ? "{name} - Chat Room" : "{name} - Instant Message", { name: nameBuddy(this.buddy.value) }));
 
       // Describe the buddy.
       this.showBuddy(this.buddy.value);
@@ -421,7 +434,7 @@ class ChatView implements ChatPage {
     const [buddyName, buddyPictureName] = this.buddy.isPresent ? [nameBuddy(this.buddy.value), this.buddy.value.pictureName] : [this.context.screenName, NO_TEXT];
 
     // Draw what is different.
-    this.transcript.showMessages(this.messages, { ownName: this.ownName, ownPictureName: this.ownPictureName, buddyName, buddyPictureName }, this.hasEarlierMessages);
+    this.transcript.showMessages(this.messages, { ownName: this.ownName, ownPictureName: this.ownPictureName, buddyName, buddyPictureName, members: this.buddy.isPresent ? mapMembers(this.buddy.value) : new Map() }, this.hasEarlierMessages);
 
     // New messages can contain the words of the search.
     this.searchBar.refresh();
@@ -490,6 +503,7 @@ class ChatView implements ChatPage {
       offerReactions: (view, anchor) => this.offerReactions(view, anchor),
       react: (view, emoji) => this.context.sendCommand({ kind: "react", screenName, reference: view.message.identifier, emoji }),
       showHistory: () => this.context.sendCommand({ kind: "show-history", screenName }),
+      joinRoom: (identifier) => this.context.sendCommand({ kind: "join-room", screenName, identifier }),
       files: {
         loadPhoto: (identifier) => this.context.sendCommand({ kind: "load-photo", screenName, identifier }),
         saveFile: (identifier, facts) => this.saveFile(identifier, facts),
@@ -715,13 +729,13 @@ class ChatView implements ChatPage {
   private showBuddy(buddy: BuddyView): void {
 
     // The picture can change at any time.
-    this.portraitPlace.replaceChildren(createPortrait(buddy.screenName, buddy.pictureName, "head-portrait"));
+    this.portraitPlace.replaceChildren(createBuddyPortrait(buddy, "head-portrait"));
 
     // Strangers wait for a decision.
     this.requestBar.hidden = !buddy.isRequest;
 
     // Show both names when there are two.
-    this.nameLine.textContent = buddy.nickname === NO_TEXT ? buddy.screenName : `${buddy.nickname} (${buddy.screenName})`;
+    this.nameLine.textContent = buddy.isRoom || buddy.nickname === NO_TEXT ? nameBuddy(buddy) : `${buddy.nickname} (${buddy.screenName})`;
 
     // Somebody who has left does not type any more.
     if (buddy.presence === "offline") {
@@ -793,6 +807,13 @@ class ChatView implements ChatPage {
    */
   private describeBuddy(buddy: BuddyView): string {
 
+    // A room is what its people are.
+    if (buddy.isRoom) {
+
+      // Name them.
+      return describeRoom(buddy);
+    }
+
     // The most important fact comes first.
     if (buddy.hasNewKey) {
 
@@ -827,7 +848,7 @@ class ChatView implements ChatPage {
   private showToolbar(buddy: BuddyView): void {
 
     // Describe the buttons.
-    const nextButtons = `${buddy.isBlocked}/${buddy.groupName}`;
+    const nextButtons = [String(buddy.isBlocked), String(buddy.hasLeftRoom), buddy.groupName].join("/");
 
     // Drawing them again would lose the focus.
     if (nextButtons === this.shownButtons) {
@@ -842,6 +863,19 @@ class ChatView implements ChatPage {
     // Every button acts on the same buddy.
     const { screenName } = this.context;
 
+    // Nobody can write after leaving a room.
+    this.inputArea.disabled = buddy.hasLeftRoom;
+
+    // A room has fewer buttons.
+    if (buddy.isRoom) {
+
+      // Nobody can warn or block a whole room.
+      this.toolbar.replaceChildren(...(buddy.hasLeftRoom ? [] : this.createRoomButtons(buddy)));
+
+      // The other buttons are for people.
+      return;
+    }
+
     // Draw the buttons in the order of the original messenger.
     this.toolbar.replaceChildren(
       createPictureButton("warn-button", translate("Warn"), WARN_DRAWING, () => this.warnBuddy()),
@@ -852,6 +886,48 @@ class ChatView implements ChatPage {
       createElement("span", { className: "toolbar-space" }),
       createPictureButton("send-button", translate("Send"), SEND_DRAWING, () => this.sendMessage()),
     );
+  }
+
+  /**
+   * Creates the buttons of a chat room.
+   *
+   * @param room The room.
+   * @returns The buttons.
+   */
+  private createRoomButtons(room: BuddyView): readonly HTMLElement[] {
+
+    // The same buttons are in the menu.
+    return [
+      createPictureButton("people-button", translate("People"), ROOM_DRAWING, () => this.context.openWindow({ view: "room", screenName: room.screenName })),
+      createPictureButton("leave-button", translate("Leave"), BLOCK_DRAWING, () => askLeaving(this.context, room)),
+      createElement("span", { className: "toolbar-space" }),
+      createPictureButton("send-button", translate("Send"), SEND_DRAWING, () => this.sendMessage()),
+    ];
+  }
+
+  /**
+   * Lists what one can do with the writer of a message.
+   *
+   * @param view The message.
+   * @returns The lines of the menu.
+   */
+  private listWriterEntries(view: MessageView): readonly MenuEntry[] {
+
+    // In a chat of two, every message leads to the buddy.
+    const screenName = view.writerName === NO_TEXT ? this.context.screenName : view.writerName;
+
+    // An own message in a room leads to nobody.
+    if (this.buddy.isPresent && this.buddy.value.isRoom && view.isOwn) {
+
+      // Leave the lines out.
+      return [];
+    }
+
+    // A chat with only one of the members is a click away.
+    return [
+      separateEntry(createEntry(translate("Get Buddy Info"), () => this.context.openWindow({ view: "buddy-info", screenName }))),
+      ...(view.writerName === NO_TEXT ? [] : [createEntry(translate("Send Instant Message"), () => this.context.openWindow({ view: "conversation", screenName }))]),
+    ];
   }
 
   /**
@@ -870,9 +946,9 @@ class ChatView implements ChatPage {
       ...(markedText === NO_TEXT ? [] : [createEntry(translate("Copy Marked Text"), () => copyText(markedText))]),
       createEntry(translate("Reply"), () => this.startReply(view)),
       createEntry(translate("React..."), () => this.offerReactions(view, this.inputArea)),
-      separateEntry(createEntry(translate("Copy Message"), () => copyText(summarizeMessage(view.message)))),
+      separateEntry(createEntry(translate("Copy Message"), () => copyText(describeMessage(view.message)))),
       createEntry(translate("Message Details..."), () => showMessageDetails(view)),
-      separateEntry(createEntry(translate("Get Buddy Info"), () => this.context.openWindow({ view: "buddy-info", screenName: this.context.screenName }))),
+      ...this.listWriterEntries(view),
     ];
   }
 
@@ -1066,13 +1142,27 @@ class ChatView implements ChatPage {
       },
       {
         label: translate("People"),
-        createEntries: () => [
+        createEntries: () => this.buddy.isPresent && this.buddy.value.isRoom ? this.listRoomEntries(this.buddy.value) : [
           createEntry(translate("Get Buddy Info"), () => this.context.openWindow({ view: "buddy-info", screenName })),
           createEntry(translate("Add to Buddy List..."), () => this.context.openWindow({ view: "add-buddy", screenName })),
           createEntry(translate("Send Postage..."), () => this.context.openWindow({ view: "postage", screenName })),
         ],
       },
     ]);
+  }
+
+  /**
+   * Lists what one can do with a chat room.
+   *
+   * @param room The room.
+   * @returns The lines of the menu.
+   */
+  private listRoomEntries(room: BuddyView): readonly MenuEntry[] {
+
+    // After leaving, there is nothing left to do.
+    return room.hasLeftRoom
+      ? []
+      : [createEntry(translate("People in This Room..."), () => this.context.openWindow({ view: "room", screenName: room.screenName })), createEntry(translate("Leave Room..."), () => askLeaving(this.context, room))];
   }
 
   /**

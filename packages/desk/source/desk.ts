@@ -5,7 +5,7 @@
 // The parts of the desk.
 import { AccountFiles, readSettings, writeSettings } from "@chatten/account-store";
 import { ArchiveFailure, formatCoins, testNode } from "@chatten/archive";
-import type { ArchiveView, DeskCommand, DeskEvent, DeskPhase, DeskSnapshot, PersonCommand, SaveChatCommand, SelfView, ServerSettings, SignOnCommand, TextValues, UseFileCommand } from "@chatten/desk-protocol";
+import type { ArchiveView, DeskCommand, DeskEvent, DeskPhase, DeskSnapshot, JoinRoomCommand, PersonCommand, SaveChatCommand, SelfView, ServerSettings, SignOnCommand, TextValues, UseFileCommand } from "@chatten/desk-protocol";
 import { createProblem, NO_PROBLEM, type Problem } from "@chatten/foundation";
 import { createSeed, decodeRecoveryWords } from "@chatten/identity";
 import { IrcSession, isScreenName, normalizeScreenName, testIrcServer } from "@chatten/irc-client";
@@ -16,6 +16,7 @@ import { writeChatFile, writeReceivedFile } from "./chat-file.ts";
 import { arrangeGroups, deleteGroup, listGroupNames, renameGroup } from "./groups.ts";
 import { type AccountHost, OpenAccount } from "./open-account.ts";
 import { createPictureViews, NO_PICTURE_NAME } from "./picture-name.ts";
+import { nameContact } from "./rooms.ts";
 import { countWaitingMessages, createBuddyViews, createMessageViews, listWaitingIdentifiers } from "./views.ts";
 
 /** Changes are shown together after this pause. */
@@ -254,10 +255,10 @@ export class Desk {
         this.withValidName(command.screenName, () => account.addBuddy(command.screenName, command.groupName));
         break;
       case "send-message":
-        this.withValidName(command.screenName, () => account.sendMessage(command.screenName, command.text, command.style, command.reference));
+        this.withOpenChat(command.screenName, () => account.sendMessage(command.screenName, command.text, command.style, command.reference));
         break;
       case "react":
-        this.withValidName(command.screenName, () => account.react(command.screenName, command.reference, command.emoji));
+        this.withOpenChat(command.screenName, () => account.react(command.screenName, command.reference, command.emoji));
         break;
       case "change-buddy":
         this.withValidName(command.screenName, () => account.changeBuddy(command.screenName, command.change));
@@ -283,8 +284,20 @@ export class Desk {
       case "price-file":
         this.runSlowly(this.priceFile(account, command.byteLength));
         break;
+      case "open-room":
+        this.showRoom(account.roomKeeper.openRoom(command.title, command.screenNames));
+        break;
+      case "join-room":
+        this.joinRoom(account, command);
+        break;
+      case "invite":
+        account.roomKeeper.inviteToRoom(command.screenName, command.screenNames);
+        break;
+      case "leave-room":
+        account.roomKeeper.leaveRoom(command.screenName);
+        break;
       case "send-file":
-        this.withValidName(command.screenName, () => account.sendFile(command.screenName, command));
+        this.withOpenChat(command.screenName, () => account.sendFile(command.screenName, command));
         break;
       case "load-photo":
         this.runSlowly(this.loadPhoto(account, command));
@@ -342,6 +355,72 @@ export class Desk {
         this.fullHistories.add(normalizeScreenName(command.screenName));
         this.outdatedConversations.add(normalizeScreenName(command.screenName));
         break;
+    }
+  }
+
+  /**
+   * Accepts an invitation into a chat room.
+   *
+   * @param account The open account.
+   * @param command The message with the invitation.
+   * @returns Nothing.
+   */
+  private joinRoom(account: OpenAccount, command: JoinRoomCommand): void {
+
+    // Go into the room.
+    const roomName = account.roomKeeper.joinRoom(command.screenName, command.identifier);
+
+    // Whoever accepts an invitation wants to talk to the writer too.
+    if (roomName.isPresent) {
+
+      // Strangers become contacts.
+      account.courier.acceptPerson(command.screenName);
+    }
+
+    // Open the window.
+    this.showRoom(roomName);
+  }
+
+  /**
+   * Opens the window of a chat room.
+   *
+   * @param roomName The room, or an absent value when there is none.
+   * @returns Nothing.
+   */
+  private showRoom(roomName: Optional<string>): void {
+
+    // A notice has explained the problem already.
+    if (roomName.isPresent) {
+
+      // The window needs to know the room.
+      this.scheduleUpdate();
+
+      // The main window opens all others.
+      this.emitEvent({ kind: "room-opened", screenName: roomName.value });
+    }
+  }
+
+  /**
+   * Does something only when somebody can receive a message there.
+   *
+   * @param screenName The buddy or the room.
+   * @param action What to do.
+   * @returns Nothing.
+   */
+  private withOpenChat(screenName: string, action: () => void): void {
+
+    // Look for a room.
+    const contact = this.account.isPresent ? this.account.value.contactBook.findContact(screenName) : ABSENT;
+
+    // Whoever has left does not speak any more.
+    if (contact.isPresent && contact.value.room.isPresent && contact.value.room.value.hasLeft) {
+
+      // The window can be older than that.
+      this.emitNotice("You have left this chat room.", {});
+    } else {
+
+      // Buddies need a valid name.
+      this.withValidName(screenName, action);
     }
   }
 
@@ -490,8 +569,11 @@ export class Desk {
     // Nobody can be their own buddy.
     const isOwnName = this.visit.isPresent && normalizeScreenName(screenName) === normalizeScreenName(this.visit.value.credentials.screenName);
 
+    // Rooms have names that never go to the server.
+    const contact = this.account.isPresent ? this.account.value.contactBook.findContact(screenName) : ABSENT;
+
     // A wrong name could contain a command for the server.
-    if (isScreenName(screenName) && !isOwnName) {
+    if ((contact.isPresent && contact.value.room.isPresent) || (isScreenName(screenName) && !isOwnName)) {
 
       // Go on.
       action();
@@ -778,7 +860,7 @@ export class Desk {
     const isRequest = contact.isPresent && !contact.value.isAccepted;
 
     // Open the window.
-    this.emitEvent({ kind: "message-arrived", screenName: normalizeScreenName(screenName), spelledName: this.spellName(screenName), isMuted, isRequest });
+    this.emitEvent({ kind: "message-arrived", screenName: normalizeScreenName(screenName), spelledName: this.spellName(screenName), isMuted, isRequest, isRoom: contact.isPresent && contact.value.room.isPresent });
 
     // Ring the bell.
     if (!isMuted) {
@@ -800,7 +882,7 @@ export class Desk {
     const contact = this.account.isPresent ? this.account.value.contactBook.findContact(screenName) : ABSENT;
 
     // Somebody new has only one name.
-    return !contact.isPresent ? screenName : contact.value.nickname === "" ? contact.value.screenName : contact.value.nickname;
+    return contact.isPresent ? nameContact(contact.value) : screenName;
   }
 
   /**
