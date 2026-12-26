@@ -7,6 +7,7 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - Everything in `changelog/` is on `main`.
 - Runs on Linux. The Windows program is built, but nobody has run it on Windows yet. macOS was never tried.
 - There is no public Incordex network and no public IRC server for Chatten. Both have to run on your own computers.
+- A short problem of the network can sign people off for good on IRC servers other than Ergo. `plans/staying-connected.md` is the plan against it, and it is not built yet.
 - Nobody has audited the encryption.
 
 ## Good to know
