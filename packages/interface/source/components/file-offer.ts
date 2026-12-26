@@ -248,6 +248,15 @@ export class FileOffer {
 /** The name under which the web view announces files. */
 const FILES_TYPE = "Files";
 
+/** The name under which the web view announces addresses. */
+const ADDRESS_TYPE = "text/uri-list";
+
+/** The web view does not tell the address. */
+const HIDDEN_ADDRESS = "";
+
+/** The web view hands over no file. */
+const NO_FILES = 0;
+
 /**
  * Lists what the web view hands over.
  *
@@ -270,6 +279,61 @@ export function carriesFiles(dragEvent: DragEvent): boolean {
 
   // Texts and buddies have other names.
   return listTransfers(dragEvent).some((transfer) => transfer.types.includes(FILES_TYPE));
+}
+
+/**
+ * Tells whether an address moves above the window. Some systems announce files in this way.
+ *
+ * @param dragEvent The movement.
+ * @returns True for addresses.
+ */
+function carriesAddresses(dragEvent: DragEvent): boolean {
+
+  // A link from a chat has this type too.
+  return listTransfers(dragEvent).some((transfer) => transfer.types.includes(ADDRESS_TYPE));
+}
+
+/**
+ * Tells whether somebody has dropped a file that the web view does not hand over. The one on Linux announces an address
+ * then, and keeps it secret.
+ *
+ * @param dragEvent The drop.
+ * @returns True for a file that stays hidden.
+ */
+export function hidesFiles(dragEvent: DragEvent): boolean {
+
+  // An ordinary link can be read.
+  return listTransfers(dragEvent).some((transfer) => transfer.files.length === NO_FILES && transfer.types.includes(ADDRESS_TYPE) && transfer.getData(ADDRESS_TYPE) === HIDDEN_ADDRESS);
+}
+
+/**
+ * Keeps the web view from opening something that was dropped, because the window would be gone.
+ *
+ * @returns Nothing.
+ */
+export function prepareDrops(): void {
+
+  /**
+   * Stops the web view for files and addresses. Marked text can still move into a text field.
+   *
+   * @param dragEvent The movement or the drop.
+   * @returns Nothing.
+   */
+  function stopOpening(dragEvent: DragEvent): void {
+
+    // Both can turn into a page.
+    if (carriesFiles(dragEvent) || carriesAddresses(dragEvent)) {
+
+      // The windows decide what happens.
+      dragEvent.preventDefault();
+    }
+  }
+
+  // Without the first one, there is no second one.
+  document.addEventListener("dragover", stopOpening);
+
+  // This is where a page would open.
+  document.addEventListener("drop", stopOpening);
 }
 
 /**

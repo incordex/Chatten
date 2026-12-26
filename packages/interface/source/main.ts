@@ -7,6 +7,7 @@ import "./styles/chatten.css";
 import type { DeskEvent } from "@chatten/desk-protocol";
 import { showMessageBox } from "./components/boxes.ts";
 import { prepareContextMenus } from "./components/context-menu.ts";
+import { prepareDrops } from "./components/file-offer.ts";
 import { preparePopovers } from "./components/popover.ts";
 import { rememberPictures } from "./components/portrait.ts";
 import { connectToDesk, type DeskBridge } from "./foundation/desk-bridge.ts";
@@ -154,6 +155,9 @@ async function openThisWindow(): Promise<void> {
 
   // Only useful menus appear under the right mouse button.
   prepareContextMenus();
+
+  // A dropped file must not take the place of the window.
+  prepareDrops();
 
   // Small boxes close in the same way.
   preparePopovers();
