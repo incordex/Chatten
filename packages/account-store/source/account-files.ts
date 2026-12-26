@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { type Identity, lockVault, unlockVault, type Vault } from "@chatten/identity";
 import { openBox, sealBytes } from "@chatten/sealing";
 import { ABSENT, convertTextToBytes, type Optional } from "@incordex/primitives";
-import { type AccountState, EMPTY_ACCOUNT_STATE } from "./account-state.ts";
+import { type AccountState, completeAccountState, EMPTY_ACCOUNT_STATE } from "./account-state.ts";
 
 /** The directory with one directory for each screen name. */
 const ACCOUNTS_DIRECTORY = "accounts";
@@ -149,7 +149,7 @@ export class AccountFiles {
     const openedState = openBox(identity.diaryKey, readFileSync(this.statePath), STATE_PURPOSE);
 
     // The box is authentic, so the cast is safe.
-    return openedState.isPresent ? (JSON.parse(new TextDecoder().decode(openedState.value)) as AccountState) : EMPTY_ACCOUNT_STATE;
+    return openedState.isPresent ? completeAccountState(JSON.parse(new TextDecoder().decode(openedState.value)) as AccountState) : EMPTY_ACCOUNT_STATE;
   }
 
   /**

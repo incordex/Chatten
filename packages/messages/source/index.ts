@@ -3,6 +3,7 @@
  */
 
 // Re-export the whole public surface of this module.
+export * from "./buddy-picture.ts";
 export * from "./chat-message.ts";
 export * from "./text-encoding.ts";
 export * from "./message-page.ts";

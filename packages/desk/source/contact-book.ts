@@ -5,8 +5,12 @@
 // The state of the account and the names on IRC.
 import { type AccountState, createContact, NO_BLOCK, NO_GROUP, type StoredContact, type StoredMessage } from "@chatten/account-store";
 import { normalizeScreenName } from "@chatten/irc-client";
+import { NO_PICTURE } from "@chatten/messages";
 import { findFirst, type Optional } from "@incordex/primitives";
 import { applyDiary, createDiaryContent, type DiaryContent } from "./diary.ts";
+
+/** The first page of a lane. */
+const FIRST_PAGE = 0;
 
 /** Receives what has changed. */
 export interface ContactBookListener {
@@ -220,6 +224,34 @@ export class ContactBook {
 
     // The profile is part of the diary.
     this.replaceState({ ...this.state, profileText, isDiaryOutdated: true });
+  }
+
+  /**
+   * Changes the own picture.
+   *
+   * @param picture The new picture, or an empty text.
+   * @returns Nothing.
+   */
+  changePicture(picture: string): void {
+
+    // Removing a picture that was never saved costs nothing.
+    this.replaceState({ ...this.state, picture, isPictureOutdated: picture !== NO_PICTURE || this.state.picturePageCount > FIRST_PAGE });
+  }
+
+  /**
+   * Processes a page with an own picture.
+   *
+   * @param picture The picture on the page, or an empty text.
+   * @param nextPageIndex The position of the next page.
+   * @returns Nothing.
+   */
+  processPicturePage(picture: string, nextPageIndex: number): void {
+
+    // A picture that is not on Incordex yet is newer than the page.
+    const newestPicture = this.state.isPictureOutdated ? this.state.picture : picture;
+
+    // The own page has come back, or it brought an older picture.
+    this.replaceState({ ...this.state, picture: newestPicture, picturePageCount: nextPageIndex, isPictureOutdated: newestPicture !== picture });
   }
 
   /**

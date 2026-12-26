@@ -5,3 +5,4 @@
 // Re-export the whole public surface of this module.
 export * from "./incordex-world.ts";
 export * from "./irc-world.ts";
+export * from "./test-picture.ts";

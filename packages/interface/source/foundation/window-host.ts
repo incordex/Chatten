@@ -24,6 +24,9 @@ interface OpenWindowMessage {
 
   /** The window. */
   readonly request: WindowRequest;
+
+  /** Whether the person asked for the window. A window that opens by itself stays behind. */
+  readonly isWanted: boolean;
 }
 
 /** Asks the desktop of the preview to close or hide this window. */
@@ -64,6 +67,12 @@ export interface WindowHost {
 
   /** Opens a window, or brings it to the front. */
   readonly openWindow: (request: WindowRequest) => void;
+
+  /** Opens a window without taking the keyboard away from the person. An open window stays where it is. */
+  readonly openQuietly: (request: WindowRequest) => void;
+
+  /** Opens a window, and closes this one afterwards. */
+  readonly replaceWindow: (request: WindowRequest) => void;
 
   /** Shows this window for the first time, in the color of the theme. */
   readonly revealWindow: () => void;
@@ -129,27 +138,36 @@ function selectWindow(openWindows: readonly NativeWindow[], label: string): read
  *
  * @param label The name of the window.
  * @param request The window.
- * @returns Nothing.
+ * @param isWanted Whether the person asked for the window, so that it may take the keyboard.
+ * @returns A promise that resolves when the window exists.
  */
-function createNativeWindow(label: string, request: WindowRequest): void {
+function createNativeWindow(label: string, request: WindowRequest, isWanted: boolean): Promise<void> {
 
   // Read the size.
   const { width, height, isResizable } = WINDOW_SIZES[request.view];
 
   // Every window draws its own frame, as it was at the time.
-  const newWindow = new WebviewWindow(label, { url: createWindowAddress(request), title: "Chatten", width, height, resizable: isResizable, decorations: false, backgroundColor: readFaceColor() });
+  const newWindow = new WebviewWindow(label, { url: createWindowAddress(request), title: "Chatten", width, height, resizable: isResizable, decorations: false, focus: isWanted, backgroundColor: readFaceColor() });
 
-  // The native side reports problems with an event.
-  waitForNative(newWindow.once("tauri://error", reportFailure));
+  // The native side reports both outcomes with an event.
+  return new Promise((resolve, reject) => {
+
+    // The window exists.
+    waitForNative(newWindow.once("tauri://created", () => resolve()));
+
+    // The window does not exist.
+    waitForNative(newWindow.once("tauri://error", (errorEvent) => reject(new Error(String(errorEvent.payload)))));
+  });
 }
 
 /**
  * Opens a native window, or brings it to the front.
  *
  * @param request The window.
+ * @param isWanted Whether the person asked for the window. Otherwise, an open window stays where it is.
  * @returns A promise that resolves when the window is on its way.
  */
-async function openNativeWindow(request: WindowRequest): Promise<void> {
+async function openNativeWindow(request: WindowRequest, isWanted: boolean): Promise<void> {
 
   // Each window has a name of its own.
   const label = createWindowLabel(request);
@@ -161,12 +179,27 @@ async function openNativeWindow(request: WindowRequest): Promise<void> {
   if (matchingWindows.length === NO_WINDOWS) {
 
     // Create it.
-    createNativeWindow(label, request);
-  } else {
+    await createNativeWindow(label, request, isWanted);
+  } else if (isWanted) {
 
     // Show the open one.
     await raiseNativeWindow(readElement(matchingWindows, FIRST_POSITION));
   }
+}
+
+/**
+ * Opens a native window, and closes this one afterwards.
+ *
+ * @param request The window.
+ * @returns A promise that resolves when this window is on its way out.
+ */
+async function replaceNativeWindow(request: WindowRequest): Promise<void> {
+
+  // A window that closes takes its unfinished work with it, so wait for the new one.
+  await openNativeWindow(request, true);
+
+  // Nobody needs this window any more.
+  await getCurrentWindow().close();
 }
 
 /**
@@ -210,7 +243,9 @@ function createNativeHost(): WindowHost {
 
   // Each function passes the work on.
   return {
-    openWindow: (request) => waitForNative(openNativeWindow(request)),
+    openWindow: (request) => waitForNative(openNativeWindow(request, true)),
+    openQuietly: (request) => waitForNative(openNativeWindow(request, false)),
+    replaceWindow: (request) => waitForNative(replaceNativeWindow(request)),
     revealWindow: () => waitForNative(revealNativeWindow()),
     closeWindow: () => waitForNative(ownWindow.close()),
     minimizeWindow: () => waitForNative(ownWindow.minimize()),
@@ -269,7 +304,16 @@ function createPreviewHost(): WindowHost {
 
   // The desktop around this page does the work.
   return {
-    openWindow: (request) => tellDesktop({ kind: "open-window", request }),
+    openWindow: (request) => tellDesktop({ kind: "open-window", request, isWanted: true }),
+    openQuietly: (request) => tellDesktop({ kind: "open-window", request, isWanted: false }),
+    replaceWindow: (request) => {
+
+      // The desktop opens the new window first.
+      tellDesktop({ kind: "open-window", request, isWanted: true });
+
+      // It outlives this one.
+      tellDesktop({ kind: "close-window" });
+    },
     revealWindow: () => {
 
       // The frames of the preview are always visible.

@@ -22,6 +22,9 @@ const CONVERSATION_SALT = "chatten/conversation/1";
 /** Separates the keys of the diary from all other keys. */
 const DIARY_SALT = convertTextToBytes("chatten/diary/1");
 
+/** Separates the keys of the own pictures from all other keys. */
+const PICTURE_SALT = convertTextToBytes("chatten/picture/1");
+
 /** The purpose of the key that seals content. */
 const CONTENT_PURPOSE = convertTextToBytes("content");
 
@@ -93,6 +96,18 @@ export function deriveDiaryKeys(identity: Identity): LaneKeys {
 
   // The diary key is already secret.
   return splitSecret(identity.diaryKey, DIARY_SALT);
+}
+
+/**
+ * Derives the keys for the pages with the own pictures. Only their owner can read them.
+ *
+ * @param identity The own identity.
+ * @returns The keys.
+ */
+export function derivePictureKeys(identity: Identity): LaneKeys {
+
+  // The same secret with another purpose gives independent keys.
+  return splitSecret(identity.diaryKey, PICTURE_SALT);
 }
 
 /**

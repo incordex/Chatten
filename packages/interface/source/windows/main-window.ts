@@ -3,14 +3,36 @@
  */
 
 // The views of the window.
-import type { DeskEvent, DeskSnapshot } from "@chatten/desk-protocol";
+import type { DeskEvent, DeskPhase, DeskSnapshot, MessageArrivedEvent } from "@chatten/desk-protocol";
+import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
 import { showMessageBox } from "../components/controls.ts";
 import { createWindowFrame, type WindowFrame } from "../components/window-frame.ts";
 import { playChime } from "../foundation/sounds.ts";
+import { changeSwitch, isSwitchedOn } from "../foundation/preferences.ts";
+import type { CloseDecision } from "../foundation/program-host.ts";
 import type { OpenWindow, WindowContext } from "../foundation/window-context.ts";
 import { type BuddyListView, createBuddyListView } from "./buddy-list-view.ts";
 import { createKeyChoiceView, createProgressView } from "./progress-view.ts";
 import { createSignOnView } from "./sign-on-view.ts";
+
+/** Explains where the window goes. */
+const TRAY_TEXT =
+  'Chatten keeps running, so that messages can reach you. The kitten in the tray brings this window back, and so does starting Chatten again. "Quit Chatten" in the first menu ends the program.';
+
+/** What a notification says. The words of the message stay in Chatten, because others may see the screen. */
+const ARRIVAL_TEXT = "has sent you a message.";
+
+/**
+ * Tells whether the buddy list is shown.
+ *
+ * @param phase Where the person stands.
+ * @returns True while messages can arrive.
+ */
+function hasBuddyList(phase: DeskPhase): boolean {
+
+  // A lost connection comes back by itself.
+  return phase === "online" || phase === "reconnecting";
+}
 
 /** Shows the main window. */
 class MainWindow implements OpenWindow {
@@ -23,6 +45,9 @@ class MainWindow implements OpenWindow {
 
   /** The buddy list, as long as the person is online. The list has at most one element. */
   private buddyLists: readonly BuddyListView[] = [];
+
+  /** The newest state. */
+  private newestSnapshot: Optional<DeskSnapshot> = ABSENT;
 
   /** Describes the view that is shown, so that typed text survives an update. */
   private shownView = "";
@@ -39,6 +64,9 @@ class MainWindow implements OpenWindow {
 
     // Draw the frame.
     this.frame = createWindowFrame(context, false);
+
+    // A closed buddy list does not end the program.
+    context.stayInTray(() => this.decideClosing());
   }
 
   /**
@@ -58,7 +86,7 @@ class MainWindow implements OpenWindow {
         playChime(event.chime);
         break;
       case "message-arrived":
-        this.context.openWindow({ view: "conversation", screenName: event.screenName });
+        this.announceMessage(event);
         break;
       case "recovery-words":
         this.context.openWindow({ view: "recovery-words", screenName: "" });
@@ -67,7 +95,63 @@ class MainWindow implements OpenWindow {
         showMessageBox(event.text);
         break;
       case "conversation":
+      case "typing":
+      case "pictures":
         break;
+    }
+  }
+
+  /**
+   * Decides what happens when somebody closes the buddy list.
+   *
+   * @returns The decision.
+   */
+  private decideClosing(): CloseDecision {
+
+    // Before the sign-on, nothing can arrive.
+    if (!this.newestSnapshot.isPresent || !hasBuddyList(this.newestSnapshot.value.phase)) {
+
+      // End the program.
+      return "close";
+    }
+
+    // Everybody gets the explanation once.
+    if (isSwitchedOn("trayExplanation")) {
+
+      // Explain first, and hide the window afterwards.
+      showMessageBox(TRAY_TEXT, () => {
+
+        // Do not explain it again.
+        changeSwitch("trayExplanation", false);
+
+        // Hide the window.
+        this.context.hideWindow();
+      });
+
+      // The person reads.
+      return "wait";
+    }
+
+    // The tray brings the window back.
+    return "hide";
+  }
+
+  /**
+   * Announces a message.
+   *
+   * @param event The event with the buddy who wrote.
+   * @returns Nothing.
+   */
+  private announceMessage(event: MessageArrivedEvent): void {
+
+    // Do not take the keyboard away from somebody who is writing.
+    this.context.openQuietly({ view: "conversation", screenName: event.screenName });
+
+    // Some people want their peace.
+    if (isSwitchedOn("notifications")) {
+
+      // The host knows whether the person looks at Chatten already.
+      this.context.notifyPerson("Chatten", `${event.spelledName} ${ARRIVAL_TEXT}`);
     }
   }
 
@@ -79,8 +163,11 @@ class MainWindow implements OpenWindow {
    */
   private showSnapshot(snapshot: DeskSnapshot): void {
 
-    // Both of these phases show the buddy list.
-    if (snapshot.phase === "online" || snapshot.phase === "reconnecting") {
+    // Notifications and the tray need it later.
+    this.newestSnapshot = createPresent(snapshot);
+
+    // Two phases show the buddy list.
+    if (hasBuddyList(snapshot.phase)) {
 
       // Update the list.
       this.showBuddyList(snapshot);

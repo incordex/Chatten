@@ -4,7 +4,7 @@
 
 // The state holds cards and messages.
 import type { KeyCard } from "@chatten/identity";
-import type { ChatMessage } from "@chatten/messages";
+import { type ChatMessage, NO_PICTURE } from "@chatten/messages";
 import { ABSENT, type Optional } from "@incordex/primitives";
 
 /** The first position of a lane. */
@@ -53,6 +53,9 @@ export interface StoredContact {
   /** The messages in order. */
   readonly messages: readonly StoredMessage[];
 
+  /** The picture that the buddy showed most recently, or an empty text. */
+  readonly picture: string;
+
   /** How many own pages of this chat are read from Incordex. */
   readonly ownPageCount: number;
 
@@ -74,10 +77,27 @@ export interface AccountState {
 
   /** Whether the buddy list has changes that are not on Incordex yet. */
   readonly isDiaryOutdated: boolean;
+
+  /** The own picture, or an empty text. */
+  readonly picture: string;
+
+  /** How many pages with own pictures are read from Incordex. */
+  readonly picturePageCount: number;
+
+  /** Whether the own picture is not on Incordex yet. */
+  readonly isPictureOutdated: boolean;
 }
 
 /** The state of a new person. */
-export const EMPTY_ACCOUNT_STATE: AccountState = { contacts: [], profileText: "", diaryPageCount: FIRST_PAGE, isDiaryOutdated: false };
+export const EMPTY_ACCOUNT_STATE: AccountState = {
+  contacts: [],
+  profileText: "",
+  diaryPageCount: FIRST_PAGE,
+  isDiaryOutdated: false,
+  picture: NO_PICTURE,
+  picturePageCount: FIRST_PAGE,
+  isPictureOutdated: false,
+};
 
 /**
  * Creates a contact about whom nothing is known yet.
@@ -89,5 +109,17 @@ export const EMPTY_ACCOUNT_STATE: AccountState = { contacts: [], profileText: ""
 export function createContact(screenName: string, groupName: string): StoredContact {
 
   // The lanes start at their first page.
-  return { screenName, groupName, isBlocked: false, card: ABSENT, offeredCard: ABSENT, messages: [], ownPageCount: FIRST_PAGE, buddyPageCount: FIRST_PAGE };
+  return { screenName, groupName, isBlocked: false, card: ABSENT, offeredCard: ABSENT, messages: [], picture: NO_PICTURE, ownPageCount: FIRST_PAGE, buddyPageCount: FIRST_PAGE };
+}
+
+/**
+ * Fills in what an older version of Chatten did not write yet.
+ *
+ * @param state The state from the file.
+ * @returns The complete state.
+ */
+export function completeAccountState(state: AccountState): AccountState {
+
+  // Everything that is missing starts as for a new person.
+  return { ...EMPTY_ACCOUNT_STATE, ...state, contacts: state.contacts.map((contact) => ({ ...createContact(contact.screenName, contact.groupName), ...contact })) };
 }

@@ -122,12 +122,40 @@ export function createButtonRow(buttons: readonly HTMLElement[]): HTMLElement {
 }
 
 /**
+ * Creates the button that copies an address.
+ *
+ * @param addressElement The element with the address.
+ * @param showMessage Shows a problem.
+ * @returns The button.
+ */
+export function createCopyButton(addressElement: HTMLOutputElement, showMessage: (text: string) => void): HTMLButtonElement {
+
+  // The address is read after the click.
+  return createTextButton("copy-button", "Copy Address", () => {
+
+    // The system can refuse.
+    navigator.clipboard.writeText(addressElement.value).catch(() => showMessage("The address could not be copied. Please select it and copy it yourself."));
+  });
+}
+
+/**
+ * Does nothing after a message, which is what most messages need.
+ *
+ * @returns Nothing.
+ */
+function doNothing(): void {
+
+  // The message said everything.
+}
+
+/**
  * Shows a message in the middle of the window.
  *
  * @param text The message.
+ * @param handleClose Is called after the person has read the message.
  * @returns Nothing.
  */
-export function showMessageBox(text: string): void {
+export function showMessageBox(text: string, handleClose: () => void = doNothing): void {
 
   // The native dialog keeps the keyboard inside.
   const messageBox = createElement("dialog", { className: "message-box", identifier: "message-box" }, [createParagraph(text)]);
@@ -136,7 +164,14 @@ export function showMessageBox(text: string): void {
   messageBox.append(createButtonRow([createTextButton("message-box-button", "OK", () => messageBox.close())]));
 
   // Clean up afterwards.
-  messageBox.addEventListener("close", () => messageBox.remove());
+  messageBox.addEventListener("close", () => {
+
+    // The message is read.
+    messageBox.remove();
+
+    // Go on with what was waiting for it.
+    handleClose();
+  });
 
   // Only the newest message matters.
   removeMessageBoxes();

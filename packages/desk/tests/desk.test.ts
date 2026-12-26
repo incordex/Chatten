@@ -10,9 +10,9 @@ import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Desk } from "@chatten/desk";
-import type { BuddyView, DeskCommand, DeskEvent, DeskSnapshot, MessageView } from "@chatten/desk-protocol";
-import { PLAIN_STYLE } from "@chatten/messages";
-import { ERGO_PATH, type IncordexWorld, type IrcWorld, LOCAL_HOST, startIncordexWorld, startIrcWorld } from "@chatten/test-world";
+import type { BuddyView, DeskCommand, DeskEvent, DeskSnapshot, MessageView, PictureView } from "@chatten/desk-protocol";
+import { encodePicture, NO_PICTURE, PICTURE_SIDE_LENGTH, PLAIN_STYLE } from "@chatten/messages";
+import { createTestPicture, ERGO_PATH, type IncordexWorld, type IrcWorld, LOCAL_HOST, startIncordexWorld, startIrcWorld } from "@chatten/test-world";
 import { findFirst, readElement } from "@incordex/primitives";
 
 /** Every test takes less time than this. */
@@ -35,6 +35,18 @@ const ONE_WARNING = 10;
 
 /** The height of a message that is not in a block. */
 const NO_BLOCK = 0;
+
+/** Fills the picture of the first person. */
+const ALICE_FILLING = 1;
+
+/** Fills the picture of the second person. */
+const BOB_FILLING = 2;
+
+/** The picture of the first person. */
+const ALICE_PICTURE = encodePicture(createTestPicture(PICTURE_SIDE_LENGTH, ALICE_FILLING));
+
+/** The picture of the second person. */
+const BOB_PICTURE = encodePicture(createTestPicture(PICTURE_SIDE_LENGTH, BOB_FILLING));
 
 /** The length of a list with one message. */
 const ONE_MESSAGE = 1;
@@ -230,6 +242,40 @@ class Person {
   }
 
   /**
+   * Tells whether the windows can draw the picture of the first buddy.
+   *
+   * @param picture The expected picture.
+   * @returns True when the state names the picture and the windows have it.
+   */
+  hasBuddyPicture(picture: string): boolean {
+
+    // The picture comes in an event of its own.
+    return this.readPictures().some((view) => view.pictureName === this.readFirstBuddy().pictureName && view.pictureAddress.endsWith(picture));
+  }
+
+  /**
+   * Reads all pictures that the windows have received.
+   *
+   * @returns The pictures. They can repeat.
+   */
+  readPictures(): readonly PictureView[] {
+
+    // Leave out all other events.
+    return this.events.flatMap((event) => (event.kind === "pictures" ? event.pictures : []));
+  }
+
+  /**
+   * Reads the typing signs that have arrived.
+   *
+   * @returns The signs in order.
+   */
+  readTypingSigns(): readonly boolean[] {
+
+    // Leave out all other events.
+    return this.events.flatMap((event) => (event.kind === "typing" ? [event.isTyping] : []));
+  }
+
+  /**
    * Tells whether a new message has rung the bell.
    *
    * @returns True when a message has arrived.
@@ -383,6 +429,27 @@ test.skipIf(!hasIrcServer)("two buddies chat live and offline, and the recovery 
   // Bob gets the message at once, long before the next block.
   await bob.waitUntil("the live message", () => listTexts(bob.readMessages("Alice")).includes("hey bob :-)"));
 
+  // Alice picks a picture while Bob is online.
+  await alice.run({ kind: "set-picture", picture: ALICE_PICTURE });
+
+  // Bob's window can draw it.
+  await bob.waitUntil("the picture of Alice", () => bob.hasBuddyPicture(ALICE_PICTURE));
+
+  // Bob picks one too.
+  await bob.run({ kind: "set-picture", picture: BOB_PICTURE });
+
+  // Alice sees it.
+  await alice.waitUntil("the picture of Bob", () => alice.hasBuddyPicture(BOB_PICTURE));
+
+  // Bob starts to write, and stops again.
+  await bob.run({ kind: "typing", screenName: "Alice", isTyping: true });
+
+  // Nothing remains of the attempt.
+  await bob.run({ kind: "typing", screenName: "Alice", isTyping: false });
+
+  // Alice has seen both.
+  await alice.waitUntil("the typing signs", () => alice.readTypingSigns().join() === [true, false].join());
+
   // Bob adds Alice.
   await bob.run({ kind: "add-buddy", screenName: "alice", groupName: "Family" });
 
@@ -415,6 +482,12 @@ test.skipIf(!hasIrcServer)("two buddies chat live and offline, and the recovery 
 
   // The level goes up.
   await bob.waitUntil("the warning", () => bob.readSnapshot().self.warningLevel === ONE_WARNING);
+
+  // Bob removes his picture.
+  await bob.run({ kind: "set-picture", picture: NO_PICTURE });
+
+  // Alice sees the letter again.
+  await alice.waitUntil("no picture of Bob", () => alice.readFirstBuddy().pictureName === "");
 
   // Bob signs off.
   await bob.run({ kind: "sign-off" });
@@ -463,6 +536,9 @@ test.skipIf(!hasIrcServer)("two buddies chat live and offline, and the recovery 
 
   // All messages of both sides come back in order.
   await newAlice.waitUntil("the old chat", () => listTexts(newAlice.readMessages("Bob")).join("|") === ["hey bob :-)", LONG_TEXT, "you missed this"].join("|"));
+
+  // Her picture came back.
+  await newAlice.waitUntil("the own picture", () => newAlice.readSnapshot().self.pictureName === alice.readSnapshot().self.pictureName);
 
   // The buddy list came back too.
   expect(newAlice.readFirstBuddy()).toMatchObject({ screenName: "Bob", groupName: "Buddies" });

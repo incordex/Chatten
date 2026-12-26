@@ -8,6 +8,7 @@ import type { BuddyView, MessageState, MessageView, Presence } from "@chatten/de
 import { computeSafetyNumber, type KeyCard } from "@chatten/identity";
 import type { Optional } from "@incordex/primitives";
 import type { Courier } from "./courier.ts";
+import { computePictureName } from "./picture-name.ts";
 import { selectWaitingMessages } from "./postman.ts";
 
 /** The most messages that a window shows. Older ones stay on this computer and on Incordex. */
@@ -73,6 +74,7 @@ function createBuddyView(contact: StoredContact, courier: Courier, ownCard: KeyC
     awayText: status.awayText,
     profileText: status.profileText,
     warningLevel: status.warningLevel,
+    pictureName: computePictureName(contact.picture),
     isBlocked: contact.isBlocked,
     hasKey: contact.card.isPresent,
     hasNewKey: contact.offeredCard.isPresent,

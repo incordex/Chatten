@@ -3,8 +3,8 @@
  */
 
 // Whispers use the shared binary format.
-import { type ChatMessage, encodeBoolean, encodeChatMessage, encodeText, readBoolean, readChatMessage, readText } from "@chatten/messages";
-import { type BinaryReader, concatenateBytes, decodeCompletely, DecodingError, encodeUnsigned32, encodeUnsigned64 } from "@incordex/primitives";
+import { type ChatMessage, encodeBoolean, encodeChatMessage, encodeText, isBuddyPicture, readBoolean, readChatMessage, readText } from "@chatten/messages";
+import { type BinaryReader, concatenateBytes, decodeCompletely, DecodingError, encodeByteString, encodeUnsigned32, encodeUnsigned64 } from "@incordex/primitives";
 
 /** The number of a message. */
 const MESSAGE_CODE = 1;
@@ -14,6 +14,18 @@ const STATUS_CODE = 2;
 
 /** The number of a warning. */
 const WARNING_CODE = 3;
+
+/** The number of a sign that somebody types. */
+const TYPING_CODE = 4;
+
+/** The number of the name of a picture. */
+const PICTURE_NAME_CODE = 5;
+
+/** The number of a request for a picture. */
+const PICTURE_REQUEST_CODE = 6;
+
+/** The number of a picture. */
+const PICTURE_CODE = 7;
 
 /** The highest warning level in percent. */
 const MAXIMUM_WARNING_LEVEL = 100;
@@ -70,8 +82,45 @@ export interface WarningWhisper {
   readonly sentAt: number;
 }
 
+/** Tells that the sender types, or has stopped. It is never kept anywhere. */
+export interface TypingWhisper {
+
+  /** Identifies this kind of whisper. */
+  readonly kind: "typing";
+
+  /** Whether the sender types right now. */
+  readonly isTyping: boolean;
+}
+
+/** Tells which picture the sender has, so that the receiver can ask for it when it is new. */
+export interface PictureNameWhisper {
+
+  /** Identifies this kind of whisper. */
+  readonly kind: "picture-name";
+
+  /** The name of the picture. It is empty for somebody without a picture. */
+  readonly pictureName: string;
+}
+
+/** Asks for the picture of the receiver. */
+export interface PictureRequestWhisper {
+
+  /** Identifies this kind of whisper. */
+  readonly kind: "picture-request";
+}
+
+/** Carries the picture of the sender. */
+export interface PictureWhisper {
+
+  /** Identifies this kind of whisper. */
+  readonly kind: "picture";
+
+  /** The bytes of the picture. */
+  readonly pictureBytes: Uint8Array;
+}
+
 /** Every possible whisper. */
-export type WhisperContent = MessageWhisper | StatusWhisper | WarningWhisper;
+export type WhisperContent = MessageWhisper | StatusWhisper | WarningWhisper | TypingWhisper | PictureNameWhisper | PictureRequestWhisper | PictureWhisper;
 
 /**
  * Lists the parts of an encoded whisper.
@@ -96,6 +145,14 @@ function encodeWhisperParts(content: WhisperContent): readonly Uint8Array[] {
       ];
     case "warning":
       return [encodeUnsigned32(WARNING_CODE), encodeUnsigned64(BigInt(content.sentAt))];
+    case "typing":
+      return [encodeUnsigned32(TYPING_CODE), encodeBoolean(content.isTyping)];
+    case "picture-name":
+      return [encodeUnsigned32(PICTURE_NAME_CODE), encodeText(content.pictureName)];
+    case "picture-request":
+      return [encodeUnsigned32(PICTURE_REQUEST_CODE)];
+    case "picture":
+      return [encodeUnsigned32(PICTURE_CODE), encodeByteString(content.pictureBytes)];
   }
 }
 
@@ -151,6 +208,28 @@ function readPersonStatus(reader: BinaryReader): PersonStatus {
 }
 
 /**
+ * Reads a picture.
+ *
+ * @param reader The reader in front of the picture.
+ * @returns The bytes of the picture. The function throws when no window should draw them.
+ */
+function readPicture(reader: BinaryReader): Uint8Array {
+
+  // The picture comes from another person.
+  const pictureBytes = reader.readByteString();
+
+  // A dangerous picture never reaches the windows.
+  if (!isBuddyPicture(pictureBytes)) {
+
+    // Refuse the whisper.
+    throw new DecodingError("This is not a buddy picture.");
+  }
+
+  // Return the checked picture.
+  return pictureBytes;
+}
+
+/**
  * Reads a whisper.
  *
  * @param reader The reader at the start of the whisper.
@@ -169,6 +248,14 @@ function readWhisper(reader: BinaryReader): WhisperContent {
       return { kind: "status", sentAt: Number(reader.readUnsigned64()), status: readPersonStatus(reader) };
     case WARNING_CODE:
       return { kind: "warning", sentAt: Number(reader.readUnsigned64()) };
+    case TYPING_CODE:
+      return { kind: "typing", isTyping: readBoolean(reader) };
+    case PICTURE_NAME_CODE:
+      return { kind: "picture-name", pictureName: readShortText(reader) };
+    case PICTURE_REQUEST_CODE:
+      return { kind: "picture-request" };
+    case PICTURE_CODE:
+      return { kind: "picture", pictureBytes: readPicture(reader) };
     default:
       throw new DecodingError(`The whisper number ${whisperCode} is unknown.`);
   }

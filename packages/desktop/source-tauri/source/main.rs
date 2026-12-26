@@ -36,6 +36,31 @@ fn send_to_desk(desk_process: State<'_, DeskProcess>, command_text: String) -> R
         .map_err(|failure| failure.to_string())
 }
 
+/// Shows the buddy list again, because somebody started Chatten a second time.
+///
+/// # Arguments
+///
+/// * `app_handle` - The program that runs already.
+fn show_main_window(app_handle: &AppHandle) {
+
+    // The window exists as long as the program runs.
+    if let Some(main_window) = app_handle.get_webview_window(MAIN_WINDOW) {
+
+        // It can be hidden, in the task bar, or behind others.
+        let result = main_window
+            .show()
+            .and_then(|()| main_window.unminimize())
+            .and_then(|()| main_window.set_focus());
+
+        // The person can still use the tray.
+        if let Err(failure) = result {
+
+            // Explain the problem to developers.
+            eprintln!("The buddy list did not come back: {failure}");
+        }
+    }
+}
+
 /// Reacts to what happens to the program and its windows.
 ///
 /// # Arguments
@@ -65,8 +90,11 @@ fn handle_run_event(app_handle: &AppHandle, run_event: RunEvent) {
 /// Starts the program.
 fn main() {
 
-    // Prepare the windows and the desk.
+    // Prepare the windows and the desk. Two programs would write to the same files, so a second one only shows the
+    // window of the first.
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app_handle, _arguments, _directory| show_main_window(app_handle)))
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![send_to_desk])
         .setup(|app| {
 

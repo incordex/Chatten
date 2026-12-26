@@ -8,11 +8,12 @@ import { ArchiveClient, NodeConnection, parseCoins } from "@chatten/archive";
 import type { Chime, SelfView, ServerSettings } from "@chatten/desk-protocol";
 import { deriveIdentity, encodeRecoveryWords, type Identity } from "@chatten/identity";
 import { normalizeScreenName } from "@chatten/irc-client";
-import { createChatMessage, MAXIMUM_TEXT_LENGTH, type TextStyle } from "@chatten/messages";
+import { createChatMessage, decodePicture, isBuddyPicture, MAXIMUM_TEXT_LENGTH, NO_PICTURE, type TextStyle } from "@chatten/messages";
 import { MAXIMUM_STATUS_TEXT_LENGTH } from "@chatten/whisper";
 import { ABSENT } from "@incordex/primitives";
 import { ContactBook } from "./contact-book.ts";
 import { Courier, type NoticeSender } from "./courier.ts";
+import { computePictureName } from "./picture-name.ts";
 import { Postman } from "./postman.ts";
 
 /** Changes are written together after this pause. */
@@ -50,6 +51,9 @@ export interface AccountHost {
 
   /** Something needs the attention of the person. */
   readonly handleNotice: (text: string) => void;
+
+  /** A buddy types, or has stopped. */
+  readonly handleTyping: (accountName: string, isTyping: boolean) => void;
 }
 
 /** One open account. */
@@ -138,7 +142,7 @@ export class OpenAccount {
     const { awayText, profileText, warningLevel } = this.courier.readOwnStatus();
 
     // Add the name.
-    return { screenName: this.screenName, awayText, profileText, warningLevel };
+    return { screenName: this.screenName, awayText, profileText, warningLevel, pictureName: computePictureName(this.contactBook.readState().picture) };
   }
 
   /**
@@ -293,6 +297,29 @@ export class OpenAccount {
   }
 
   /**
+   * Changes the own picture.
+   *
+   * @param picture The new picture, or an empty text.
+   * @returns Nothing.
+   */
+  changePicture(picture: string): void {
+
+    // Buddies refuse everything else.
+    if (picture === NO_PICTURE || isBuddyPicture(decodePicture(picture))) {
+
+      // Keep the picture, and save it with the next page.
+      this.contactBook.changePicture(picture);
+
+      // Tell all buddies.
+      this.courier.broadcastPictureName();
+    } else {
+
+      // Explain what is wrong.
+      this.host.handleNotice("This picture cannot be used. Please try another one.");
+    }
+  }
+
+  /**
    * Warns somebody.
    *
    * @param screenName The screen name.
@@ -334,6 +361,9 @@ export class OpenAccount {
 
     // Stop working with Incordex.
     this.postman.stop();
+
+    // The next account must not send the pictures of this one.
+    this.courier.stopPictures();
 
     // Keep everything that has not been written yet.
     this.save();

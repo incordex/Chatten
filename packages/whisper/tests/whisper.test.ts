@@ -4,8 +4,10 @@
 
 // The test runner and the whispers.
 import { expect, test } from "bun:test";
-import { type AssembledWhisper, createFrames, FrameAssembler } from "@chatten/whisper";
-import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
+import { PICTURE_SIDE_LENGTH } from "@chatten/messages";
+import { createTestPicture } from "@chatten/test-world";
+import { type AssembledWhisper, createFrames, decodeWhisper, encodeWhisper, FrameAssembler, type WhisperContent } from "@chatten/whisper";
+import { ABSENT, createPresent, DecodingError, type Optional } from "@incordex/primitives";
 
 /** The sender. */
 const SENDER = "mila";
@@ -93,4 +95,42 @@ test("ordinary notices are left alone", () => {
 
   // Servers and other programs send texts too.
   expect(new FrameAssembler().addFrame(SENDER, "*** Looking up your hostname").isPresent).toBe(false);
+});
+
+/**
+ * Writes and reads whispers.
+ *
+ * @param contents The whispers.
+ * @returns What comes back.
+ */
+function repeatWhispers(contents: readonly WhisperContent[]): readonly WhisperContent[] {
+
+  // Each whisper is alone.
+  return contents.map((content) => decodeWhisper(encodeWhisper(content)));
+}
+
+// Typing signs and pictures use the same boxes as messages.
+test("typing signs and pictures keep their content", () => {
+
+  // One of each kind.
+  const contents: readonly WhisperContent[] = [
+    { kind: "typing", isTyping: true },
+    { kind: "typing", isTyping: false },
+    { kind: "picture-name", pictureName: "0123456789abcdef" },
+    { kind: "picture-request" },
+    { kind: "picture", pictureBytes: createTestPicture(PICTURE_SIDE_LENGTH, LAST_FRAME_COUNT) },
+  ];
+
+  // Write and read each of them.
+  expect(repeatWhispers(contents)).toEqual([...contents]);
+});
+
+// A picture could be a trap.
+test("a whisper with a dangerous picture is refused", () => {
+
+  // The picture claims to be much larger than allowed.
+  const whisperBytes = encodeWhisper({ kind: "picture", pictureBytes: createTestPicture(CONTENT_LENGTH, LAST_FRAME_COUNT) });
+
+  // The reader does not pass it on.
+  expect(() => decodeWhisper(whisperBytes)).toThrow(DecodingError);
 });
