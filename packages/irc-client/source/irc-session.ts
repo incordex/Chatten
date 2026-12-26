@@ -12,6 +12,8 @@ import { addCapabilities, CAPABILITY_QUESTION, CONTINUATION_MARK, hasRequiredCap
 import { type EndReason, readFarewell } from "./connection-end.ts";
 import { formatIrcLine, type IrcLine, parseIrcLine } from "./irc-line.ts";
 import { type IrcServerAddress, type LineConnection, openLineConnection } from "./line-connection.ts";
+import { LineQueue, type LineUrgency, type WaitingUrgency } from "./line-queue.ts";
+import { PresenceWatcher } from "./presence-watcher.ts";
 
 /** Lets new people create a screen name. */
 const REGISTRATION_CAPABILITY = "draft/account-registration";
@@ -37,12 +39,6 @@ const REGISTRATION_COMMAND = "REGISTER";
 /** The server says so when somebody has the name already. */
 const EXISTING_ACCOUNT_CODE = "ACCOUNT_EXISTS";
 
-/** Announces support for watching nicknames. */
-const MONITOR_FEATURE = "MONITOR";
-
-/** The most nicknames in one line. */
-const NICKNAMES_PER_LINE = 15;
-
 /** How often the program shows that it is still there, and asks who is online on old servers. */
 const HEARTBEAT_IN_MILLISECONDS = 30_000;
 
@@ -57,6 +53,9 @@ const FIRST_POSITION = 0;
 
 /** The second parameter of a line. */
 const SECOND_POSITION = 1;
+
+/** The parameter with the names that do not fit on the list of the server. */
+const REFUSED_NAMES_POSITION = 2;
 
 /** The last parameter of a line. */
 const LAST_POSITION = -1;
@@ -141,8 +140,14 @@ export class IrcSession {
   /** What the server can do. */
   private readonly capabilities = new Set<string>();
 
-  /** The names that are watched, in the form for comparisons. */
-  private readonly watchedNames = new Set<string>();
+  /** Lets lines wait until the server can take them. Signing on does without it. */
+  private readonly lineQueue = new LineQueue((lineText) => this.connection.sendLine(lineText));
+
+  /** Knows whose presence matters. */
+  private readonly presenceWatcher = new PresenceWatcher(
+    (lineText) => this.lineQueue.send(lineText, "question"),
+    (screenName, isOnline) => this.handler.handlePresence(screenName, isOnline),
+  );
 
   /** The timers that end with the session. */
   private readonly timers = new Set<NodeJS.Timeout>();
@@ -155,9 +160,6 @@ export class IrcSession {
 
   /** Whether the server has confirmed the password. */
   private isAuthenticated = false;
-
-  /** Whether the server reports presence on its own. */
-  private canMonitor = false;
 
   /** How many heartbeats have passed since the last line. */
   private silentHeartbeats = NO_HEARTBEATS;
@@ -224,12 +226,25 @@ export class IrcSession {
    *
    * @param receiverName The screen name of the receiver.
    * @param text The text, which must fit into one line.
+   * @param urgency How urgent it is.
    * @returns Nothing.
    */
-  sendNotice(receiverName: string, text: string): void {
+  sendNotice(receiverName: string, text: string, urgency: LineUrgency): void {
 
     // Notices never cause automatic answers.
-    this.connection.sendLine(formatIrcLine("NOTICE", [receiverName], text));
+    this.lineQueue.send(formatIrcLine("NOTICE", [receiverName], text), urgency);
+  }
+
+  /**
+   * Forgets lines that have not left yet.
+   *
+   * @param urgency Which kind of lines.
+   * @returns Nothing.
+   */
+  dropLines(urgency: WaitingUrgency): void {
+
+    // Something newer replaces them.
+    this.lineQueue.drop(urgency);
   }
 
   /**
@@ -241,7 +256,7 @@ export class IrcSession {
   announceAway(awayText: string): void {
 
     // The command without a text means that the person is back.
-    this.connection.sendLine(awayText === NO_TEXT ? "AWAY" : formatIrcLine("AWAY", [], awayText));
+    this.lineQueue.send(awayText === NO_TEXT ? "AWAY" : formatIrcLine("AWAY", [], awayText), "status");
   }
 
   /**
@@ -252,54 +267,8 @@ export class IrcSession {
    */
   watchPeople(screenNames: readonly string[]): void {
 
-    // Remember the names for the questions to old servers.
-    this.rememberNames(screenNames);
-
-    // Ask in lines that are short enough.
-    this.requestPresence(cutIntoPieces(screenNames, NICKNAMES_PER_LINE));
-  }
-
-  /**
-   * Stops watching somebody.
-   *
-   * @param screenName The screen name.
-   * @returns Nothing.
-   */
-  forgetPerson(screenName: string): void {
-
-    // Old servers are no longer asked.
-    this.watchedNames.delete(normalizeScreenName(screenName));
-
-    // New servers have a list of their own.
-    if (this.canMonitor) {
-
-      // Take the name off the list.
-      this.connection.sendLine(`MONITOR - ${screenName}`);
-    }
-  }
-
-  /**
-   * Remembers watched names.
-   *
-   * @param screenNames The screen names.
-   * @returns Nothing.
-   */
-  private rememberNames(screenNames: readonly string[]): void {
-
-    // A set ignores repeated names.
-    screenNames.forEach((screenName) => this.watchedNames.add(normalizeScreenName(screenName)));
-  }
-
-  /**
-   * Asks for the presence of people.
-   *
-   * @param namePieces The names, in pieces that fit into a line.
-   * @returns Nothing.
-   */
-  private requestPresence(namePieces: readonly (readonly string[])[]): void {
-
-    // New servers keep a list, and old servers answer once.
-    namePieces.forEach((names) => this.connection.sendLine(this.canMonitor ? `MONITOR + ${names.join(",")}` : `ISON ${names.join(" ")}`));
+    // It depends on the server how this works.
+    this.presenceWatcher.watch(screenNames);
   }
 
   /**
@@ -320,6 +289,9 @@ export class IrcSession {
     switch (line.command) {
       case "PING":
         this.connection.sendLine(formatIrcLine("PONG", [], lastParameter));
+        break;
+      case "PONG":
+        this.lineQueue.noteAnswer();
         break;
       case "CAP":
         this.processCapabilities(line.parameters.slice(SECOND_POSITION), lastParameter);
@@ -365,20 +337,23 @@ export class IrcSession {
         this.checkAssignedName(line.parameters.at(FIRST_POSITION) ?? NOBODY);
         break;
       case "005":
-        this.canMonitor ||= line.parameters.join(" ").includes(MONITOR_FEATURE);
+        this.presenceWatcher.readFeatures(line.parameters);
         break;
       case "376":
       case "422":
         this.completeSignOn();
         break;
       case "730":
-        this.reportPresence(parseNicknames(lastParameter), true);
+        this.presenceWatcher.processReport(parseNicknames(lastParameter), true);
         break;
       case "731":
-        this.reportPresence(parseNicknames(lastParameter), false);
+        this.presenceWatcher.processReport(parseNicknames(lastParameter), false);
         break;
       case "303":
-        this.processOnlineList(lastParameter);
+        this.presenceWatcher.processAnswer(lastParameter);
+        break;
+      case "734":
+        this.presenceWatcher.processFullList(line.parameters.at(REFUSED_NAMES_POSITION) ?? NO_TEXT);
         break;
       case "NOTICE":
         this.processNotice(line, lastParameter);
@@ -632,46 +607,6 @@ export class IrcSession {
   }
 
   /**
-   * Reports who came or went.
-   *
-   * @param screenNames The names.
-   * @param isOnline Whether they came.
-   * @returns Nothing.
-   */
-  private reportPresence(screenNames: readonly string[], isOnline: boolean): void {
-
-    // Each person is reported alone.
-    screenNames.forEach((screenName) => this.handler.handlePresence(normalizeScreenName(screenName), isOnline));
-  }
-
-  /**
-   * Processes the answer of an old server.
-   *
-   * @param onlineText The names of everybody who is online.
-   * @returns Nothing.
-   */
-  private processOnlineList(onlineText: string): void {
-
-    // Everybody else is offline.
-    const onlineNames = new Set(normalizeScreenName(onlineText).split(" "));
-
-    // Compare the answer with the watched names.
-    this.reportOnlineNames(onlineNames);
-  }
-
-  /**
-   * Reports the presence of all watched people.
-   *
-   * @param onlineNames The names of everybody who is online.
-   * @returns Nothing.
-   */
-  private reportOnlineNames(onlineNames: ReadonlySet<string>): void {
-
-    // The receiver ignores what it already knows.
-    this.watchedNames.forEach((watchedName) => this.handler.handlePresence(watchedName, onlineNames.has(watchedName)));
-  }
-
-  /**
    * Shows the server that the program is still there.
    *
    * @returns Nothing.
@@ -689,25 +624,10 @@ export class IrcSession {
     } else if (this.stage === "signed-on") {
 
       // Ask for a sign of life.
-      this.connection.sendLine("PING chatten");
+      this.lineQueue.ask();
 
-      // Old servers have to be asked who is online, and they answer one line at a time.
-      this.pollPresence();
-    }
-  }
-
-  /**
-   * Asks an old server who is online.
-   *
-   * @returns Nothing.
-   */
-  private pollPresence(): void {
-
-    // New servers report changes on their own.
-    if (!this.canMonitor && this.watchedNames.size > FIRST_POSITION) {
-
-      // One line has to hold all names, because the answer does not say what was asked.
-      this.connection.sendLine(`ISON ${Array.from(this.watchedNames).join(" ")}`);
+      // Some people have to be asked for again and again.
+      this.presenceWatcher.askAgain();
     }
   }
 

@@ -825,7 +825,7 @@ export class Desk {
 
     // Every function uses the current connection.
     return {
-      sendNotice: (accountName, text) => this.withKeeper((keeper) => keeper.sendNotice(accountName, text)),
+      sendNotice: (accountName, text, urgency) => this.withKeeper((keeper) => keeper.sendNotice(accountName, text, urgency)),
       watchPeople: (screenNames) => this.withKeeper((keeper) => keeper.watchPeople(screenNames)),
       handleChange: () => this.scheduleUpdate(),
       handleConversationChange: (screenName) => this.markConversation(screenName),
@@ -834,6 +834,7 @@ export class Desk {
       handleAwaited: (screenName) => this.emitEvent({ kind: "buddy-online", screenName: normalizeScreenName(screenName), spelledName: this.spellName(screenName) }),
       handleNotice: (text, values) => this.emitNotice(text, values),
       handleTyping: (accountName, isTyping) => this.emitEvent({ kind: "typing", screenName: accountName, isTyping }),
+      handleUselessPictures: () => this.withKeeper((keeper) => keeper.dropLines("picture")),
     };
   }
 
