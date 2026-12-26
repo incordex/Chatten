@@ -162,6 +162,18 @@ function startVisit(port: number, plan = ORDINARY_VISIT): Visit {
       handleSignedOn: (isFirstTime) => report.signOns.push(isFirstTime),
       handleGap: (problem) => report.gaps.push(problem),
       handleGivenUp: (problem) => report.ends.push(problem),
+      handlePlan: () => {
+
+        // Nobody counts down here.
+      },
+      handleAttempt: () => {
+
+        // Nobody looks at the attempts.
+      },
+      handleSteadiness: () => {
+
+        // Nobody looks at the state.
+      },
       handleNotice: () => {
 
         // Nobody writes in these tests.

@@ -8,11 +8,13 @@ import { ArchiveFailure, formatCoins, testNode } from "@chatten/archive";
 import type { ArchiveView, DeskCommand, DeskEvent, DeskPhase, DeskSnapshot, JoinRoomCommand, PersonCommand, SaveChatCommand, SelfView, ServerSettings, SignOnCommand, TextValues, UseFileCommand } from "@chatten/desk-protocol";
 import { createProblem, NO_PROBLEM, type Problem } from "@chatten/foundation";
 import { createSeed, decodeRecoveryWords } from "@chatten/identity";
-import { ConnectionKeeper, type ConnectionRhythm, isScreenName, normalizeScreenName, STANDARD_RHYTHM, testIrcServer } from "@chatten/irc-client";
+import { ConnectionKeeper, type EndReason, isScreenName, normalizeScreenName, testIrcServer } from "@chatten/irc-client";
 import { countFileParts, createPictureAddress, encodePicture, isPromisedPhoto, NO_PICTURE } from "@chatten/messages";
 import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
 import { openLink } from "./browser.ts";
 import { writeChatFile, writeReceivedFile } from "./chat-file.ts";
+import { ConnectionLog, NO_CONNECTION } from "./connection-log.ts";
+import { type DeskRhythm, STANDARD_DESK_RHYTHM } from "./desk-rhythm.ts";
 import { arrangeGroups, deleteGroup, listGroupNames, renameGroup } from "./groups.ts";
 import { type AccountHost, OpenAccount } from "./open-account.ts";
 import { createPictureViews, NO_PICTURE_NAME } from "./picture-name.ts";
@@ -89,8 +91,8 @@ export class Desk {
   /** Sends events to the windows. */
   private readonly emitEvent: (event: DeskEvent) => void;
 
-  /** When the keeper tries again. */
-  private readonly rhythm: ConnectionRhythm;
+  /** All durations. */
+  private readonly rhythm: DeskRhythm;
 
   /** Where the servers are. */
   private settings: ServerSettings;
@@ -106,6 +108,12 @@ export class Desk {
 
   /** Keeps the person on the IRC server for the whole visit. */
   private keeper: Optional<ConnectionKeeper> = ABSENT;
+
+  /** Remembers how the connection went. */
+  private connectionLog: Optional<ConnectionLog> = ABSENT;
+
+  /** The timer that tells about a long gap. */
+  private readonly longGapTimers = new Set<NodeJS.Timeout>();
 
   /** The open account. */
   private account: Optional<OpenAccount> = ABSENT;
@@ -135,7 +143,7 @@ export class Desk {
    * @param emitEvent Sends events to the windows.
    * @param rhythm When to try again after a lost connection. Tests use a quicker one.
    */
-  constructor(dataDirectory: string, emitEvent: (event: DeskEvent) => void, rhythm: ConnectionRhythm = STANDARD_RHYTHM) {
+  constructor(dataDirectory: string, emitEvent: (event: DeskEvent) => void, rhythm: DeskRhythm = STANDARD_DESK_RHYTHM) {
 
     // Keep the directory for the accounts.
     this.dataDirectory = dataDirectory;
@@ -641,6 +649,9 @@ export class Desk {
     // Show the progress.
     this.phase = "signing-on";
 
+    // Start a new page.
+    this.connectionLog = createPresent(new ConnectionLog());
+
     // Ask the doorman.
     this.connect(credentials);
   }
@@ -665,7 +676,10 @@ export class Desk {
       },
       {
         handleSignedOn: (isFirstTime) => this.processSignedOn(keeper, isFirstTime),
-        handleGap: (problem) => this.processGap(problem),
+        handleGap: (problem, reason) => this.processGap(problem, reason),
+        handlePlan: (nextAttemptAt) => this.changeLog((log) => log.notePlan(nextAttemptAt)),
+        handleAttempt: () => this.changeLog((log) => log.noteAttempt()),
+        handleSteadiness: (isSteady) => this.changeLog((log) => log.noteSteadiness(isSteady)),
         handleGivenUp: (problem) => this.signOff(problem),
         handleNotice: (senderName, text) => this.withAccount((account) => account.courier.processNotice(senderName, text)),
         handlePresence: (screenName, isOnline) => this.withAccount((account) => account.courier.processPresence(screenName, isOnline)),
@@ -675,6 +689,25 @@ export class Desk {
 
     // Keep it.
     this.keeper = createPresent(keeper);
+  }
+
+  /**
+   * Writes into the log of the connection, and shows the change.
+   *
+   * @param action What to write.
+   * @returns Nothing.
+   */
+  private changeLog(action: (log: ConnectionLog) => void): void {
+
+    // The log exists during a visit.
+    if (this.connectionLog.isPresent) {
+
+      // Write.
+      action(this.connectionLog.value);
+
+      // Show it.
+      this.scheduleUpdate();
+    }
   }
 
   /**
@@ -702,14 +735,20 @@ export class Desk {
    */
   private processSignedOn(keeper: ConnectionKeeper, isFirstTime: boolean): void {
 
+    // The gap is over.
+    this.changeLog((log) => log.noteConnected(Date.now()));
+
+    // Nobody has to hear about it any more.
+    this.clearTimers(this.longGapTimers);
+
     // After a gap, the account is still open.
     if (this.account.isPresent) {
 
       // Everything works again.
       this.phase = "online";
 
-      // A second connection takes over without a gap, and lines may have got lost with the old one. Meeting everybody again brings them back.
-      this.account.value.courier.forgetPresence();
+      // Nothing is known on a new connection.
+      this.account.value.courier.meetEverybodyAgain();
 
       // Ask who is online.
       this.account.value.watchEverybody();
@@ -838,6 +877,7 @@ export class Desk {
       handleAwaited: (screenName) => this.emitEvent({ kind: "buddy-online", screenName: normalizeScreenName(screenName), spelledName: this.spellName(screenName) }),
       handleNotice: (text, values) => this.emitNotice(text, values),
       handleTyping: (accountName, isTyping) => this.emitEvent({ kind: "typing", screenName: accountName, isTyping }),
+      doorPause: this.rhythm.doorPause,
       handleUselessPictures: () => this.withKeeper((keeper) => keeper.dropLines("picture")),
     };
   }
@@ -983,9 +1023,13 @@ export class Desk {
    * Goes on after the connection has ended or an attempt has failed. The keeper tries again by itself.
    *
    * @param problem The problem for people.
+   * @param reason The kind of the problem.
    * @returns Nothing.
    */
-  private processGap(problem: Problem): void {
+  private processGap(problem: Problem, reason: EndReason): void {
+
+    // Setup shows all gaps.
+    this.changeLog((log) => log.noteGap(problem, reason, Date.now()));
 
     // An open account survives a gap.
     if (this.account.isPresent) {
@@ -995,6 +1039,13 @@ export class Desk {
 
       // Nobody is known to be online.
       this.account.value.courier.forgetPresence();
+
+      // Failed attempts belong to the same gap.
+      if (this.longGapTimers.size === EMPTY_LENGTH) {
+
+        // Most gaps are over long before this. The timer stays in the set, so that the person hears about it once.
+        this.longGapTimers.add(setTimeout(() => this.emitEvent({ kind: "connection-lost" }), this.rhythm.longGap));
+      }
     } else if (this.phase === "signing-on") {
 
       // Tell why it takes so long. Somebody who types recovery words is not disturbed.
@@ -1034,6 +1085,12 @@ export class Desk {
 
     // Forget the password.
     this.visit = ABSENT;
+
+    // Forget how the connection went.
+    this.connectionLog = ABSENT;
+
+    // Nobody waits for the server any more.
+    this.clearTimers(this.longGapTimers);
 
     // Show the sign-on window.
     this.phase = "signed-off";
@@ -1237,7 +1294,7 @@ export class Desk {
   private createSnapshot(): DeskSnapshot {
 
     // These parts are always known.
-    const commonParts = { phase: this.phase, problem: this.problem, hasLockedKey: this.visit.isPresent && this.visit.value.files.hasVault(), settings: this.settings };
+    const commonParts = { phase: this.phase, connection: this.connectionLog.isPresent ? this.connectionLog.value.readView() : NO_CONNECTION, problem: this.problem, hasLockedKey: this.visit.isPresent && this.visit.value.files.hasVault(), settings: this.settings };
 
     // The rest needs an open account.
     return this.account.isPresent

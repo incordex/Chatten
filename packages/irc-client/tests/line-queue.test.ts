@@ -235,6 +235,18 @@ test("many messages at once reach a slow server without an end of the connection
       },
       handleGap: (problem) => gaps.push(problem.text),
       handleGivenUp: (problem) => gaps.push(problem.text),
+      handlePlan: () => {
+
+        // Nobody counts down here.
+      },
+      handleAttempt: () => {
+
+        // Nobody looks at the attempts.
+      },
+      handleSteadiness: () => {
+
+        // Nobody looks at the state.
+      },
       handleNotice: () => {
 
         // Nobody answers.

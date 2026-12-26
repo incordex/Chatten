@@ -299,6 +299,20 @@ select.text-field { -webkit-appearance: none; appearance: none; background: var(
 
 .own-status { color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* The line about a missing connection. */
+.connection-line { align-items: center; background: var(--note); border-radius: var(--round); box-shadow: inset 0 0 0 1px var(--note-line); display: flex; flex: none; gap: 8px; justify-content: space-between; padding: 6px 8px; }
+
+.connection-line .link-button { flex: none; }
+
+.is-uncertain { opacity: 60%; transition: opacity 0.3s; }
+
+/* The report about the connection. */
+.gap-list { display: flex; flex-direction: column; gap: 5px; list-style: none; margin: 0; max-height: 120px; overflow: auto; padding: 0; }
+
+.gap-line { display: flex; flex-direction: column; }
+
+.gap-reason { color: var(--quiet); font-size: 11px; }
+
 .saving-hint { align-items: center; background: var(--note); border: 0; border-radius: var(--round); box-shadow: inset 0 0 0 1px var(--note-line); display: flex; flex: none; gap: 7px; padding: 6px 8px; text-align: left; }
 
 .saving-hint:hover { box-shadow: inset 0 0 0 1px var(--sun); }

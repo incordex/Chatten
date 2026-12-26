@@ -19,13 +19,19 @@ import { describeNetwork, SurroundingsWatcher } from "./surroundings-watcher.ts"
 const NO_PAUSE = 0;
 
 /** Receives what happens during a visit. */
-export interface ConnectionKeeperHandler extends Pick<IrcSessionHandler, "handleNotice" | "handlePresence"> {
+export interface ConnectionKeeperHandler extends Pick<IrcSessionHandler, "handleNotice" | "handlePresence" | "handleSteadiness"> {
 
   /** The person is on the server. This happens again after each gap, and only the first time is the first one. */
   readonly handleSignedOn: (isFirstTime: boolean) => void;
 
   /** The connection is gone, or an attempt failed. The keeper tries again by itself. */
-  readonly handleGap: (problem: Problem) => void;
+  readonly handleGap: (problem: Problem, reason: EndReason) => void;
+
+  /** The next attempt is planned, for a time in milliseconds since 1970. */
+  readonly handlePlan: (nextAttemptAt: number) => void;
+
+  /** An attempt starts. */
+  readonly handleAttempt: () => void;
 
   /** The server does not let the person in, and only the person can change that. The visit is over. */
   readonly handleGivenUp: (problem: Problem) => void;
@@ -236,6 +242,9 @@ export class ConnectionKeeper {
     // This attempt replaces the planned one.
     this.clearTimers();
 
+    // Nobody has to count down any more.
+    this.handler.handleAttempt();
+
     // Everything goes through the keeper.
     this.session = createPresent(this.openSession());
   }
@@ -294,11 +303,18 @@ export class ConnectionKeeper {
    */
   private processSteadiness(session: IrcSession, isSteady: boolean): void {
 
-    // The first connection lives after all, so the second one is not needed.
-    if (isSteady && this.isPresentSession(session)) {
+    // The second connection has no say yet.
+    if (this.isPresentSession(session)) {
 
-      // The other side sees nothing of this.
-      this.endSpareSession();
+      // Tell the desk.
+      this.handler.handleSteadiness(isSteady);
+
+      // The first connection lives after all, so the second one is not needed.
+      if (isSteady) {
+
+        // The other side sees nothing of this.
+        this.endSpareSession();
+      }
     }
   }
 
@@ -487,19 +503,22 @@ export class ConnectionKeeper {
       // The answer to a registration can be lost although the server has made the name.
       this.request = { ...this.request, canNameExist: this.request.canNameExist || reason === "broken" };
 
+      // Tell the desk before anything new happens.
+      this.handler.handleGap(problem, reason);
+
       // A second connection may be on its way already.
       if (this.spareSession.isPresent) {
 
         // It is the next attempt.
         this.promoteSpareSession();
+
+        // It is running already.
+        this.handler.handleAttempt();
       } else {
 
         // Try again after a while.
         this.scheduleAttempt(this.planner.planAfter(reason, Date.now()));
       }
-
-      // Tell the desk.
-      this.handler.handleGap(problem);
     }
   }
 
@@ -516,6 +535,9 @@ export class ConnectionKeeper {
 
     // Wait.
     this.timers.add(setTimeout(() => this.connect(), pause));
+
+    // The windows count down to this moment.
+    this.handler.handlePlan(Date.now() + pause);
   }
 
   /**

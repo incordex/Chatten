@@ -27,6 +27,7 @@ import {
 } from "@chatten/whisper";
 import { ABSENT, createPresent, DecodingError, findFirst, lookUp, type Optional } from "@incordex/primitives";
 import type { ContactBook } from "./contact-book.ts";
+import { DoorKeeper } from "./door-keeper.ts";
 import { computePictureName, NO_PICTURE_NAME } from "./picture-name.ts";
 import { selectWaitingMessages } from "./postman.ts";
 import { findSeat, findSeatByCard, listNeighbours, selectRooms } from "./rooms.ts";
@@ -162,6 +163,9 @@ export class Courier {
   /** Who is online. */
   private readonly onlineNames = new Set<string>();
 
+  /** Decides whom the list shows. */
+  private readonly doorKeeper: DoorKeeper;
+
   /** The newest status of each person. */
   private readonly statusWhispers = new Map<string, StatusWhisper>();
 
@@ -190,8 +194,9 @@ export class Courier {
    * @param contactBook The people and the messages.
    * @param sendNotice Sends lines through the current connection.
    * @param listener Receives what the courier learns.
+   * @param doorPause How long somebody who has vanished is still shown, in milliseconds.
    */
-  constructor(identity: Identity, contactBook: ContactBook, sendNotice: NoticeSender, listener: CourierListener) {
+  constructor(identity: Identity, contactBook: ContactBook, sendNotice: NoticeSender, listener: CourierListener, doorPause: number) {
 
     // Keep the person.
     this.identity = identity;
@@ -204,6 +209,9 @@ export class Courier {
 
     // Keep the receiver.
     this.listener = listener;
+
+    // Let doors close slowly.
+    this.doorKeeper = new DoorKeeper(doorPause, (accountName, isOpen, isQuiet) => this.processDoor(accountName, isOpen, isQuiet));
   }
 
   /**
@@ -216,6 +224,18 @@ export class Courier {
 
     // The server reports names in one form.
     return this.onlineNames.has(normalizeScreenName(screenName));
+  }
+
+  /**
+   * Tells whether the buddy list shows somebody as online. This lasts a little longer than the truth.
+   *
+   * @param screenName The screen name.
+   * @returns True until the door is closed.
+   */
+  isShownOnline(screenName: string): boolean {
+
+    // The keeper knows names in one form.
+    return this.doorKeeper.isShown(normalizeScreenName(screenName));
   }
 
   /**
@@ -327,14 +347,34 @@ export class Courier {
    */
   forgetPresence(): void {
 
+    // This was the last moment in which anything was known.
+    this.noteEverybodySeen();
+
     // The next connection reports everybody again.
     this.onlineNames.clear();
+
+    // The list keeps its last state.
+    this.doorKeeper.freeze();
 
     // Pictures on their way may be lost.
     this.suppliedNames.clear();
 
     // The buddy list changes.
     this.listener.handleChange();
+  }
+
+  /**
+   * Gets ready to meet everybody again on a new connection.
+   *
+   * @returns Nothing.
+   */
+  meetEverybodyAgain(): void {
+
+    // A second connection takes over without a gap, and lines may have got lost with the old one. Everybody counts as gone, so that both sides repeat them.
+    this.forgetPresence();
+
+    // The list waits until everybody is seen again.
+    this.doorKeeper.settle();
   }
 
   /**
@@ -482,11 +522,14 @@ export class Courier {
    */
   private noteChangedPresence(accountName: string, isOnline: boolean): void {
 
-    // Both directions have a sound and a consequence.
+    // Both directions have a consequence.
     if (isOnline) {
 
       // The person is here.
       this.onlineNames.add(accountName);
+
+      // Open the door, if it is not open yet.
+      this.doorKeeper.welcome(accountName);
 
       // Greet the person.
       this.greet(accountName);
@@ -495,8 +538,8 @@ export class Courier {
       // The person is gone.
       this.onlineNames.delete(accountName);
 
-      // The old status says nothing about the next visit.
-      this.statusWhispers.delete(accountName);
+      // The door closes a little later.
+      this.doorKeeper.letGo(accountName);
 
       // The picture may have to be sent again.
       this.suppliedNames.delete(accountName);
@@ -505,18 +548,36 @@ export class Courier {
       this.noteLastSeen(accountName);
     }
 
+    // The buddy list changes.
+    this.listener.handleChange();
+  }
+
+  /**
+   * Processes a door that opens or closes in the buddy list.
+   *
+   * @param accountName The person.
+   * @param isOpen Whether the person came.
+   * @param isQuiet Whether this is only news after an own gap.
+   * @returns Nothing.
+   */
+  private processDoor(accountName: string, isOpen: boolean, isQuiet: boolean): void {
+
     // Only people on the buddy list are worth a sound.
-    if (this.isBuddy(accountName) && !this.isMuted(accountName)) {
+    if (!isQuiet && this.isBuddy(accountName) && !this.isMuted(accountName)) {
 
       // A door opens or closes.
-      this.listener.handleChime(isOnline ? "door-open" : "door-close");
+      this.listener.handleChime(isOpen ? "door-open" : "door-close");
     }
 
-    // Somebody may have waited for this.
-    if (isOnline) {
+    // Both directions have a consequence.
+    if (isOpen) {
 
-      // Tell the person once.
+      // Somebody may have waited for this.
       this.announceAwaited(accountName);
+    } else {
+
+      // The old status says nothing about the next visit.
+      this.statusWhispers.delete(accountName);
     }
 
     // The buddy list changes.
@@ -1211,13 +1272,27 @@ export class Courier {
   }
 
   /**
+   * Stops everything that waits.
+   *
+   * @returns Nothing.
+   */
+  close(): void {
+
+    // Nobody looks at the doors any more.
+    this.doorKeeper.freeze();
+
+    // The next meeting sends them again.
+    this.stopReceipts();
+  }
+
+  /**
    * Stops all receipts that wait.
    *
    * @returns Nothing.
    */
-  stopReceipts(): void {
+  private stopReceipts(): void {
 
-    // The next meeting sends them again.
+    // Each buddy has a timer.
     this.receiptTimers.forEach((receiptTimer) => clearTimeout(receiptTimer));
   }
 

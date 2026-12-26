@@ -7,6 +7,7 @@ import type { ArchiveView, BuddyChange, BuddyView, DeskSnapshot } from "@chatten
 import { isScreenName } from "@chatten/foundation";
 import { askFirst, askTexts, showToast } from "../components/boxes.ts";
 import { createBuddyLine, describeSecondLine } from "../components/buddy-line.ts";
+import { ConnectionLine } from "../components/connection-status.ts";
 import { attachContextMenu, openContextMenu } from "../components/context-menu.ts";
 import { createBanner, createParagraph, createPictureButton, createTextButton } from "../components/controls.ts";
 import { ADD_DRAWING, AWAY_DRAWING, DELETE_DRAWING, FOLD_DRAWING, GROUP_DRAWING, INFO_DRAWING, KEY_DRAWING, MESSAGE_DRAWING, POSTAGE_DRAWING, ROOM_DRAWING } from "../components/drawings.ts";
@@ -208,6 +209,9 @@ class BuddyList {
   /** The line about the own status. */
   private readonly ownStatusElement = createElement("span", { className: "own-status", identifier: "own-status" });
 
+  /** The line about the connection. */
+  private readonly connectionLine: ConnectionLine;
+
   /** The own name. */
   private readonly ownNameElement = createElement("span", { className: "own-line-name", identifier: "own-line-name" });
 
@@ -244,6 +248,9 @@ class BuddyList {
     // Keep the state.
     this.snapshot = snapshot;
 
+    // One click ends every pause.
+    this.connectionLine = new ConnectionLine(() => context.sendCommand({ kind: "connect-now" }));
+
     // Search while the person types.
     this.searchField.addEventListener("input", () => this.update(this.snapshot));
 
@@ -269,6 +276,7 @@ class BuddyList {
       this.createMenu(),
       createBanner(),
       this.createOwnLine(),
+      this.connectionLine.element,
       this.savingHint,
       this.wordsHint,
       createElement("div", { className: "tab-row", identifier: "tab-row" }, [this.onlineTab, this.setupTab]),
@@ -313,13 +321,19 @@ class BuddyList {
     this.showToolbar();
 
     // Describe Incordex.
-    this.archiveElement.textContent = snapshot.phase === "reconnecting" ? translate("Connection lost. Trying again...") : describeArchive(snapshot.archive);
+    this.archiveElement.textContent = describeArchive(snapshot.archive);
+
+    // Say when the server is away.
+    this.connectionLine.update(snapshot.connection);
+
+    // Without a connection, the list shows its last state.
+    this.listElement.classList.toggle("is-uncertain", snapshot.phase === "reconnecting");
 
     // Offer help with the first coins.
-    this.savingHint.hidden = snapshot.archive.state !== "needs-postage";
+    this.savingHint.hidden = snapshot.archive.state !== "needs-postage" || !this.connectionLine.element.hidden;
 
     // One reminder at a time is enough.
-    this.wordsHint.hidden = snapshot.self.areWordsConfirmed || !this.savingHint.hidden;
+    this.wordsHint.hidden = snapshot.self.areWordsConfirmed || !this.savingHint.hidden || !this.connectionLine.element.hidden;
 
     // Describe the person.
     this.updateOwnStatus();
@@ -636,7 +650,7 @@ class BuddyList {
     const warningText = warningLevel > NOTHING ? ` (${warningLevel}%)` : "";
 
     // Somebody who wants peace should not forget it.
-    const onlineText = isQuietNow() ? translate("Online, do not disturb") : translate("Online");
+    const onlineText = this.snapshot.phase === "reconnecting" ? translate("Offline") : isQuietNow() ? translate("Online, do not disturb") : translate("Online");
 
     // The most common status is short.
     this.ownStatusElement.textContent = `${awayText === NOBODY ? onlineText : translate("Away: {text}", { text: awayText })}${warningText}`;

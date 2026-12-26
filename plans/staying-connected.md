@@ -1,6 +1,6 @@
 # Staying connected to the IRC server
 
-**State:** stages 1 to 4 of 7 are built
+**State:** stages 1 to 5 of 7 are built
 
 ## Goal
 
@@ -134,8 +134,8 @@ Commands go only to the service with the name `NickServ`, and only on a connecti
 
 ### What the window shows
 
-- The line below the own name: "Connected", "The connection is unsteady", "Connecting again in 40 seconds" with "Connect now", or "Signed on at another computer".
-- Setup, Servers: since when the connection is good, how many gaps this visit had, how long they were together, and the last 20 with time and reason. The list lives in memory and goes away with "Sign Off". It never leaves the computer.
+- The line below the own name appears only when something is wrong: "The connection is unsteady", "No connection. Next try in 40 seconds" with "Connect now", or "You are signed on at another computer" with "Sign on here". A good connection needs no words.
+- Setup, Connection, a page of its own: since when the connection is good, how many gaps this visit had, how long they were together, and the last 20 with time and reason. The list lives in memory and goes away with "Sign Off". It never leaves the computer.
 - A notification comes only when a gap lasts longer than 5 minutes, and once.
 - All texts in all four languages.
 
@@ -182,7 +182,7 @@ Each stage is one pull request, and Chatten is better after each of them.
 - [x] **2. One queue.** Packs with `PING`, order, pictures in the queue, `MONITOR` limits.
 - [x] **3. Dead connections are noticed.** Unsteady state, second connection, clock and network addresses.
 - [x] **4. The name comes back.** Five steps, two computers.
-- [ ] **5. Quiet gaps and a true display.** Late doors, status line, list of gaps.
+- [x] **5. Quiet gaps and a true display.** Late doors, status line, list of gaps.
 - [ ] **6. Program and computer.** Desk starts again, strange lines, keeping awake, no tray, really gone.
 - [ ] **7. Long test.** See below.
 

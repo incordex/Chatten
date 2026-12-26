@@ -3,6 +3,7 @@
  */
 
 // Only two words are not known by the system.
+import { findFirst } from "@incordex/primitives";
 import { PRESENT_LOCALE, translate } from "./language.ts";
 
 /** The time of a message, with twelve or twenty-four hours. */
@@ -17,8 +18,71 @@ const NEAR_DAY_FORMAT = new Intl.DateTimeFormat(PRESENT_LOCALE, { weekday: "long
 /** A day of another year. */
 const FAR_DAY_FORMAT = new Intl.DateTimeFormat(PRESENT_LOCALE, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 
+/** Words such as "in 40 seconds". */
+const REST_FORMAT = new Intl.RelativeTimeFormat(PRESENT_LOCALE);
+
+/** The shortest unit of a duration. */
+const SHORTEST_UNIT = { unit: "second", milliseconds: 1_000 } as const;
+
+/** The longer units, from the longest to the shortest. */
+const LONGER_UNITS = [
+  { unit: "hour", milliseconds: 3_600_000 },
+  { unit: "minute", milliseconds: 60_000 },
+] as const;
+
+/** One of the units. */
+type DurationUnit = typeof SHORTEST_UNIT | (typeof LONGER_UNITS)[number];
+
+/** Nothing takes less than this. */
+const ONE_UNIT = 1;
+
 /** One day back. */
 const ONE_DAY = 1;
+
+/**
+ * Chooses the unit for a duration.
+ *
+ * @param duration The duration in milliseconds.
+ * @returns The longest unit that fits at least once, or the shortest one.
+ */
+function chooseUnit(duration: number): DurationUnit {
+
+  // The list starts with the longest one.
+  const fittingUnit = findFirst(LONGER_UNITS, ({ milliseconds }) => duration >= milliseconds);
+
+  // Less than a second is a second.
+  return fittingUnit.isPresent ? fittingUnit.value : SHORTEST_UNIT;
+}
+
+/**
+ * Writes how long something took.
+ *
+ * @param duration The duration in milliseconds.
+ * @returns Words such as "5 minutes".
+ */
+export function describeDuration(duration: number): string {
+
+  // One unit is exact enough.
+  const { unit, milliseconds } = chooseUnit(duration);
+
+  // The system knows the words and their plural.
+  return new Intl.NumberFormat(PRESENT_LOCALE, { style: "unit", unit, unitDisplay: "long", maximumFractionDigits: 0 }).format(Math.max(Math.round(duration / milliseconds), ONE_UNIT));
+}
+
+/**
+ * Writes when something happens.
+ *
+ * @param rest The time until then in milliseconds.
+ * @returns Words such as "in 40 seconds".
+ */
+export function describeRest(rest: number): string {
+
+  // One unit is exact enough.
+  const { unit, milliseconds } = chooseUnit(rest);
+
+  // Nobody should wait longer than promised.
+  return REST_FORMAT.format(Math.max(Math.ceil(rest / milliseconds), ONE_UNIT), unit);
+}
 
 /**
  * Writes a time.
