@@ -3,9 +3,9 @@
  */
 
 // The test runner, the troublemakers and the keeper.
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import type { Problem } from "@chatten/foundation";
-import { AttemptPlanner, ConnectionKeeper, type ConnectionRhythm, type EndReason, STANDARD_RHYTHM } from "@chatten/irc-client";
+import { AttemptPlanner, ConnectionKeeper, type ConnectionRhythm, describeNetwork, type EndReason, STANDARD_RHYTHM, SurroundingsWatcher } from "@chatten/irc-client";
 import { BreakableNetwork, LOCAL_HOST, startStubbornServer, type StubbornServer } from "@chatten/test-world";
 
 /** The person of these tests. */
@@ -79,6 +79,23 @@ const QUICK_RHYTHM: ConnectionRhythm = {
   steadyAfter: SECOND,
   chanceShare: NEVER,
   limits: [],
+  heartbeatPause: LONGER_QUICK_PAUSE,
+  unsteadyAfter: QUICK_PAUSE,
+  silentAfter: LONGER_QUICK_PAUSE,
+  quickSilentAfter: QUICK_PAUSE,
+  lostAfter: SECOND,
+  patiencePerLine: NEVER,
+  lookPause: QUICK_PAUSE,
+  sleepAfter: SECOND,
+};
+
+/** A rhythm that does nothing by itself while a test runs. */
+const PATIENT_RHYTHM: ConnectionRhythm = {
+  ...QUICK_RHYTHM,
+  brokenPauses: [LONG_TIME_IN_SECONDS * SECOND],
+  heartbeatPause: LONG_TIME_IN_SECONDS * SECOND,
+  silentAfter: LONG_TIME_IN_SECONDS * SECOND,
+  lostAfter: LONG_TIME_IN_SECONDS * SECOND,
 };
 
 /** Everything that a keeper has reported. */
@@ -104,21 +121,37 @@ interface Visit {
   readonly report: Report;
 }
 
+/** How a visit goes. */
+interface VisitPlan {
+
+  /** Whether the name is new. */
+  readonly isRegistration: boolean;
+
+  /** The durations. */
+  readonly rhythm: ConnectionRhythm;
+
+  /** Describes the network of the computer. */
+  readonly lookAtNetwork: () => string;
+}
+
+/** The visit of most tests. */
+const ORDINARY_VISIT: VisitPlan = { isRegistration: false, rhythm: QUICK_RHYTHM, lookAtNetwork: describeNetwork };
+
 /**
  * Starts a visit.
  *
  * @param port Where the server listens.
- * @param isRegistration Whether the name is new.
+ * @param plan How the visit goes.
  * @returns The keeper and what it reports.
  */
-function startVisit(port: number, isRegistration = false): Visit {
+function startVisit(port: number, plan = ORDINARY_VISIT): Visit {
 
   // Collect everything.
   const report: Report = { signOns: [], gaps: [], ends: [] };
 
   // Go to the server.
   const keeper = new ConnectionKeeper(
-    { server: { host: LOCAL_HOST, port }, screenName: SCREEN_NAME, password: "kickflip", isRegistration, canNameExist: false },
+    { server: { host: LOCAL_HOST, port }, screenName: SCREEN_NAME, password: "kickflip", isRegistration: plan.isRegistration, canNameExist: false },
     {
       handleSignedOn: (isFirstTime) => report.signOns.push(isFirstTime),
       handleGap: (problem) => report.gaps.push(problem),
@@ -132,7 +165,8 @@ function startVisit(port: number, isRegistration = false): Visit {
         // Nobody is watched in these tests.
       },
     },
-    QUICK_RHYTHM,
+    plan.rhythm,
+    plan.lookAtNetwork,
   );
 
   // Return both.
@@ -451,7 +485,7 @@ test("a lost answer to a registration ends in a normal sign-on", async () => {
   server.behavior.isRegistrationLost = true;
 
   // Ask for a new name.
-  const { keeper, report } = startVisit(server.port, true);
+  const { keeper, report } = startVisit(server.port, { ...ORDINARY_VISIT, isRegistration: true });
 
   // The next attempt hears that the name exists, and uses the password.
   await waitUntil(() => keeper.isSignedOn);
@@ -513,4 +547,193 @@ test("nothing comes back after signing off, also in the middle of a gap", async 
 
   // End the server.
   server.close();
+});
+
+/** One visit through a network that can break. */
+interface NetworkVisit extends Visit {
+
+  /** The server. */
+  readonly server: StubbornServer;
+
+  /** The network. */
+  readonly network: BreakableNetwork;
+}
+
+/**
+ * Signs on through a network that can break.
+ *
+ * @param plan How the visit goes.
+ * @returns A promise of the visit.
+ */
+async function startNetworkVisit(plan = ORDINARY_VISIT): Promise<NetworkVisit> {
+
+  // Start a good server.
+  const server = await startStubbornServer();
+
+  // Lay a cable to it.
+  const network = await new BreakableNetwork(server.port).open();
+
+  // Sign on.
+  const visit = startVisit(network.port, plan);
+
+  // The network is still good.
+  await waitUntil(() => visit.keeper.isSignedOn);
+
+  // Return everything.
+  return { ...visit, server, network };
+}
+
+/**
+ * Ends a visit and its network.
+ *
+ * @param visit The visit.
+ * @returns Nothing.
+ */
+function endNetworkVisit(visit: NetworkVisit): void {
+
+  // Leave.
+  visit.keeper.signOff();
+
+  // Take the network down.
+  visit.network.close();
+
+  // End the server.
+  visit.server.close();
+}
+
+// A router that restarts forgets every connection, and tells nobody.
+test("a second connection takes the place of a dead one without a gap", async () => {
+
+  // Sign on.
+  const visit = await startNetworkVisit();
+
+  // Nothing arrives any more.
+  visit.network.killSilently();
+
+  // The heartbeat notices it.
+  await waitUntil(() => visit.report.signOns.length === TWO_VISITS);
+
+  // The old connection was never given up, so there was no gap.
+  expect(visit.report.gaps).toEqual([]);
+
+  // Lines go through again.
+  visit.keeper.sendNotice("Annika", "Still here", "message");
+
+  // The server gets it on the new connection.
+  await waitUntil(() => visit.server.receivedLines.some((line) => line.includes("Still here")));
+
+  // Leave.
+  endNetworkVisit(visit);
+});
+
+// A slow network is no dead one.
+test("a connection that answers late stays, and the second one leaves", async () => {
+
+  // Sign on.
+  const visit = await startNetworkVisit();
+
+  // Everything stands still, also for new connections.
+  visit.network.freeze();
+
+  // The keeper opens a second connection.
+  await waitUntil(() => visit.network.connectionCount === TWO_VISITS);
+
+  // Everything arrives now, and the older answer comes first.
+  visit.network.repair();
+
+  // Give a wrong keeper the time for a change.
+  await Bun.sleep(SEVERAL_ATTEMPTS_IN_MILLISECONDS);
+
+  // The first connection is still the one that counts.
+  expect(visit.report).toEqual({ signOns: [true], gaps: [], ends: [] });
+
+  // No third one was needed.
+  expect(visit.network.connectionCount).toBe(TWO_VISITS);
+
+  // Leave.
+  endNetworkVisit(visit);
+});
+
+// A computer that wakes up, or that changes from the cable to the radio, has a dead connection.
+test("a new network is noticed at once", async () => {
+
+  // The computer is at home.
+  let networkName = "home";
+
+  // The heartbeat alone would need far too long.
+  const visit = await startNetworkVisit({ ...ORDINARY_VISIT, rhythm: PATIENT_RHYTHM, lookAtNetwork: () => networkName });
+
+  // The old connection dies.
+  visit.network.killSilently();
+
+  // The computer is in a train now.
+  networkName = "train";
+
+  // The keeper has looked at the addresses.
+  await waitUntil(() => visit.report.signOns.length === TWO_VISITS);
+
+  // There was no gap.
+  expect(visit.report.gaps).toEqual([]);
+
+  // Leave.
+  endNetworkVisit(visit);
+});
+
+// Nobody wants to wait for the next planned attempt when the network is back.
+test("a new network ends the pause of a gap", async () => {
+
+  // The computer is at home.
+  let networkName = "home";
+
+  // The next attempt is far away.
+  const visit = await startNetworkVisit({ ...ORDINARY_VISIT, rhythm: PATIENT_RHYTHM, lookAtNetwork: () => networkName });
+
+  // Somebody stumbles over the cable.
+  visit.network.cut();
+
+  // The gap begins.
+  await waitUntil(() => !visit.keeper.isSignedOn);
+
+  // The computer has found another network.
+  networkName = "train";
+
+  // The keeper tries again at once.
+  await waitUntil(() => visit.keeper.isSignedOn);
+
+  // This is the second sign-on.
+  expect(visit.report.signOns).toEqual([true, false]);
+
+  // Leave.
+  endNetworkVisit(visit);
+});
+
+// The clock of the wall goes on while everything else stands still.
+test("a computer that wakes up is noticed", async () => {
+
+  // Collect the changes.
+  const changes: string[] = [];
+
+  // The network stays the same.
+  const watcher = new SurroundingsWatcher(() => changes.push("awake"), QUICK_RHYTHM, () => "home");
+
+  // Look a few times.
+  await Bun.sleep(LONGER_QUICK_PAUSE + QUICK_PAUSE);
+
+  // Nothing has happened.
+  expect(changes).toEqual([]);
+
+  // The computer has slept for more than an hour.
+  setSystemTime(new Date(Date.now() + LONG_TIME_IN_SECONDS * SECOND));
+
+  // Look a few times again.
+  await Bun.sleep(LONGER_QUICK_PAUSE + QUICK_PAUSE);
+
+  // The clock is right again.
+  setSystemTime();
+
+  // It was noticed once.
+  expect(changes).toEqual(["awake"]);
+
+  // Leave nothing running.
+  watcher.stop();
 });

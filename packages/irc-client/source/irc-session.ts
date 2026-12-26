@@ -8,6 +8,7 @@
 // Lines, names and the shared tools.
 import { createProblem, cutIntoPieces, normalizeScreenName, type Problem } from "@chatten/foundation";
 import { convertTextToBytes, readElement } from "@incordex/primitives";
+import type { ConnectionRhythm } from "./connection-rhythm.ts";
 import { addCapabilities, CAPABILITY_QUESTION, CONTINUATION_MARK, hasRequiredCapabilities, listWantedCapabilities, MISSING_ABILITIES } from "./capabilities.ts";
 import { type EndReason, readFarewell } from "./connection-end.ts";
 import { formatIrcLine, type IrcLine, parseIrcLine } from "./irc-line.ts";
@@ -39,12 +40,6 @@ const REGISTRATION_COMMAND = "REGISTER";
 /** The server says so when somebody has the name already. */
 const EXISTING_ACCOUNT_CODE = "ACCOUNT_EXISTS";
 
-/** How often the program shows that it is still there, and asks who is online on old servers. */
-const HEARTBEAT_IN_MILLISECONDS = 30_000;
-
-/** After so many silent heartbeats the connection counts as lost. */
-const MAXIMUM_SILENT_HEARTBEATS = 3;
-
 /** The longest time that signing on may take. */
 const SIGN_ON_LIMIT_IN_MILLISECONDS = 30_000;
 
@@ -63,11 +58,8 @@ const LAST_POSITION = -1;
 /** Nothing to report. */
 const NO_TEXT = "";
 
-/** The number of silent heartbeats right after a line has arrived. */
-const NO_HEARTBEATS = 0;
-
-/** One more. */
-const ONE_STEP = 1;
+/** Asks for a sign of life. */
+const QUESTION_LINE = "PING chatten";
 
 /** A nickname that cannot exist, used when a line lacks one. */
 const NOBODY = "";
@@ -108,6 +100,12 @@ export interface IrcSessionHandler {
 
   /** Somebody came online or went offline. */
   readonly handlePresence: (screenName: string, isOnline: boolean) => void;
+
+  /** The server is late with an answer, or it has answered after all. */
+  readonly handleSteadiness: (isSteady: boolean) => void;
+
+  /** The server is so late that another connection is worth a try. */
+  readonly handleSilence: () => void;
 }
 
 /** Where a session stands. */
@@ -141,13 +139,25 @@ export class IrcSession {
   private readonly capabilities = new Set<string>();
 
   /** Lets lines wait until the server can take them. Signing on does without it. */
-  private readonly lineQueue = new LineQueue((lineText) => this.connection.sendLine(lineText));
+  private readonly lineQueue = new LineQueue(
+    (lineText) => this.connection.sendLine(lineText),
+    () => this.watchSilence(this.rhythm.silentAfter),
+  );
 
   /** Knows whose presence matters. */
   private readonly presenceWatcher = new PresenceWatcher(
     (lineText) => this.lineQueue.send(lineText, "question"),
     (screenName, isOnline) => this.handler.handlePresence(screenName, isOnline),
   );
+
+  /** The durations. */
+  private readonly rhythm: ConnectionRhythm;
+
+  /** The timers that run while the server owes an answer. */
+  private readonly silenceTimers = new Set<NodeJS.Timeout>();
+
+  /** Whether the server is late. */
+  private isLate = false;
 
   /** The timers that end with the session. */
   private readonly timers = new Set<NodeJS.Timeout>();
@@ -161,22 +171,23 @@ export class IrcSession {
   /** Whether the server has confirmed the password. */
   private isAuthenticated = false;
 
-  /** How many heartbeats have passed since the last line. */
-  private silentHeartbeats = NO_HEARTBEATS;
-
   /**
    * Starts to sign on.
    *
    * @param request Who signs on where.
    * @param handler Receives what happens.
+   * @param rhythm The durations.
    */
-  constructor(request: SignOnRequest, handler: IrcSessionHandler) {
+  constructor(request: SignOnRequest, handler: IrcSessionHandler, rhythm: ConnectionRhythm) {
 
     // Keep the credentials for the handshake.
     this.request = request;
 
     // Keep the receiver.
     this.handler = handler;
+
+    // Keep the durations.
+    this.rhythm = rhythm;
 
     // Connect, and start with the question what the server can do.
     this.connection = openLineConnection(request.server, {
@@ -190,7 +201,7 @@ export class IrcSession {
     this.timers.add(setTimeout(() => this.checkSignOnLimit(), SIGN_ON_LIMIT_IN_MILLISECONDS));
 
     // Notice a lost connection.
-    this.timers.add(setInterval(() => this.runHeartbeat(), HEARTBEAT_IN_MILLISECONDS));
+    this.timers.add(setInterval(() => this.runHeartbeat(), rhythm.heartbeatPause));
   }
 
   /**
@@ -272,6 +283,122 @@ export class IrcSession {
   }
 
   /**
+   * Asks for a sign of life at once, because the connection is probably dead.
+   *
+   * @returns Nothing.
+   */
+  probe(): void {
+
+    // An older question can have died with the connection, so this one is asked in any case.
+    this.connection.sendLine(QUESTION_LINE);
+
+    // Do not wait long for the answer.
+    this.watchSilence(this.rhythm.quickSilentAfter);
+  }
+
+  /**
+   * Keeps the connection busy, and notices when it is dead.
+   *
+   * @returns Nothing.
+   */
+  private runHeartbeat(): void {
+
+    // Signing on has a limit of its own.
+    if (this.stage === "signed-on") {
+
+      // Ask, unless the server owes an answer already.
+      this.lineQueue.ask();
+
+      // The answer to an older question is watched again.
+      this.watchSilence(this.rhythm.silentAfter);
+
+      // Some people have to be asked for again and again.
+      this.presenceWatcher.askAgain();
+    }
+  }
+
+  /**
+   * Watches how long the server needs for an answer.
+   *
+   * @param silentAfter When another connection is worth a try.
+   * @returns Nothing.
+   */
+  private watchSilence(silentAfter: number): void {
+
+    // A longer patience must not replace a shorter one.
+    if (this.silenceTimers.size === FIRST_POSITION || silentAfter < this.rhythm.silentAfter) {
+
+      // Start again.
+      this.clearSilenceTimers();
+
+      // Slow servers need time for each line.
+      const patience = this.lineQueue.unreadLineCount * this.rhythm.patiencePerLine;
+
+      // First, the person should know.
+      this.silenceTimers.add(setTimeout(() => this.noteLate(), Math.min(this.rhythm.unsteadyAfter, silentAfter) + patience));
+
+      // Then, another connection is worth a try.
+      this.silenceTimers.add(setTimeout(() => this.handler.handleSilence(), silentAfter + patience));
+
+      // At last, this connection is given up.
+      this.silenceTimers.add(setTimeout(() => this.finish(createProblem("The server does not answer any more.", "retry"), "broken"), this.rhythm.lostAfter + patience));
+    }
+  }
+
+  /**
+   * Notes that the server is late.
+   *
+   * @returns Nothing.
+   */
+  private noteLate(): void {
+
+    // The next line ends this.
+    this.isLate = true;
+
+    // Tell the program.
+    this.handler.handleSteadiness(false);
+  }
+
+  /**
+   * Notes that the server is there.
+   *
+   * @returns Nothing.
+   */
+  private endSilence(): void {
+
+    // Nobody waits any more.
+    this.clearSilenceTimers();
+
+    // Most of the time, the server was never late.
+    if (this.isLate) {
+
+      // Everything is good again.
+      this.isLate = false;
+
+      // Tell the program.
+      this.handler.handleSteadiness(true);
+    }
+  }
+
+  /**
+   * Stops the timers that wait for an answer.
+   *
+   * @returns Nothing.
+   */
+  private clearSilenceTimers(): void {
+
+    // Stop and forget each one.
+    this.silenceTimers.forEach((timer) => {
+
+      // The set can change meanwhile.
+      this.silenceTimers.delete(timer);
+
+      // Stop it.
+      clearTimeout(timer);
+    });
+  }
+
+  /**
    * Processes one line.
    *
    * @param line The line.
@@ -280,7 +407,7 @@ export class IrcSession {
   private processLine(line: IrcLine): void {
 
     // Every line shows that the server is still there.
-    this.silentHeartbeats = NO_HEARTBEATS;
+    this.endSilence();
 
     // The rest of the parameters often holds a text for people.
     const lastParameter = line.parameters.at(LAST_POSITION) ?? NO_TEXT;
@@ -607,31 +734,6 @@ export class IrcSession {
   }
 
   /**
-   * Shows the server that the program is still there.
-   *
-   * @returns Nothing.
-   */
-  private runHeartbeat(): void {
-
-    // Count until the next line arrives.
-    this.silentHeartbeats += ONE_STEP;
-
-    // A silent server is gone.
-    if (this.silentHeartbeats > MAXIMUM_SILENT_HEARTBEATS) {
-
-      // Treat it as a lost connection.
-      this.finish(createProblem("The server does not answer any more.", "retry"), "broken");
-    } else if (this.stage === "signed-on") {
-
-      // Ask for a sign of life.
-      this.lineQueue.ask();
-
-      // Some people have to be asked for again and again.
-      this.presenceWatcher.askAgain();
-    }
-  }
-
-  /**
    * Gives up when signing on takes too long.
    *
    * @returns Nothing.
@@ -691,6 +793,9 @@ export class IrcSession {
 
       // Stop the timers.
       this.clearTimers();
+
+      // Nobody waits for an answer any more.
+      this.clearSilenceTimers();
 
       // Hang up.
       this.connection.close();

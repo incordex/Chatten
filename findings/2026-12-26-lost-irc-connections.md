@@ -36,3 +36,8 @@ The desk of Chatten ran against Ergo 2.16 with its default settings, and against
 - A refusal after a good sign-on is not final. The [plan for staying connected](../plans/staying-connected.md) covers every line of the table.
 - The answer to a `PING` proves that the server has worked through everything before it. This works on every server, whatever its limits are.
 - A stopped process is no copy of a sleeping computer, because its clock goes on. Sleep has to be tried on a real computer.
+
+## Later
+
+- With the second connection, the same silent death was over after 41 seconds. Both texts that were written meanwhile arrived in the same moment, and no window saw a gap.
+- A network that stood still for 60 seconds caused no gap at all.

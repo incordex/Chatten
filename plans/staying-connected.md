@@ -1,6 +1,6 @@
 # Staying connected to the IRC server
 
-**State:** stages 1 and 2 of 7 are built
+**State:** stages 1 to 3 of 7 are built
 
 ## Goal
 
@@ -91,11 +91,14 @@ If `refused` lasts longer than 10 minutes, the window also says that the passwor
 
 ### Noticing a dead connection
 
-- Every 30 seconds without traffic a `PING` goes out. Any line of the server counts as a sign of life.
-- No answer after 10 seconds: the connection is **unsteady**. New lines wait in the queue, and the window says so.
-- No answer after 20 seconds: the keeper opens a second connection **next to** the old one. If the old one answers before the new one is signed on, it stays. Otherwise the new one takes over, and the old one is closed. So a wrong alarm costs nothing.
+- Every 30 seconds a `PING` goes out, unless an answer is still missing. Any line of the server counts as a sign of life.
+- Each line that the server may still have to read adds 2 seconds to the times below, because slow servers need them.
+- No answer after 10 seconds: the connection is **unsteady**. New lines wait in the queue. The window says so with stage 5.
+- No answer after 20 seconds: the keeper opens a second connection **next to** the old one. If the old one answers before the new one is signed on, it stays. Otherwise the new one takes over, and the old one is closed. So a wrong alarm costs nothing. No answer after 60 seconds: the old one is given up in any case.
+- After a takeover the desk greets everybody again, although there was no gap. Both sides then repeat what got lost with the old connection.
 - Every 5 seconds a tick compares the clock and the network addresses of the computer. A jump of more than 15 seconds means that the computer slept. After a jump or a new address a `PING` goes out at once, and the second connection opens after 5 seconds instead of 20.
-- The same signal tells the connection to Incordex to check itself.
+- During a gap, the same signal starts the next attempt at once.
+- The connection to Incordex needs none of this. Every question opens a connection of its own, and the next round comes after 2 seconds.
 
 ### Taking the name back
 
@@ -155,6 +158,7 @@ Commands go only to the service with the name `NickServ`, and only on a connecti
 - `packages/irc-client/source/irc-session.ts`: reasons for an end, name for the moment, `NICK`, 437, 734, limits from 005
 - `packages/irc-client/source/connection-keeper.ts` (new): the visit, pauses, second connection
 - `packages/irc-client/source/line-queue.ts` (new): order, packs, answers
+- `packages/irc-client/source/surroundings-watcher.ts` (new): clock and network addresses
 - `packages/irc-client/source/presence-watcher.ts` (new): who is watched by the server, and who has to be asked
 - `packages/irc-client/source/name-recovery.ts` (new): the five steps
 - `packages/irc-client/source/attempt-planner.ts` (new): how long to wait, without timers of its own
@@ -176,7 +180,7 @@ Each stage is one pull request, and Chatten is better after each of them.
 
 - [x] **1. Nobody is signed off anymore.** Keeper, reasons, pauses, visit with its own server, lost connection while the words are shown, repeated first sign-on. A name that is still taken is only waited for in this stage. The breakable network and the stubborn server for tests come first.
 - [x] **2. One queue.** Packs with `PING`, order, pictures in the queue, `MONITOR` limits.
-- [ ] **3. Dead connections are noticed.** Unsteady state, second connection, clock and network addresses.
+- [x] **3. Dead connections are noticed.** Unsteady state, second connection, clock and network addresses.
 - [ ] **4. The name comes back.** Five steps, two computers.
 - [ ] **5. Quiet gaps and a true display.** Late doors, status line, list of gaps.
 - [ ] **6. Program and computer.** Desk starts again, strange lines, keeping awake, no tray, really gone.

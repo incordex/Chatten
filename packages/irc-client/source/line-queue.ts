@@ -65,6 +65,9 @@ export class LineQueue {
   /** Gives a line to the connection. */
   private readonly writeLine: (lineText: string) => void;
 
+  /** Hears that the server owes an answer. */
+  private readonly handleQuestion: () => void;
+
   /** The waiting lines of each kind. */
   private readonly waitingLines: Readonly<Record<WaitingUrgency, string[]>> = { message: [], status: [], question: [], picture: [] };
 
@@ -84,11 +87,26 @@ export class LineQueue {
    * Creates an empty queue.
    *
    * @param writeLine Gives a line to the connection.
+   * @param handleQuestion Hears that the server owes an answer.
    */
-  constructor(writeLine: (lineText: string) => void) {
+  constructor(writeLine: (lineText: string) => void, handleQuestion: () => void) {
 
     // Keep the way out.
     this.writeLine = writeLine;
+
+    // Keep the listener.
+    this.handleQuestion = handleQuestion;
+  }
+
+  /**
+   * Counts the lines that the server has perhaps not read yet.
+   *
+   * @returns The number of lines.
+   */
+  get unreadLineCount(): number {
+
+    // Everything after the last answer is uncertain.
+    return this.sent.lineCount - this.confirmed.lineCount;
   }
 
   /**
@@ -145,6 +163,9 @@ export class LineQueue {
 
       // Ask.
       this.writeLine(QUESTION_LINE);
+
+      // Somebody watches how long it takes.
+      this.handleQuestion();
     }
   }
 
@@ -176,7 +197,7 @@ export class LineQueue {
     this.sendNextLine();
 
     // Ask when something still waits, or soon could.
-    if (this.findNextUrgency().isPresent || this.sent.lineCount - this.confirmed.lineCount >= LINES_BEFORE_QUESTION) {
+    if (this.findNextUrgency().isPresent || this.unreadLineCount >= LINES_BEFORE_QUESTION) {
 
       // The answer makes room.
       this.ask();
@@ -225,7 +246,7 @@ export class LineQueue {
   private hasRoom(lineText: string, maximumLineCount: number): boolean {
 
     // These are perhaps still unread.
-    const lineCount = this.sent.lineCount - this.confirmed.lineCount;
+    const lineCount = this.unreadLineCount;
 
     // So many bytes would be on their way.
     const byteCount = this.sent.byteCount - this.confirmed.byteCount + Buffer.byteLength(lineText);
