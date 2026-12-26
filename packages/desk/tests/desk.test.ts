@@ -11,11 +11,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Desk, STANDARD_DESK_RHYTHM } from "@chatten/desk";
-import type { BuddyView, DeskCommand, DeskEvent, DeskSnapshot, MessageView, PictureView, ReactionView, RoomMemberView } from "@chatten/desk-protocol";
+import type { BuddyView, DeskCommand, DeskEvent, DeskSnapshot, MessageView, PictureView, ReactionView, RewardView, RoomMemberView } from "@chatten/desk-protocol";
 import { NO_PROBLEM } from "@chatten/foundation";
 import { encodePicture, NO_PICTURE, PICTURE_SIDE_LENGTH, PLAIN_STYLE } from "@chatten/messages";
 import { createTestPicture, ERGO_PATH, type IncordexWorld, type IrcWorld, LOCAL_HOST, startIncordexWorld, startIrcWorld } from "@chatten/test-world";
 import { createPresent, findFirst, readElement } from "@incordex/primitives";
+import { encodeAddress } from "@incordex/wallet";
 
 /** Every test takes less time than this. */
 const TEST_LIMIT_IN_MILLISECONDS = 60_000;
@@ -100,6 +101,24 @@ const NODE_SPACE_IN_MEGABYTES = 100;
 
 /** The usual port for others. Nobody uses it here. */
 const NODE_SHARING_PORT = 7_333;
+
+/** The first deposit in coins. */
+const SMALL_DEPOSIT = "2";
+
+/** The second deposit in coins. */
+const LARGER_DEPOSIT = "5";
+
+/** More coins than both deposits and all fees need. */
+const ENOUGH_COINS = 8;
+
+/** All fees for the way in and out together are lower. */
+const HIGHEST_FEES = 0.01;
+
+/** The length of an address without its checksum. */
+const ADDRESS_BYTE_LENGTH = 32;
+
+/** Nothing was won yet. */
+const NO_WINS = 0;
 
 /** One person with a desk of their own. */
 class Person {
@@ -463,6 +482,17 @@ class Person {
       kind: "change-node-settings",
       nodeSettings: { isSwitchedOn, lightHost: LOCAL_HOST, lightPort: readElement(incordexWorlds, FIRST_POSITION).lightPort, spaceInMegabytes: NODE_SPACE_IN_MEGABYTES, isSharing: false, sharingPort: NODE_SHARING_PORT },
     });
+  }
+
+  /**
+   * Reads how the deposit of the own node is.
+   *
+   * @returns The deposit and its rewards.
+   */
+  readRewards(): RewardView {
+
+    // The windows get the same.
+    return this.readSnapshot().node.rewards;
   }
 
   /**
@@ -1225,4 +1255,71 @@ test.skipIf(!hasIrcServer)("the own node holds the data of buddies, and only whi
 
   // Both leave.
   await Promise.all([rosa.run({ kind: "sign-off" }), simon.run({ kind: "sign-off" })]);
+}, TEST_LIMIT_IN_MILLISECONDS);
+
+// The deposit is money, so every way in and out is tried.
+test.skipIf(!hasIrcServer)("a deposit wins coins, and comes back completely", async () => {
+
+  // One person is enough.
+  const vera = new Person("Vera");
+
+  // Vera signs on.
+  await vera.join();
+
+  // The deposit is paid out of the postage.
+  await vera.earnCoins();
+
+  // The node runs.
+  await vera.switchNode(true);
+
+  // Less than one coin is refused.
+  await vera.run({ kind: "change-deposit", amountText: "0.5" });
+
+  // Nothing has started.
+  expect(vera.readSnapshot().node.rewards.ownerName).toBe("");
+
+  // Wait for a cabinet and for enough coins.
+  await vera.waitUntil("enough postage", () => vera.readSnapshot().archive.state === "ready" && Number(vera.readSnapshot().archive.balanceText) > ENOUGH_COINS);
+
+  // Make a deposit.
+  await vera.run({ kind: "change-deposit", amountText: SMALL_DEPOSIT });
+
+  // It arrives in the chain.
+  await vera.waitUntil("a deposit", () => vera.readRewards().isSettled && vera.readRewards().depositedText === SMALL_DEPOSIT);
+
+  // It wins.
+  await vera.waitUntil("a win", () => vera.readRewards().winCount > NO_WINS && Number(vera.readRewards().earnedText) > NO_WINS);
+
+  // Make it larger.
+  await vera.run({ kind: "change-deposit", amountText: LARGER_DEPOSIT });
+
+  // Only the difference is paid.
+  await vera.waitUntil("a larger deposit", () => vera.readRewards().isSettled && vera.readRewards().depositedText === LARGER_DEPOSIT);
+
+  // Nobody gets anything from now on, so the balance can be compared.
+  readElement(incordexWorlds, FIRST_POSITION).mineFor(encodeAddress(new Uint8Array(ADDRESS_BYTE_LENGTH)));
+
+  // Remember the postage without the deposit.
+  const oldBalance = Number(vera.readSnapshot().archive.balanceText);
+
+  // Take everything back.
+  await vera.run({ kind: "change-deposit", amountText: "0" });
+
+  // The key is gone when the coins are back.
+  await vera.waitUntil("the end of the deposit", () => vera.readRewards().ownerName === "");
+
+  // Another look at the chain finds nothing in the wallet of the deposit.
+  expect(vera.readRewards()).toMatchObject({ depositedText: "0", foundText: "" });
+
+  // The deposit is postage again, except for the fees.
+  await vera.waitUntil("the coins of the deposit", () => Number(vera.readSnapshot().archive.balanceText) > oldBalance + Number(LARGER_DEPOSIT) - HIGHEST_FEES);
+
+  // No key lies around.
+  expect(readdirSync(join(vera.directory, "node"))).not.toContain("deposit.key");
+
+  // Leave.
+  await vera.run({ kind: "sign-off" });
+
+  // The node ends too.
+  vera.desk.close();
 }, TEST_LIMIT_IN_MILLISECONDS);

@@ -152,6 +152,19 @@ export function selectWaitingMessages(contact: StoredContact): readonly StoredMe
 }
 
 /**
+ * Adds up what one person receives.
+ *
+ * @param gifts The gifts.
+ * @param receiverOwner The owner hash of the receiver.
+ * @returns The amount in units.
+ */
+function sumGiftsFor(gifts: readonly PostageGift[], receiverOwner: string): bigint {
+
+  // Leave out what goes to others.
+  return gifts.reduce((total, gift) => (gift.receiverOwner === receiverOwner ? total + gift.amount : total), NO_COINS);
+}
+
+/**
  * Takes the plain messages out of a list.
  *
  * @param storedMessages The messages with their places.
@@ -380,6 +393,21 @@ export class Postman {
 
     // The window tells the person.
     return isAffordable;
+  }
+
+  /**
+   * Adds up the coins that are on their way to somebody.
+   *
+   * @param receiverOwner The owner hash of the receiver.
+   * @returns The amount in units.
+   */
+  sumGifts(receiverOwner: string): bigint {
+
+    // Some may wait, and others may have left already.
+    const gifts = this.shipment.isPresent ? [...this.waitingGifts, ...this.shipment.value.gifts] : this.waitingGifts;
+
+    // Only one receiver matters.
+    return sumGiftsFor(gifts, receiverOwner);
   }
 
   /**

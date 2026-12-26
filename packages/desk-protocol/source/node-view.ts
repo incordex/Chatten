@@ -54,6 +54,43 @@ export interface HeldPersonView {
   readonly missingPieceCount: number;
 }
 
+/** The deposit of the own node, and what it has won. All amounts are texts for people. */
+export interface RewardView {
+
+  /** The screen name to which the deposit belongs, or an empty text without a deposit. */
+  readonly ownerName: string;
+
+  /** How many coins the person wants to deposit. */
+  readonly wantedText: string;
+
+  /** How many coins are deposited right now. */
+  readonly depositedText: string;
+
+  /** Whether the deposit is as large as the person wants it. */
+  readonly isSettled: boolean;
+
+  /** How many coins were won so far. */
+  readonly earnedText: string;
+
+  /** How many coins the deposit wins on an average day. */
+  readonly dailyText: string;
+
+  /** How often the deposit has won. */
+  readonly winCount: number;
+
+  /** Of how many recent blocks the node keeps its part. */
+  readonly keptBlockCount: number;
+
+  /** Of how many recent blocks it should be. */
+  readonly neededBlockCount: number;
+
+  /** What another computer of the same person has deposited, or an empty text. */
+  readonly foundText: string;
+
+  /** What the node says about a problem with the deposit, or an empty text. */
+  readonly problemText: string;
+}
+
 /** The own node. */
 export interface NodeView {
 
@@ -81,8 +118,11 @@ export interface NodeView {
   /** Everybody on the buddy list, and the own person first. */
   readonly people: readonly HeldPersonView[];
 
-  /** Whether data lies on this computer, also while the node is off. */
+  /** Whether data lies on this computer that can be deleted, because the node is off and has no deposit. */
   readonly hasUnusedData: boolean;
+
+  /** The deposit and its rewards. */
+  readonly rewards: RewardView;
 }
 
 /** Changes the choices about the own node. */
@@ -93,6 +133,16 @@ export interface ChangeNodeSettingsCommand {
 
   /** The new choices. */
   readonly nodeSettings: NodeSettings;
+}
+
+/** Changes how many coins the own node has as its deposit. */
+export interface ChangeDepositCommand {
+
+  /** Identifies this command. */
+  readonly kind: "change-deposit";
+
+  /** The wanted total in coins, as typed. "0" takes everything back. */
+  readonly amountText: string;
 }
 
 /** Deletes everything that the node has kept. It only works while the node is off. */

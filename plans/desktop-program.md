@@ -16,7 +16,8 @@ A small native program, with as little Rust as possible.
 ## Files
 
 - `packages/desktop/source-tauri`: the Rust side and its permissions
-- `packages/desktop/tools/prepare-desktop.ts`: bundles the windows and compiles the desk
+- `packages/desktop/tools/prepare-desktop.ts` and `compile-desk.ts`: bundle the windows and compile the desk
+- `packages/desktop/tests/finished-program.test.ts`: starts the compiled desk in every check
 
 ## Steps
 

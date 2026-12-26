@@ -61,6 +61,9 @@ const NO_DEPOSIT = 0n;
 /** What an empty drawer contains. */
 const EMPTY_DRAWER = "";
 
+/** Moving coins is only worth it when much more arrives than the fee. Prices can also rise in the meantime. */
+const FEE_RESERVE_FACTOR = 5n;
+
 /** The network on which a wallet only shows its address. */
 const ANY_NETWORK_NAME = "";
 
@@ -102,6 +105,16 @@ interface PricedCall {
 
   /** The price of its work. */
   readonly gasFee: bigint;
+}
+
+/** What another wallet of the person has. */
+export interface PurseBalance {
+
+  /** The coins that can be spent, in units. */
+  readonly freeAmount: bigint;
+
+  /** The coins in deposits, in units. */
+  readonly depositedAmount: bigint;
 }
 
 /** What one transaction should do. */
@@ -227,6 +240,18 @@ function sumGasFees(pricedCalls: readonly PricedCall[]): bigint {
   return sumAmounts(pricedCalls.map((pricedCall) => pricedCall.gasFee));
 }
 
+/**
+ * Computes what a transaction with one page costs besides the page itself.
+ *
+ * @param status The state of the network with its prices.
+ * @returns The price in units.
+ */
+function computeSignatureFee(status: StatusResponse): bigint {
+
+  // The signature stays forever too.
+  return computePayment(BigInt(PLAIN_TRANSACTION_BYTE_LENGTH + spendingSignatureScheme.publicKeyByteLength + spendingSignatureScheme.signatureByteLength), status.highestStoragePrice);
+}
+
 /** Works with cabinets in the name of one person. */
 export class ArchiveClient {
 
@@ -307,6 +332,56 @@ export class ArchiveClient {
 
     // The chain exchanges one coin for the other at any time, so the total matters.
     return answer.spendableBalance.icd + answer.spendableBalance.icdx;
+  }
+
+  /**
+   * Reads what another wallet of the person has.
+   *
+   * @param secretKey The key of the wallet.
+   * @returns The amounts.
+   */
+  async readPurse(secretKey: Uint8Array): Promise<PurseBalance> {
+
+    // The owner follows from the key.
+    const { spendableBalance, depositedAmount } = await this.connection.ask({ kind: "coin-request", ownerPublicKeyHash: this.openWallet(ANY_NETWORK_NAME, secretKey).publicKeyHash }, "coins");
+
+    // Both kinds of coins are worth the same.
+    return { freeAmount: spendableBalance.icd + spendableBalance.icdx, depositedAmount };
+  }
+
+  /**
+   * Moves the coins of another wallet of the person into the one that pays for postage.
+   *
+   * @param secretKey The key of the other wallet.
+   * @param keptAmount What stays there, in units.
+   * @returns True when coins are on their way, and false when there are too few for it.
+   */
+  async collectCoins(secretKey: Uint8Array, keptAmount: bigint): Promise<boolean> {
+
+    // Read what is there.
+    const { freeAmount } = await this.readPurse(secretKey);
+
+    // Read the prices.
+    const status = await this.readStatus();
+
+    // The change goes back to the other wallet.
+    const feeReserve = FEE_RESERVE_FACTOR * (computeSignatureFee(status) + MINER_TIP);
+
+    // This much can move.
+    const movedAmount = freeAmount - keptAmount - feeReserve;
+
+    // A tiny amount is not worth its fee.
+    if (movedAmount <= feeReserve) {
+
+      // Leave it there.
+      return false;
+    }
+
+    // Pay to the own wallet.
+    await this.sendTransaction({ payments: createPayments([{ receiverOwner: this.identity.keyCard.walletOwner, amount: movedAmount }]), dataBlobs: [], payloadFactories: [] }, secretKey);
+
+    // The next block brings them.
+    return true;
   }
 
   /**
@@ -543,8 +618,8 @@ export class ArchiveClient {
     // The file itself is the largest part.
     const contentFee = computeBlobStorageFee({ contentHash: convertHexadecimalToBytes(ANY_SLOT), byteLength, description: NO_DESCRIPTION, streamAnnouncement: ABSENT }, status.highestStoragePrice);
 
-    // Each page travels in a transaction of its own, and the signature stays forever too.
-    const signatureFee = computePayment(BigInt(PLAIN_TRANSACTION_BYTE_LENGTH + spendingSignatureScheme.publicKeyByteLength + spendingSignatureScheme.signatureByteLength), status.highestStoragePrice);
+    // Each page travels in a transaction of its own.
+    const signatureFee = computeSignatureFee(status);
 
     // The bytes and the work are paid separately.
     return contentFee + BigInt(partCount) * (signatureFee + gasFee + MINER_TIP);
@@ -554,34 +629,39 @@ export class ArchiveClient {
    * Opens the wallet for one network.
    *
    * @param networkName The name of the network, which is part of every signature.
+   * @param secretKey The key of the wallet.
    * @returns The wallet.
    */
-  private openWallet(networkName: string): Wallet {
+  private openWallet(networkName: string, secretKey: Uint8Array = this.identity.walletSecretKey): Wallet {
 
     // The key never leaves this computer.
-    return new Wallet(this.identity.walletSecretKey, networkName, spendingSignatureScheme);
+    return new Wallet(secretKey, networkName, spendingSignatureScheme);
   }
 
   /**
    * Signs a transaction and hands it to the node.
    *
    * @param plan What the transaction should do.
+   * @param secretKey The key of the wallet that pays.
    * @returns The identifier of the transaction.
    */
-  private async sendTransaction(plan: TransactionPlan): Promise<Uint8Array> {
+  private async sendTransaction(plan: TransactionPlan, secretKey: Uint8Array = this.identity.walletSecretKey): Promise<Uint8Array> {
 
     // Read the prices.
     const status = await this.readStatus();
 
+    // The signatures belong to one network.
+    const wallet = this.openWallet(status.networkName, secretKey);
+
     // Ask which coins can be spent.
-    const { coins } = await this.connection.ask({ kind: "coin-request", ownerPublicKeyHash: convertHexadecimalToBytes(this.identity.keyCard.walletOwner) }, "coins");
+    const { coins } = await this.connection.ask({ kind: "coin-request", ownerPublicKeyHash: wallet.publicKeyHash }, "coins");
 
     // Find out what the calls cost, and whether they would work.
     const pricedCalls = await this.priceCalls(plan.payloadFactories, status);
 
     // The wallet reports missing coins with an error.
     const transaction = this.explainMissingCoins(() =>
-      this.openWallet(status.networkName).createTransaction({
+      wallet.createTransaction({
         spendableCoins: coins,
         payments: plan.payments,
         dataCommitments: createDataCommitments(plan.dataBlobs),

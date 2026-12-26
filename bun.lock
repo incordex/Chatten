@@ -59,7 +59,9 @@
         "@chatten/node-keeper": "workspace:*",
         "@chatten/sealing": "workspace:*",
         "@chatten/whisper": "workspace:*",
+        "@incordex/cryptography": "workspace:*",
         "@incordex/primitives": "workspace:*",
+        "@incordex/transactions": "workspace:*",
         "@incordex/wallet": "workspace:*",
       },
       "devDependencies": {
@@ -155,6 +157,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@chatten/account-store": "workspace:*",
+        "@chatten/archive": "workspace:*",
         "@chatten/desk-protocol": "workspace:*",
         "@incordex/lite-application": "workspace:*",
         "@incordex/primitives": "workspace:*",
@@ -230,6 +233,7 @@
         "@incordex/contract-engine": "0.1.0",
         "@incordex/cryptography": "0.1.0",
         "@incordex/economics": "0.1.0",
+        "@incordex/ethereum-interface": "0.1.0",
         "@incordex/fee-prices": "0.1.0",
         "@incordex/light-server": "0.1.0",
         "@incordex/mining": "0.1.0",
@@ -291,6 +295,7 @@
         "@incordex/data-availability": "0.1.0",
         "@incordex/data-streams": "0.1.0",
         "@incordex/fee-prices": "0.1.0",
+        "@incordex/lite-rewards": "0.1.0",
         "@incordex/primitives": "0.1.0",
         "@incordex/proof-of-work": "0.1.0",
         "@incordex/storage": "0.1.0",
@@ -314,6 +319,9 @@
         "@incordex/data-formats": "0.1.0",
         "@incordex/data-streams": "0.1.0",
         "@incordex/fee-prices": "0.1.0",
+        "@incordex/interchain-core": "0.1.0",
+        "@incordex/interchain-encoding": "0.1.0",
+        "@incordex/interchain-transfer": "0.1.0",
         "@incordex/interface-protocol": "0.1.0",
         "@incordex/primitives": "0.1.0",
         "@incordex/proof-files": "0.1.0",
@@ -327,6 +335,7 @@
         "@incordex/chain": "0.1.0",
         "@incordex/contract-compiler": "0.1.0",
         "@incordex/contract-examples": "0.1.0",
+        "@incordex/lite-rewards": "0.1.0",
         "@incordex/networking": "0.1.0",
         "@incordex/node": "0.1.0",
         "@incordex/node-interface": "0.1.0",
@@ -462,7 +471,9 @@
         "@incordex/contract-virtual-machine": "0.1.0",
         "@incordex/contracts": "0.1.0",
         "@incordex/cryptography": "0.1.0",
+        "@incordex/ethereum-encoding": "0.1.0",
         "@incordex/ethereum-engine": "0.1.0",
+        "@incordex/ethereum-virtual-machine": "0.1.0",
         "@incordex/interchain-core": "0.1.0",
         "@incordex/interchain-transfer": "0.1.0",
         "@incordex/primitives": "0.1.0",
@@ -501,6 +512,7 @@
         "@incordex/contract-engine": "0.1.0",
         "@incordex/contracts": "0.1.0",
         "@incordex/data-availability": "0.1.0",
+        "@incordex/ethereum-engine": "0.1.0",
         "@incordex/primitives": "0.1.0",
       },
     },
@@ -519,6 +531,19 @@
       "version": "0.1.0",
       "dependencies": {
         "@incordex/primitives": "0.1.0",
+      },
+    },
+    "vendor/incordex/packages/cosmos-connection": {
+      "name": "@incordex/cosmos-connection",
+      "version": "0.1.0",
+      "dependencies": {
+        "@incordex/interchain-core": "0.1.0",
+        "@incordex/interchain-cosmos-client": "0.1.0",
+        "@incordex/interchain-encoding": "0.1.0",
+        "@incordex/primitives": "0.1.0",
+        "@noble/curves": "^2.5.2",
+        "@noble/hashes": "^2.5.1",
+        "@scure/base": "^2.5.1",
       },
     },
     "vendor/incordex/packages/cryptography": {
@@ -617,6 +642,23 @@
         "@incordex/primitives": "0.1.0",
       },
     },
+    "vendor/incordex/packages/ethereum-interface": {
+      "name": "@incordex/ethereum-interface",
+      "version": "0.1.0",
+      "dependencies": {
+        "@incordex/chain": "0.1.0",
+        "@incordex/contract-bytecode": "0.1.0",
+        "@incordex/contract-engine": "0.1.0",
+        "@incordex/data-formats": "0.1.0",
+        "@incordex/ethereum-encoding": "0.1.0",
+        "@incordex/ethereum-engine": "0.1.0",
+        "@incordex/ethereum-virtual-machine": "0.1.0",
+        "@incordex/mempool": "0.1.0",
+        "@incordex/primitives": "0.1.0",
+        "@incordex/transactions": "0.1.0",
+        "@incordex/transport": "0.1.0",
+      },
+    },
     "vendor/incordex/packages/ethereum-virtual-machine": {
       "name": "@incordex/ethereum-virtual-machine",
       "version": "0.1.0",
@@ -673,6 +715,38 @@
         "@incordex/ethereum-encoding": "0.1.0",
         "@incordex/primitives": "0.1.0",
         "@noble/hashes": "^2.5.1",
+      },
+    },
+    "vendor/incordex/packages/interchain-relayer": {
+      "name": "@incordex/interchain-relayer",
+      "version": "0.1.0",
+      "dependencies": {
+        "@incordex/client": "0.1.0",
+        "@incordex/contract-engine": "0.1.0",
+        "@incordex/cosmos-connection": "0.1.0",
+        "@incordex/ethereum-encoding": "0.1.0",
+        "@incordex/interchain-core": "0.1.0",
+        "@incordex/interchain-encoding": "0.1.0",
+        "@incordex/interchain-signer": "0.1.0",
+        "@incordex/interchain-transfer": "0.1.0",
+        "@incordex/primitives": "0.1.0",
+        "@incordex/transport": "0.1.0",
+        "@incordex/wallet-application": "0.1.0",
+      },
+    },
+    "vendor/incordex/packages/interchain-signer": {
+      "name": "@incordex/interchain-signer",
+      "version": "0.1.0",
+      "dependencies": {
+        "@incordex/client": "0.1.0",
+        "@incordex/cosmos-connection": "0.1.0",
+        "@incordex/cryptography": "0.1.0",
+        "@incordex/ethereum-encoding": "0.1.0",
+        "@incordex/interchain-encoding": "0.1.0",
+        "@incordex/primitives": "0.1.0",
+        "@incordex/storage": "0.1.0",
+        "@incordex/transport": "0.1.0",
+        "@incordex/wallet-application": "0.1.0",
       },
     },
     "vendor/incordex/packages/interchain-transfer": {
@@ -771,6 +845,7 @@
         "@incordex/contract-compiler": "0.1.0",
         "@incordex/contract-examples": "0.1.0",
         "@incordex/light-server": "0.1.0",
+        "@incordex/lite-rewards": "0.1.0",
         "@incordex/node": "0.1.0",
         "@incordex/wallet": "0.1.0",
       },
@@ -799,6 +874,7 @@
       "devDependencies": {
         "@incordex/client": "0.1.0",
         "@incordex/light-server": "0.1.0",
+        "@incordex/lite-rewards": "0.1.0",
         "@incordex/node": "0.1.0",
       },
     },
@@ -850,6 +926,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@incordex/chain": "0.1.0",
+        "@incordex/client": "0.1.0",
         "@incordex/data-availability": "0.1.0",
         "@incordex/data-holding": "0.1.0",
         "@incordex/interface-protocol": "0.1.0",
@@ -857,16 +934,47 @@
         "@incordex/light-interface": "0.1.0",
         "@incordex/light-protocol": "0.1.0",
         "@incordex/light-server": "0.1.0",
+        "@incordex/lite-earning": "0.1.0",
         "@incordex/node-control": "0.1.0",
         "@incordex/primitives": "0.1.0",
         "@incordex/secure-transport": "0.1.0",
         "@incordex/storage": "0.1.0",
         "@incordex/transport": "0.1.0",
+        "@incordex/wallet": "0.1.0",
+        "@incordex/wallet-application": "0.1.0",
       },
       "devDependencies": {
-        "@incordex/client": "0.1.0",
         "@incordex/node": "0.1.0",
+      },
+    },
+    "vendor/incordex/packages/lite-earning": {
+      "name": "@incordex/lite-earning",
+      "version": "0.1.0",
+      "dependencies": {
+        "@incordex/blocks": "0.1.0",
+        "@incordex/chain": "0.1.0",
+        "@incordex/client": "0.1.0",
+        "@incordex/coins": "0.1.0",
+        "@incordex/data-availability": "0.1.0",
+        "@incordex/data-holding": "0.1.0",
+        "@incordex/light-client": "0.1.0",
+        "@incordex/light-interface": "0.1.0",
+        "@incordex/lite-rewards": "0.1.0",
+        "@incordex/primitives": "0.1.0",
+        "@incordex/transactions": "0.1.0",
         "@incordex/wallet": "0.1.0",
+      },
+      "devDependencies": {
+        "@incordex/cryptography": "0.1.0",
+      },
+    },
+    "vendor/incordex/packages/lite-rewards": {
+      "name": "@incordex/lite-rewards",
+      "version": "0.1.0",
+      "dependencies": {
+        "@incordex/cryptography": "0.1.0",
+        "@incordex/data-availability": "0.1.0",
+        "@incordex/primitives": "0.1.0",
       },
     },
     "vendor/incordex/packages/mempool": {
@@ -956,6 +1064,7 @@
         "@incordex/ethereum-engine": "0.1.0",
         "@incordex/ethereum-virtual-machine": "0.1.0",
         "@incordex/interchain-transfer": "0.1.0",
+        "@incordex/lite-rewards": "0.1.0",
         "@incordex/wallet": "0.1.0",
       },
     },
@@ -1073,6 +1182,7 @@
       "dependencies": {
         "@incordex/coin-supply": "0.1.0",
         "@incordex/cryptography": "0.1.0",
+        "@incordex/data-availability": "0.1.0",
         "@incordex/data-streams": "0.1.0",
         "@incordex/fee-prices": "0.1.0",
         "@incordex/primitives": "0.1.0",
@@ -1258,6 +1368,8 @@
 
     "@incordex/contracts": ["@incordex/contracts@workspace:vendor/incordex/packages/contracts"],
 
+    "@incordex/cosmos-connection": ["@incordex/cosmos-connection@workspace:vendor/incordex/packages/cosmos-connection"],
+
     "@incordex/cryptography": ["@incordex/cryptography@workspace:vendor/incordex/packages/cryptography"],
 
     "@incordex/data-availability": ["@incordex/data-availability@workspace:vendor/incordex/packages/data-availability"],
@@ -1274,6 +1386,8 @@
 
     "@incordex/ethereum-engine": ["@incordex/ethereum-engine@workspace:vendor/incordex/packages/ethereum-engine"],
 
+    "@incordex/ethereum-interface": ["@incordex/ethereum-interface@workspace:vendor/incordex/packages/ethereum-interface"],
+
     "@incordex/ethereum-virtual-machine": ["@incordex/ethereum-virtual-machine@workspace:vendor/incordex/packages/ethereum-virtual-machine"],
 
     "@incordex/fee-prices": ["@incordex/fee-prices@workspace:vendor/incordex/packages/fee-prices"],
@@ -1285,6 +1399,10 @@
     "@incordex/interchain-cosmos-client": ["@incordex/interchain-cosmos-client@workspace:vendor/incordex/packages/interchain-cosmos-client"],
 
     "@incordex/interchain-encoding": ["@incordex/interchain-encoding@workspace:vendor/incordex/packages/interchain-encoding"],
+
+    "@incordex/interchain-relayer": ["@incordex/interchain-relayer@workspace:vendor/incordex/packages/interchain-relayer"],
+
+    "@incordex/interchain-signer": ["@incordex/interchain-signer@workspace:vendor/incordex/packages/interchain-signer"],
 
     "@incordex/interchain-transfer": ["@incordex/interchain-transfer@workspace:vendor/incordex/packages/interchain-transfer"],
 
@@ -1303,6 +1421,10 @@
     "@incordex/light-server": ["@incordex/light-server@workspace:vendor/incordex/packages/light-server"],
 
     "@incordex/lite-application": ["@incordex/lite-application@workspace:vendor/incordex/packages/lite-application"],
+
+    "@incordex/lite-earning": ["@incordex/lite-earning@workspace:vendor/incordex/packages/lite-earning"],
+
+    "@incordex/lite-rewards": ["@incordex/lite-rewards@workspace:vendor/incordex/packages/lite-rewards"],
 
     "@incordex/mempool": ["@incordex/mempool@workspace:vendor/incordex/packages/mempool"],
 

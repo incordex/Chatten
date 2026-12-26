@@ -19,6 +19,12 @@ const CHOICE_FILE = "choices.txt";
 /** The file with the headers of all blocks. */
 const HEADER_FILE = "headers";
 
+/** The file with the key that owns the deposit. */
+const KEY_FILE = "deposit.key";
+
+/** The file with the wanted deposit. */
+const DEPOSIT_FILE = "deposit.txt";
+
 /** Everything that an address has published belongs to the choice. */
 const AUTHOR_KIND = "author";
 
@@ -47,13 +53,38 @@ export function nameHeaderFile(folderPath: string): string {
 }
 
 /**
+ * Names the file with the key that owns the deposit.
+ *
+ * @param folderPath The folder of the Lite Client.
+ * @returns The path.
+ */
+export function nameKeyFile(folderPath: string): string {
+
+  // The command names the file, so the name is free.
+  return join(folderPath, KEY_FILE);
+}
+
+/**
+ * Names the file with the wanted deposit.
+ *
+ * @param folderPath The folder of the Lite Client.
+ * @returns The path.
+ */
+export function nameDepositFile(folderPath: string): string {
+
+  // The Lite Client looks at it in every round.
+  return join(folderPath, DEPOSIT_FILE);
+}
+
+/**
  * Writes the command of the Lite Client.
  *
  * @param nodeSettings The choices of the person.
  * @param folderPath The folder of the Lite Client.
+ * @param hasDeposit Whether the node has a deposit.
  * @returns The words.
  */
-export function createNodeWords(nodeSettings: NodeSettings, folderPath: string): readonly string[] {
+export function createNodeWords(nodeSettings: NodeSettings, folderPath: string, hasDeposit: boolean): readonly string[] {
 
   // Everything that is not named here keeps its standard value.
   return [
@@ -67,6 +98,7 @@ export function createNodeWords(nodeSettings: NodeSettings, folderPath: string):
     "--limit",
     String(nodeSettings.spaceInMegabytes),
     ...(nodeSettings.isSharing ? ["--share", `${EVERY_NETWORK}:${nodeSettings.sharingPort}`] : []),
+    ...(hasDeposit ? ["--key-file", nameKeyFile(folderPath)] : []),
   ];
 }
 

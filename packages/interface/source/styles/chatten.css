@@ -421,6 +421,10 @@ select.text-field { -webkit-appearance: none; appearance: none; background: var(
 
 .node-button[data-color="bad"], .node-state[data-color="bad"] { --dot: #e5484d; }
 
+.node-choices[hidden] { display: none; }
+
+.section-page .section-buttons { gap: 8px; }
+
 .node-choices { display: flex; flex: none; flex-direction: column; gap: 9px; }
 
 .node-state { align-items: baseline; display: flex; flex: none; font-weight: 600; gap: 8px; margin: 0; padding: 0 2px; }
@@ -442,6 +446,10 @@ select.text-field { -webkit-appearance: none; appearance: none; background: var(
 .held-list:empty, .section-buttons:not(:has(> :not([hidden]))) { display: none; }
 
 .held-line { display: flex; gap: 10px; justify-content: space-between; }
+
+.fact-name { flex: none; font-weight: 600; }
+
+.fact-value { color: var(--quiet); text-align: right; }
 
 .held-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
