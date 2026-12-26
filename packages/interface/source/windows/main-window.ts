@@ -4,19 +4,24 @@
 
 // The views of the window.
 import { translate } from "../foundation/language.ts";
-import type { BuddyOnlineEvent, BuddyView, Chime, DeskEvent, DeskPhase, DeskSnapshot, MessageArrivedEvent } from "@chatten/desk-protocol";
+import type { BuddyOnlineEvent, BuddyView, Chime, DeskEvent, DeskPhase, DeskSnapshot, MessageArrivedEvent, ServersTestedEvent } from "@chatten/desk-protocol";
+import { NO_PROBLEM } from "@chatten/foundation";
 import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
 import { showMessageBox, showToast } from "../components/boxes.ts";
+import type { ServerForm } from "../components/server-form.ts";
 import { createWindowFrame, type WindowFrame } from "../components/window-frame.ts";
+import { clearTimers } from "../foundation/element-lists.ts";
 import { playChime } from "../foundation/sounds.ts";
 import { watchIdleness } from "../foundation/idleness.ts";
-import { changeSwitch, isSwitchedOn, quietMode } from "../foundation/preferences.ts";
+import { changeQuietTime, changeSwitch, followPreferences, isQuietNow, isSwitchedOn, listInFront } from "../foundation/preferences.ts";
 import type { CloseDecision, TrayEntry } from "../foundation/program-host.ts";
+import { endStaying, NO_PASSWORD, readKeptPassword, startStaying } from "../foundation/staying-on.ts";
 import type { OpenWindow, WindowContext } from "../foundation/window-context.ts";
 import { type BuddyListView, createBuddyListView } from "./buddy-list-view.ts";
 import { createKeyChoiceView, createProgressView } from "./progress-view.ts";
-import { createRegisterView } from "./register-view.ts";
-import { createSignOnView } from "./sign-on-view.ts";
+import { createRegisterView, NO_ACCOUNT, type NewAccount } from "./register-view.ts";
+import { createSignOnView, readLastScreenName } from "./sign-on-view.ts";
+import { createWelcomeView } from "./welcome-view.ts";
 
 /** The name above notifications. */
 const PROGRAM_NAME = "Chatten";
@@ -30,8 +35,8 @@ const NOT_AWAY = "";
 /** What buddies read when nobody was at the computer for a while. */
 const AUTOMATIC_AWAY_TEXT = "I am away from my computer right now.";
 
-/** Nothing went wrong. */
-const NO_PROBLEM = "";
+/** After a problem with the connection, Chatten tries again by itself after this pause. */
+const RETRY_PAUSE_IN_MILLISECONDS = 15_000;
 
 /** Explains where the window goes. */
 const TRAY_TEXT =
@@ -61,6 +66,22 @@ function countUnread(buddies: readonly BuddyView[]): number {
   return buddies.reduce((unreadCount, buddy) => unreadCount + (buddy.isMuted ? NOTHING : buddy.unreadCount), NOTHING);
 }
 
+/** A page before the sign-on. */
+type Entrance = "welcome" | "register" | "sign-on";
+
+/** What the person has typed to sign on. */
+interface SignOnAttempt {
+
+  /** The screen name. */
+  readonly screenName: string;
+
+  /** The password. */
+  readonly password: string;
+
+  /** Whether the person wants to stay signed on. */
+  readonly isStaying: boolean;
+}
+
 /** Shows the main window. */
 class MainWindow implements OpenWindow {
 
@@ -70,8 +91,26 @@ class MainWindow implements OpenWindow {
   /** The away message that was set because nobody was at the computer, or an empty text. */
   private automaticAwayText = NOT_AWAY;
 
-  /** Whether the person wants a new name. */
-  private isRegistering = false;
+  /** The page before the sign-on that the person has chosen. */
+  private entrance: Entrance = readLastScreenName() === NOT_AWAY ? "welcome" : "sign-on";
+
+  /** Whether this is the first start of all. */
+  private isFirstStart = readLastScreenName() === NOT_AWAY;
+
+  /** The problem that belongs to a page which the person has left. */
+  private dismissedProblem = NOT_AWAY;
+
+  /** What the person has typed, until the sign-on is over. */
+  private attempt: Optional<SignOnAttempt> = ABSENT;
+
+  /** The new account that the server has not confirmed yet. */
+  private newAccount: NewAccount = NO_ACCOUNT;
+
+  /** The timers for the next attempt. */
+  private readonly retryTimers = new Set<number>();
+
+  /** The fields of the first page, which show whether the servers answer. The list has at most one element. */
+  private serverForms: readonly ServerForm[] = [];
 
   /** The window. */
   private readonly context: WindowContext;
@@ -100,6 +139,15 @@ class MainWindow implements OpenWindow {
 
     // Draw the frame.
     this.frame = createWindowFrame(context, false);
+
+    // Setup can put the list in front of everything.
+    followPreferences(() => context.keepInFront(listInFront.read() === "on"));
+
+    // The usual keys lead to the most important places.
+    document.addEventListener("keydown", (keyboardEvent) => this.handleKey(keyboardEvent));
+
+    // Perhaps nobody has to type a password. The window appears in any case.
+    this.start().catch(() => context.revealWindow(true));
 
     // A closed buddy list does not end the program.
     context.stayInTray(() => this.decideClosing(), this.listTrayEntries());
@@ -140,12 +188,230 @@ class MainWindow implements OpenWindow {
           this.context.openWindow({ view: "recovery-words", screenName: "" });
         }
         break;
+      case "servers-tested":
+        this.showTestResults(event);
+        break;
+      case "chat-wanted":
       case "conversation":
       case "notice":
       case "typing":
       case "pictures":
         break;
     }
+  }
+
+  /**
+   * Shows the window, and signs on when the system keeps the password.
+   *
+   * @returns A promise that resolves when the window is ready.
+   */
+  private async start(): Promise<void> {
+
+    // The computer can have started Chatten.
+    const isQuiet = await this.context.wasStartedQuietly();
+
+    // The name is always known.
+    const screenName = readLastScreenName();
+
+    // The password only sometimes.
+    const password = await readKeptPassword(this.context, screenName);
+
+    // Without a password, the person has to see the window.
+    this.context.revealWindow(!isQuiet || password === NO_PASSWORD);
+
+    // With a password, nobody has to do anything.
+    if (password !== NO_PASSWORD) {
+
+      // It stays in the store.
+      this.signOn({ screenName, password, isStaying: true });
+    }
+  }
+
+  /**
+   * Signs on.
+   *
+   * @param attempt What the person has typed.
+   * @returns Nothing.
+   */
+  private signOn(attempt: SignOnAttempt): void {
+
+    // A later problem must not ask for the password again.
+    this.attempt = createPresent(attempt);
+
+    // Only one attempt at a time.
+    clearTimers(this.retryTimers);
+
+    // Ask the doorman.
+    this.context.sendCommand({ kind: "sign-on", screenName: attempt.screenName, password: attempt.password, isRegistration: false });
+  }
+
+  /**
+   * Asks the server for a new name.
+   *
+   * @param account What the person has typed.
+   * @returns Nothing.
+   */
+  private register(account: NewAccount): void {
+
+    // A name that is taken is no reason to type the password again.
+    this.newAccount = account;
+
+    // The answer comes with the next state.
+    this.context.sendCommand({ kind: "sign-on", screenName: account.screenName, password: account.password, isRegistration: true });
+  }
+
+  /**
+   * Makes the key of a new account.
+   *
+   * @param snapshot The state.
+   * @returns Nothing.
+   */
+  private finishRegistration(snapshot: DeskSnapshot): void {
+
+    // Everything before that is still open.
+    if (this.newAccount === NO_ACCOUNT || snapshot.phase === "signed-off" || snapshot.phase === "signing-on") {
+
+      // Keep what was typed.
+      return;
+    }
+
+    // The server knows the name now.
+    this.newAccount = NO_ACCOUNT;
+
+    // A name that is a second old has no older chats to bring back.
+    if (snapshot.phase === "choosing-key" && !snapshot.hasLockedKey) {
+
+      // So there is nothing to ask.
+      this.context.sendCommand({ kind: "create-key" });
+    }
+  }
+
+  /**
+   * Goes on after an attempt to sign on.
+   *
+   * @param snapshot The state.
+   * @returns Nothing.
+   */
+  private finishAttempt(snapshot: DeskSnapshot): void {
+
+    // The person can have used another way.
+    if (!this.attempt.isPresent) {
+
+      // Nothing has to be finished.
+      return;
+    }
+
+    // Take it out of the optional.
+    const attempt = this.attempt.value;
+
+    // The password was right.
+    if (hasBuddyList(snapshot.phase)) {
+
+      // Forget it here.
+      this.attempt = ABSENT;
+
+      // The store can keep it.
+      this.keepPassword(attempt);
+    }
+
+    // The server refused it.
+    if (snapshot.phase === "signed-off" && snapshot.problem.text !== NOT_AWAY && snapshot.problem.help !== "retry") {
+
+      // The person has to type again.
+      this.attempt = ABSENT;
+
+      // The window can be hidden after a quiet start.
+      this.context.openWindow({ view: "main", screenName: NOT_AWAY });
+    }
+
+    // The server did not answer. Somebody who wants to stay signed on does not have to try again by hand.
+    if (snapshot.phase === "signed-off" && snapshot.problem.help === "retry" && attempt.isStaying && this.retryTimers.size === NOTHING) {
+
+      // Wait a little.
+      this.retryTimers.add(window.setTimeout(() => this.signOn(attempt), RETRY_PAUSE_IN_MILLISECONDS));
+    }
+  }
+
+  /**
+   * Puts the password into the safe store, when the person wants that.
+   *
+   * @param attempt What the person has typed.
+   * @returns Nothing.
+   */
+  private keepPassword(attempt: SignOnAttempt): void {
+
+    // An old password has to go.
+    if (!attempt.isStaying) {
+
+      // Remove it.
+      endStaying(this.context, attempt.screenName);
+
+      // Nothing else is kept.
+      return;
+    }
+
+    // The system decides whether that works.
+    startStaying(this.context, attempt.screenName, attempt.password)
+      .then((isKept) => {
+
+        // Do not promise something that will not happen.
+        if (!isKept) {
+
+          // The next start asks for the password.
+          showToast(translate("This system cannot keep your password. Please type it at the next start."));
+        }
+      })
+      .catch((failure: unknown) => console.error(failure));
+  }
+
+  /**
+   * Shows whether the servers answer.
+   *
+   * @param event The results.
+   * @returns Nothing.
+   */
+  private showTestResults(event: ServersTestedEvent): void {
+
+    // Only the first page has the fields.
+    this.serverForms.forEach((form) => form.showResults(event));
+  }
+
+  /**
+   * Reacts to keys that count everywhere in the window.
+   *
+   * @param keyboardEvent The key.
+   * @returns Nothing.
+   */
+  private handleKey(keyboardEvent: KeyboardEvent): void {
+
+    // Both keys are usual, depending on the system.
+    const isCommand = keyboardEvent.ctrlKey || keyboardEvent.metaKey;
+
+    // This key opens the settings in most programs.
+    if (isCommand && keyboardEvent.key === ",") {
+
+      // Open them.
+      this.context.openWindow({ view: "setup", screenName: NOT_AWAY });
+    }
+
+    // The buddy list knows some more.
+    if (isCommand) {
+
+      // Pass the key on.
+      this.passKey(keyboardEvent);
+    }
+  }
+
+  /**
+   * Passes a key on to the buddy list.
+   *
+   * @param keyboardEvent The key.
+   * @returns Nothing.
+   */
+  private passKey(keyboardEvent: KeyboardEvent): void {
+
+    // There is at most one.
+    this.buddyLists.forEach((buddyList) => buddyList.handleKey(keyboardEvent));
   }
 
   /**
@@ -208,7 +474,7 @@ class MainWindow implements OpenWindow {
   private changeStatus(awayText: string, quietChoice: "on" | "off"): void {
 
     // All windows look there.
-    quietMode.change(quietChoice);
+    changeQuietTime(quietChoice);
 
     // Buddies see this part.
     this.context.sendCommand({ kind: "set-away", awayText });
@@ -327,7 +593,7 @@ class MainWindow implements OpenWindow {
   private announceMessage(event: MessageArrivedEvent): void {
 
     // The number in the list is enough for quiet buddies and quiet times.
-    if (event.isMuted || quietMode.read() === "on") {
+    if (event.isMuted || isQuietNow()) {
 
       // Do nothing else.
       return;
@@ -359,8 +625,21 @@ class MainWindow implements OpenWindow {
     // Notifications and the tray need it later.
     this.newestSnapshot = createPresent(snapshot);
 
+    // The password was right or wrong.
+    this.finishAttempt(snapshot);
+
+    // A new name needs a key.
+    this.finishRegistration(snapshot);
+
     // The icons show what is new.
     this.showUnreadCount(countUnread(snapshot.buddies));
+
+    // A forgotten problem can happen again later.
+    if (snapshot.problem.text !== this.dismissedProblem) {
+
+      // Show it then.
+      this.dismissedProblem = NOT_AWAY;
+    }
 
     // Two phases show the buddy list.
     if (hasBuddyList(snapshot.phase)) {
@@ -394,6 +673,12 @@ class MainWindow implements OpenWindow {
       // Remember the list.
       this.buddyLists = [buddyList];
 
+      // Somebody who signs off has a name already.
+      this.entrance = "sign-on";
+
+      // The first start is over.
+      this.isFirstStart = false;
+
       // The other views are gone.
       this.shownView = snapshot.phase;
 
@@ -416,8 +701,18 @@ class MainWindow implements OpenWindow {
    */
   private showSignOnViews(snapshot: DeskSnapshot): void {
 
+    // The desk needs a moment to forget a problem.
+    if (snapshot.problem.text === this.dismissedProblem && this.dismissedProblem !== NOT_AWAY) {
+
+      // Show the page without it.
+      this.showSignOnViews({ ...snapshot, problem: NO_PROBLEM });
+
+      // Nothing else has to be shown.
+      return;
+    }
+
     // Describe the view.
-    const nextView = `${snapshot.phase}/${snapshot.problem}/${snapshot.hasLockedKey}/${this.isRegistering}`;
+    const nextView = `${snapshot.phase}/${snapshot.problem.text}/${snapshot.hasLockedKey}/${this.entrance}`;
 
     // The same view would only lose what was typed.
     if (nextView !== this.shownView) {
@@ -434,18 +729,27 @@ class MainWindow implements OpenWindow {
   }
 
   /**
-   * Changes between the sign-on and the form for a new name.
+   * Shows another page before the sign-on.
    *
-   * @param isRegistering Whether the person wants a new name.
+   * @param entrance The page.
    * @returns Nothing.
    */
-  private changeRegistration(isRegistering: boolean): void {
+  private changeEntrance(entrance: Entrance): void {
 
-    // Remember the choice, because the form comes back after a problem.
-    this.isRegistering = isRegistering;
+    // Remember the choice, because the page comes back after a problem.
+    this.entrance = entrance;
+
+    // An older name must never get a new key by itself.
+    this.newAccount = NO_ACCOUNT;
 
     // The last state is still right, but its problem belongs to the other form.
     if (this.newestSnapshot.isPresent) {
+
+      // Do not show it again.
+      this.dismissedProblem = this.newestSnapshot.value.problem.text;
+
+      // The desk forgets it too.
+      this.context.sendCommand({ kind: "sign-off" });
 
       // Draw the other view.
       this.showSignOnViews({ ...this.newestSnapshot.value, problem: NO_PROBLEM });
@@ -467,10 +771,58 @@ class MainWindow implements OpenWindow {
       case "choosing-key":
         return createKeyChoiceView(this.context, snapshot);
       default:
-        return this.isRegistering
-          ? createRegisterView(this.context, snapshot, () => this.changeRegistration(false))
-          : createSignOnView(this.context, snapshot, () => this.changeRegistration(true), showMessageBox);
+        return this.createEntrance(snapshot);
     }
+  }
+
+  /**
+   * Draws the chosen page before the sign-on.
+   *
+   * @param snapshot The state.
+   * @returns The content of the window.
+   */
+  private createEntrance(snapshot: DeskSnapshot): readonly Node[] {
+
+    // The fields of the servers are only on the first page.
+    this.serverForms = [];
+
+    // Each page leads to the others.
+    switch (this.entrance) {
+      case "welcome":
+        return this.createWelcome(snapshot);
+      case "register":
+        return createRegisterView(snapshot, {
+          typedAccount: this.newAccount,
+          register: (account) => this.register(account),
+          goBack: () => this.changeEntrance(this.isFirstStart ? "welcome" : "sign-on"),
+          isGuided: this.isFirstStart,
+        });
+      case "sign-on":
+        return createSignOnView(this.context, snapshot, {
+          password: this.attempt.isPresent ? this.attempt.value.password : NO_PASSWORD,
+          signOn: (screenName, password, isStaying) => this.signOn({ screenName, password, isStaying }),
+          showRegistration: () => this.changeEntrance("register"),
+          showMessage: showMessageBox,
+        });
+    }
+  }
+
+  /**
+   * Draws the first page of the first start.
+   *
+   * @param snapshot The state.
+   * @returns The content of the window.
+   */
+  private createWelcome(snapshot: DeskSnapshot): readonly Node[] {
+
+    // Two ways lead on.
+    const { content, form } = createWelcomeView(this.context, snapshot, { createName: () => this.changeEntrance("register"), useName: () => this.changeEntrance("sign-on") });
+
+    // The results of the test appear there.
+    this.serverForms = [form];
+
+    // Show the page.
+    return content;
   }
 }
 

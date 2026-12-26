@@ -4,10 +4,11 @@
 
 // The parts of the desk.
 import { AccountFiles, readSettings, writeSettings } from "@chatten/account-store";
-import { formatCoins } from "@chatten/archive";
+import { formatCoins, testNode } from "@chatten/archive";
 import type { ArchiveView, DeskCommand, DeskEvent, DeskPhase, DeskSnapshot, PersonCommand, SaveChatCommand, SelfView, ServerSettings, SignOnCommand, TextValues } from "@chatten/desk-protocol";
+import { createProblem, NO_PROBLEM, type Problem } from "@chatten/foundation";
 import { createSeed, decodeRecoveryWords } from "@chatten/identity";
-import { IrcSession, isScreenName, normalizeScreenName } from "@chatten/irc-client";
+import { IrcSession, isScreenName, normalizeScreenName, testIrcServer } from "@chatten/irc-client";
 import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
 import { openLink } from "./browser.ts";
 import { writeChatFile } from "./chat-file.ts";
@@ -24,9 +25,6 @@ const RECONNECT_PAUSE_IN_MILLISECONDS = 10_000;
 
 /** Finds a space in a password. */
 const SPACE_PATTERN = /\s/u;
-
-/** Nothing went wrong. */
-const NO_PROBLEM = "";
 
 /** The window of a notice for which nobody asked. */
 const NO_WINDOW = "";
@@ -69,7 +67,7 @@ export class Desk {
   private phase: DeskPhase = "signed-off";
 
   /** What went wrong most recently. */
-  private problem = NO_PROBLEM;
+  private problem: Problem = NO_PROBLEM;
 
   /** The person who is signing on or online. */
   private visit: Optional<Visit> = ABSENT;
@@ -149,6 +147,12 @@ export class Desk {
       case "change-settings":
         this.changeSettings(command.settings);
         break;
+      case "test-servers":
+        await this.testServers(command.settings);
+        break;
+      case "show-chat":
+        this.emitEvent({ kind: "chat-wanted", screenName: command.screenName, isWanted: command.isWanted });
+        break;
       default:
         this.askingWindow = windowLabel;
         this.executeAccountCommand(command);
@@ -180,7 +184,7 @@ export class Desk {
    * @param command The command.
    * @returns Nothing.
    */
-  private executeAccountCommand(command: Exclude<DeskCommand, Record<"kind", "refresh" | "sign-on" | "create-key" | "restore-key" | "sign-off" | "change-settings">>): void {
+  private executeAccountCommand(command: Exclude<DeskCommand, Record<"kind", "refresh" | "sign-on" | "create-key" | "restore-key" | "sign-off" | "change-settings" | "test-servers" | "show-chat">>): void {
 
     // A window can be slower than a sign-off.
     if (!this.account.isPresent) {
@@ -405,7 +409,7 @@ export class Desk {
     if (!isScreenName(credentials.screenName) || credentials.password.length === EMPTY_LENGTH) {
 
       // Explain the problem.
-      this.problem = "Please enter a password and a screen name. Names have 2 to 16 letters, digits, dashes or underscores, and start with a letter.";
+      this.problem = createProblem("Please enter a password and a screen name. Names have 2 to 16 letters, digits, dashes or underscores, and start with a letter.");
 
       // Stay signed off.
       return;
@@ -415,7 +419,7 @@ export class Desk {
     if (credentials.isRegistration && SPACE_PATTERN.test(credentials.password)) {
 
       // Explain the problem.
-      this.problem = "Please choose a password without spaces.";
+      this.problem = createProblem("Please choose a password without spaces.");
 
       // Stay signed off.
       return;
@@ -449,7 +453,7 @@ export class Desk {
       },
       {
         handleSignedOn: () => this.processSignedOn(session),
-        handleSignedOff: (reason, isRefusal) => this.processSignedOff(session, reason, isRefusal),
+        handleSignedOff: (problem, isRefusal) => this.processSignedOff(session, problem, isRefusal),
         handleNotice: (senderName, text) => this.withAccount((account) => account.courier.processNotice(senderName, text)),
         handlePresence: (screenName, isOnline) => this.withAccount((account) => account.courier.processPresence(screenName, isOnline)),
       },
@@ -512,7 +516,7 @@ export class Desk {
     } else {
 
       // Look for the key. A problem with the file must be visible.
-      this.unlockAccount(session).catch((failure: unknown) => this.signOff(`The key on this computer cannot be read. ${String(failure)}`));
+      this.unlockAccount(session).catch((failure: unknown) => this.signOff(createProblem("The key on this computer cannot be read.", "none", { details: String(failure) })));
     }
   }
 
@@ -715,7 +719,7 @@ export class Desk {
     } else {
 
       // Explain the problem.
-      this.problem = "These are not the right twenty-four words. Please check each word.";
+      this.problem = createProblem("These are not the right twenty-four words. Please check each word.");
     }
   }
 
@@ -758,11 +762,11 @@ export class Desk {
    * Goes on after the connection has ended.
    *
    * @param session The connection.
-   * @param reason The reason for people.
+   * @param problem The problem for people.
    * @param isRefusal Whether trying again makes no sense.
    * @returns Nothing.
    */
-  private processSignedOff(session: IrcSession, reason: string, isRefusal: boolean): void {
+  private processSignedOff(session: IrcSession, problem: Problem, isRefusal: boolean): void {
 
     // An old connection can end late.
     if (!this.isCurrentSession(session)) {
@@ -791,7 +795,7 @@ export class Desk {
     } else {
 
       // The person has to change something first.
-      this.signOff(reason);
+      this.signOff(problem);
     }
 
     // Show the change.
@@ -801,10 +805,10 @@ export class Desk {
   /**
    * Signs off.
    *
-   * @param problem Why, or an empty text.
+   * @param problem Why, or no problem when the person wanted it.
    * @returns Nothing.
    */
-  private signOff(problem: string): void {
+  private signOff(problem: Problem): void {
 
     // Take the connection away first, so that its end is ignored.
     const oldSession = this.session;
@@ -839,6 +843,21 @@ export class Desk {
 
     // Show the change.
     this.scheduleUpdate();
+  }
+
+  /**
+   * Asks both servers whether they fit.
+   *
+   * @param settings Where they are.
+   * @returns A promise that resolves when the windows know the result.
+   */
+  private async testServers(settings: ServerSettings): Promise<void> {
+
+    // Ask both at the same time.
+    const [ircProblem, nodeProblem] = await Promise.all([testIrcServer({ host: settings.ircHost, port: settings.ircPort }), testNode({ host: settings.nodeHost, port: settings.nodePort })]);
+
+    // Only the window with the test looks at it.
+    this.emitEvent({ kind: "servers-tested", ircProblem, nodeProblem });
   }
 
   /**

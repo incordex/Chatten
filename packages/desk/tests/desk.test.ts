@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Desk } from "@chatten/desk";
 import type { BuddyView, DeskCommand, DeskEvent, DeskSnapshot, MessageView, PictureView } from "@chatten/desk-protocol";
+import { NO_PROBLEM } from "@chatten/foundation";
 import { encodePicture, NO_PICTURE, PICTURE_SIDE_LENGTH, PLAIN_STYLE } from "@chatten/messages";
 import { createTestPicture, ERGO_PATH, type IncordexWorld, type IrcWorld, LOCAL_HOST, startIncordexWorld, startIrcWorld } from "@chatten/test-world";
 import { findFirst, readElement } from "@incordex/primitives";
@@ -195,7 +196,7 @@ class Person {
     await this.run({ kind: "sign-on", screenName: this.screenName, password: PASSWORD, isRegistration });
 
     // Wait for the update.
-    await this.waitUntil("signing on starts", () => this.readSnapshot().phase !== "signed-off" || this.readSnapshot().problem !== "");
+    await this.waitUntil("signing on starts", () => this.readSnapshot().phase !== "signed-off" || this.readSnapshot().problem.text !== "");
 
     // Wait for the answer.
     await this.waitUntil("signing on ends", () => this.readSnapshot().phase !== "signing-on");
@@ -212,7 +213,7 @@ class Person {
     await this.signOn(true);
 
     // This computer has no key yet.
-    expect(this.readSnapshot()).toMatchObject({ phase: "choosing-key", problem: "" });
+    expect(this.readSnapshot()).toMatchObject({ phase: "choosing-key", problem: NO_PROBLEM });
 
     // Create the key.
     await this.run({ kind: "create-key" });
@@ -425,13 +426,13 @@ test.skipIf(!hasIrcServer)("nobody signs on with a wrong password or a taken nam
   expect(intruder.readSnapshot().phase).toBe("signed-off");
 
   // There is a reason.
-  expect(intruder.readSnapshot().problem).not.toBe("");
+  expect(intruder.readSnapshot().problem.text).not.toBe("");
 
   // Guess a password.
   await intruder.run({ kind: "sign-on", screenName: "Doorman1", password: "guess", isRegistration: false });
 
   // The server refuses it.
-  await intruder.waitUntil("the refusal", () => intruder.readSnapshot().problem.includes("wrong"));
+  await intruder.waitUntil("the refusal", () => intruder.readSnapshot().problem.text.includes("wrong"));
 
   // Leave.
   owner.desk.close();

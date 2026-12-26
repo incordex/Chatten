@@ -2,6 +2,9 @@
  * The light and the dark theme. The choice belongs to this computer and counts for all windows.
  */
 
+// The color sets have empty windows of their own color.
+import { colorSet } from "./preferences.ts";
+
 /** What people can choose. */
 export type ThemeChoice = "system" | "light" | "dark";
 
@@ -18,7 +21,10 @@ const NO_CHOICE = "";
 const DARK_SYSTEM_QUERY = "(prefers-color-scheme: dark)";
 
 /** The color of a window before its page is drawn. These are the face colors of the style sheet, so that nothing flashes. */
-const FACE_COLORS: Readonly<Record<Theme, string>> = { light: "#eceff4", dark: "#171c27" };
+const FACE_COLORS = { modern: "#eceff4", nineties: "#c6c6c6", wheat: "#efe6d2", plum: "#e6dfea" } as const;
+
+/** The same color in the dark theme, where all color sets are equal. */
+const DARK_FACE_COLOR = "#171c27";
 
 /**
  * Reads the choice.
@@ -63,7 +69,7 @@ function computeTheme(): Theme {
 export function readFaceColor(): string {
 
   // Look it up.
-  return FACE_COLORS[computeTheme()];
+  return computeTheme() === "dark" ? DARK_FACE_COLOR : FACE_COLORS[colorSet.read()];
 }
 
 /**

@@ -31,7 +31,7 @@ A buddy who is offline finds your messages in your cabinet at the next sign-on.
 
 **Pictures and typing.** Everybody can choose a small round picture. Buddies get it sealed over IRC, and only your own copy is saved on Incordex. While you type, your buddy sees it. Nothing of that is kept, and Setup turns it off.
 
-**Always there.** Closing the buddy list leaves Chatten in the tray, and a notification tells you who wrote.
+**Always there.** Closing the buddy list leaves Chatten in the tray, and a notification tells you who wrote. Chatten can start with the computer and stay signed on. The password lies in the safe store of your system then.
 
 ## Try it
 
@@ -58,7 +58,7 @@ bun run desktop         # starts Chatten
 bun run desktop:build   # builds the installer
 ```
 
-Chatten looks for an IRC server on `127.0.0.1:6667` and for an Incordex node on `127.0.0.1:7332`. "Setup" on the sign-on window changes both, and also the theme: light, dark, or the one of the system.
+Chatten looks for an IRC server on `127.0.0.1:6667` and for an Incordex node on `127.0.0.1:7332`. The first start asks for both and can test them. "Setup" changes them later, and also the look.
 
 - **IRC server:** it needs accounts (SASL), `account-tag`, and for "Get a Screen Name" also `draft/account-registration`. Ergo has all of them. Every server that is not on your own computer must offer TLS.
 - **Incordex node:** follow the README of Incordex. To earn postage, start the node with `--mine` and the address from the postage window. The interface of the node has no password, so keep it on your own computer.

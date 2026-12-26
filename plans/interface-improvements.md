@@ -61,6 +61,19 @@ The owner asked for every improvement that the interface needs, and chose to bui
 | Automatic away | The window asks the system how long nobody touched the computer |
 | Notifications and the number at the icon | `attention.rs` shows them and reports the click, `badge.ts` draws the icon |
 
+## Round 4
+
+| Part | How it works |
+| --- | --- |
+| Colors and styles | One accent color in the style sheet, mixed into all others. Styles change the grays of the light theme |
+| Sizes | The zoom of the web view. Windows grow with it, but never beyond the screen |
+| Tabs | The window `chats` holds one page for each chat. `open-chats.ts` keeps which ones are open |
+| Staying signed on | `passwords.rs` keeps the password in the store of the system. After a lost server, the window tries again every 15 seconds |
+| Start with the computer | The autostart plugin of Tauri, with `--in-the-tray` |
+| Problems | `Problem` in `foundation` has a text, what helps, and details |
+| First start | Servers with a test of both, then name and password. The key is made without a question |
+| Setup | General, Look, Notifications, Privacy, Servers. Only the servers need "Save" |
+
 ## Files
 
 
@@ -71,6 +84,7 @@ The owner asked for every improvement that the interface needs, and chose to bui
 - Round 2: `transcript.ts`, `message-text.ts`, `emoji-picker.ts`, `search-bar.ts`, `saving-status.ts`, `popover.ts` and `text-style.ts` in `components`, `times.ts` in `foundation`, `browser.ts` and `chat-file.ts` in the desk
 
 - Round 3: `buddy-list-view.ts`, `buddy-groups.ts` and `buddy-line.ts`, `preferences.ts`, `buddy-names.ts`, `idleness.ts` and `badge.ts` in the interface, `groups.ts` in the desk, `attention.rs` in the desktop program
+- Round 4: `chats-window.ts`, `welcome-view.ts`, `problem-box.ts`, `server-form.ts`, `wallpaper-fields.ts`, `look.ts`, `open-chats.ts` and `staying-on.ts` in the interface, `server-test.ts` and `node-test.ts` in the desk packages, `passwords.rs` in the desktop program
 
 ## Checked
 
@@ -80,6 +94,8 @@ Round 2: tests for both formats, receipts, reactions, unread messages, files, li
 
 Round 3: tests for groups, strangers, old saved lists, nicknames and sorting. The story of a stranger who becomes a buddy in the browser, light and dark, with dragging. The native part compiles for Linux and Windows, and was not tried in the real program yet.
 
+Round 4: tests for places, sizes and the server test. The first start, tabs, colors, styles, sizes and the keyboard in the browser, light and dark. In the real Linux program: first start, a taken name, staying signed on with a secret service, start in the tray, tabs, sizes, sticking to the edge. Colors for high contrast were only read, not seen.
+
 ## Open
 
-- Rounds 4 and 5.
+- Round 5.

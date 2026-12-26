@@ -74,7 +74,7 @@ export function createKeyChoiceView(context: WindowContext, snapshot: DeskSnapsh
       createElement("section", { className: "group-box", identifier: "restore-group" }, [
         createElement("h2", { className: "group-title", text: translate("I have used Chatten before") }),
         wordsArea,
-        createElement("p", { className: "problem", identifier: "problem", text: translate(snapshot.problem), attributes: { role: "alert" } }),
+        createElement("p", { className: "problem", identifier: "problem", text: translate(snapshot.problem.text, snapshot.problem.values), attributes: { role: "alert" } }),
         createTextButton("restore-button", translate("Bring back my chats"), () => context.sendCommand({ kind: "restore-key", recoveryWords: wordsArea.value })),
       ]),
       createElement("section", { className: "group-box", identifier: "create-group" }, [

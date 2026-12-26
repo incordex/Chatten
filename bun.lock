@@ -50,6 +50,7 @@
         "@chatten/account-store": "workspace:*",
         "@chatten/archive": "workspace:*",
         "@chatten/desk-protocol": "workspace:*",
+        "@chatten/foundation": "workspace:*",
         "@chatten/identity": "workspace:*",
         "@chatten/irc-client": "workspace:*",
         "@chatten/messages": "workspace:*",
@@ -75,6 +76,7 @@
       "name": "@chatten/desk-protocol",
       "version": "0.1.0",
       "dependencies": {
+        "@chatten/foundation": "workspace:*",
         "@chatten/messages": "workspace:*",
         "@incordex/primitives": "workspace:*",
       },

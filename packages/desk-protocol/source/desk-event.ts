@@ -3,6 +3,7 @@
  */
 
 // Messages and settings appear in events too.
+import type { Problem } from "@chatten/foundation";
 import type { ChatMessage } from "@chatten/messages";
 import type { ServerSettings } from "./desk-command.ts";
 
@@ -136,7 +137,7 @@ export interface DeskSnapshot {
   readonly phase: DeskPhase;
 
   /** What went wrong most recently, for the sign-on window. */
-  readonly problem: string;
+  readonly problem: Problem;
 
   /** Whether this computer has a key that the password does not open. */
   readonly hasLockedKey: boolean;
@@ -334,5 +335,31 @@ export interface PicturesEvent {
   readonly pictures: readonly PictureView[];
 }
 
+/** Wants a chat in the window with the tabs. */
+export interface ChatWantedEvent {
+
+  /** Identifies this event. */
+  readonly kind: "chat-wanted";
+
+  /** The buddy, in lower case. */
+  readonly screenName: string;
+
+  /** Whether the person asked for the chat. Otherwise, it stays behind the others. */
+  readonly isWanted: boolean;
+}
+
+/** Tells whether the servers answer. */
+export interface ServersTestedEvent {
+
+  /** Identifies this event. */
+  readonly kind: "servers-tested";
+
+  /** What is wrong with the IRC server. The text is empty when it fits. */
+  readonly ircProblem: Problem;
+
+  /** What is wrong with the Incordex node. The text is empty when it answers. */
+  readonly nodeProblem: Problem;
+}
+
 /** Every possible event. */
-export type DeskEvent = SnapshotEvent | BuddyOnlineEvent | ConversationEvent | ChimeEvent | MessageArrivedEvent | RecoveryWordsEvent | NoticeEvent | TypingEvent | PicturesEvent;
+export type DeskEvent = SnapshotEvent | ChatWantedEvent | ServersTestedEvent | BuddyOnlineEvent | ConversationEvent | ChimeEvent | MessageArrivedEvent | RecoveryWordsEvent | NoticeEvent | TypingEvent | PicturesEvent;

@@ -13,6 +13,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2.13", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 
 # The plugin of Tauri does not tell when somebody clicks on a notification.
@@ -21,6 +22,19 @@ notify-rust = "4"
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 x11rb = { version = "0.13", features = ["screensaver"] }
+
+# The safe store for passwords has another name on each system.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies.keyring]
+version = "3"
+features = ["async-secret-service", "async-io", "crypto-rust"]
+
+[target.'cfg(target_os = "macos")'.dependencies.keyring]
+version = "3"
+features = ["apple-native"]
+
+[target.'cfg(windows)'.dependencies.keyring]
+version = "3"
+features = ["windows-native"]
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.8"

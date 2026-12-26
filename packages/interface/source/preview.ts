@@ -190,6 +190,9 @@ function processMessage(windowFrame: HTMLIFrameElement, message: PreviewMessage)
     case "minimize-window":
       windowFrame.hidden = true;
       break;
+    case "scale-window":
+      windowFrame.style.scale = String(message.scale);
+      break;
     case "name-window":
       windowFrame.title = message.title;
       break;

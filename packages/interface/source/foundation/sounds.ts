@@ -4,7 +4,7 @@
 
 // The names of the sounds.
 import type { Chime } from "@chatten/desk-protocol";
-import { quietMode, soundVolume } from "./preferences.ts";
+import { isQuietNow, soundVolume } from "./preferences.ts";
 
 /** One part of a sound. */
 interface SoundPart {
@@ -124,7 +124,7 @@ function playParts(parts: readonly SoundPart[], volumeFactor: number): void {
 export function playChime(chime: Chime): void {
 
   // Some people want their peace.
-  const volumeFactor = quietMode.read() === "on" ? NO_VOLUME : VOLUME_FACTORS[soundVolume.read()];
+  const volumeFactor = isQuietNow() ? NO_VOLUME : VOLUME_FACTORS[soundVolume.read()];
 
   // The native function cannot fade from nothing.
   if (volumeFactor > NO_VOLUME) {

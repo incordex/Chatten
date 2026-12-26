@@ -10,14 +10,15 @@ import { createBuddyLine, describeSecondLine } from "../components/buddy-line.ts
 import { attachContextMenu, openContextMenu } from "../components/context-menu.ts";
 import { createBanner, createParagraph, createPictureButton, createTextButton } from "../components/controls.ts";
 import { ADD_DRAWING, AWAY_DRAWING, DELETE_DRAWING, FOLD_DRAWING, GROUP_DRAWING, INFO_DRAWING, KEY_DRAWING, MESSAGE_DRAWING, POSTAGE_DRAWING } from "../components/drawings.ts";
-import { createCheckEntry, createEntry, type MenuEntry, separateEntry } from "../components/menu-list.ts";
+import { createCheckEntry, createEntry, findFocusedPosition, type MenuEntry, separateEntry } from "../components/menu-list.ts";
 import { createMenuBar } from "../components/menu-bar.ts";
 import { createPortrait } from "../components/portrait.ts";
 import { clickFirst, focusFirst, takeFirst } from "../foundation/element-lists.ts";
 import { createButton, createDrawing, createElement } from "../foundation/elements.ts";
 import { type KeyedEntry, KeyedList } from "../foundation/keyed-list.ts";
 import { translate } from "../foundation/language.ts";
-import { buddyOrder, emptyGroups, followPreferences, isSwitchedOn, listDensity, quietMode, readFoldedGroups, toggleFoldedGroup } from "../foundation/preferences.ts";
+import { buddyOrder, changeQuietTime, emptyGroups, followPreferences, isQuietNow, isSwitchedOn, listDensity, readFoldedGroups, toggleFoldedGroup } from "../foundation/preferences.ts";
+import { endStaying } from "../foundation/staying-on.ts";
 import { changeTheme, readThemeChoice } from "../foundation/theme.ts";
 import { findBuddy, type WindowContext } from "../foundation/window-context.ts";
 import type { WindowView } from "../foundation/window-catalog.ts";
@@ -32,8 +33,31 @@ const NOBODY = "";
 /** The number of elements in an empty list. */
 const NOTHING = 0;
 
+/** The step to the next place. */
+const ONE_POSITION = 1;
+
 /** What the program says about itself. */
 const ABOUT_TEXT = "Chatten 0.1.0. An IRC server knows who you are. Incordex remembers what you said. Nobody else can read it.";
+
+/** All keys that do something special. */
+const KEYBOARD_TEXT = `Arrow keys: move in the list, in menus and between tabs
+Enter: open a chat, send a message
+Shift and Enter: a new line
+Escape: one step back, or close
+Ctrl and F: search
+Ctrl and N: add a buddy
+Ctrl and comma: Setup
+Ctrl and W: close a chat
+Ctrl and Tab: next chat with tabs`;
+
+/** The steps of the keys that move in the list. */
+const LIST_STEPS: ReadonlyMap<string, number> = new Map([
+  ["ArrowDown", ONE_POSITION],
+  ["ArrowUp", -ONE_POSITION],
+]);
+
+/** Finds the lines that the keyboard can reach. */
+const LINE_SELECTOR = ".group-label, .buddy";
 
 /** Something that the mouse carries. */
 interface DraggedItem {
@@ -47,9 +71,6 @@ interface DraggedItem {
 
 /** The mouse carries nothing. */
 const NOTHING_DRAGGED: DraggedItem = { kind: "nothing", name: NOBODY };
-
-/** The step to the next place. */
-const ONE_POSITION = 1;
 
 /** Marks the line on which something would be dropped. */
 const DROP_CLASS = "is-drop-place";
@@ -67,11 +88,27 @@ function leaveOut(groupNames: readonly string[], unwantedName: string): readonly
   return groupNames.filter((groupName) => groupName !== unwantedName);
 }
 
+/**
+ * Selects the groups that are folded, or the ones that are not.
+ *
+ * @param lines The lines of the list.
+ * @param isFolded Which of both.
+ * @returns The groups. Buddies cannot be folded.
+ */
+function selectFolded(lines: readonly HTMLElement[], isFolded: boolean): readonly HTMLElement[] {
+
+  // Only groups have the attribute.
+  return lines.filter((line) => line.getAttribute("aria-expanded") === String(!isFolded));
+}
+
 /** The buddy list. */
 export interface BuddyListView {
 
   /** The elements, which stay the same. */
   readonly content: readonly Node[];
+
+  /** Reacts to a key that was pressed together with the control key. */
+  readonly handleKey: (keyboardEvent: KeyboardEvent) => void;
 
   /** Shows a new state. */
   readonly update: (snapshot: DeskSnapshot) => void;
@@ -96,7 +133,7 @@ export function describeArchive(archive: ArchiveView): string {
     case "building-cabinet":
       return translate("Building your cabinet...");
     case "ready":
-      return archive.waitingMessageCount > NOTHING ? translate("Saving {count} to Incordex...", { count: String(archive.waitingMessageCount) }) : translate("All saved · block {height}", { height: String(archive.blockHeight) });
+      return archive.waitingMessageCount > NOTHING ? translate("Saving {count} to Incordex...", { count: String(archive.waitingMessageCount) }) : translate("Everything is saved");
   }
 }
 
@@ -209,6 +246,9 @@ class BuddyList {
 
     // The keyboard can go on from there.
     this.searchField.addEventListener("keydown", (keyboardEvent) => this.handleSearchKey(keyboardEvent));
+
+    // Arrow keys move in the list.
+    this.listElement.addEventListener("keydown", (keyboardEvent) => this.moveInList(keyboardEvent));
 
     // Setup can change the look of the list at any time.
     followPreferences(() => this.update(this.snapshot));
@@ -342,6 +382,78 @@ class BuddyList {
   }
 
   /**
+   * Signs off. The next start asks for the password again.
+   *
+   * @returns Nothing.
+   */
+  private signOff(): void {
+
+    // Somebody who leaves does not want to come back by themselves.
+    endStaying(this.context, this.snapshot.self.screenName);
+
+    // Say goodbye.
+    this.context.sendCommand({ kind: "sign-off" });
+  }
+
+  /**
+   * Reacts to keys that count everywhere in the window.
+   *
+   * @param keyboardEvent The key, together with the control key.
+   * @returns Nothing.
+   */
+  handleKey(keyboardEvent: KeyboardEvent): void {
+
+    // The web view has other meanings for both keys.
+    switch (keyboardEvent.key.toLowerCase()) {
+      case "f":
+        keyboardEvent.preventDefault();
+        this.searchField.focus();
+        break;
+      case "n":
+        keyboardEvent.preventDefault();
+        this.open("add-buddy", NOBODY);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /**
+   * Moves the keyboard through the list.
+   *
+   * @param keyboardEvent The key.
+   * @returns Nothing.
+   */
+  private moveInList(keyboardEvent: KeyboardEvent): void {
+
+    // Every group and every buddy is one stop.
+    const lines = Array.from(this.listElement.querySelectorAll<HTMLElement>(LINE_SELECTOR));
+
+    // Find the present stop.
+    const position = findFocusedPosition(lines);
+
+    // Only two keys move.
+    const step = LIST_STEPS.get(keyboardEvent.key) ?? NOTHING;
+
+    // The ends of the list are firm.
+    if (step !== NOTHING && position + step >= NOTHING) {
+
+      // The list must not scroll by itself.
+      keyboardEvent.preventDefault();
+
+      // Go to the next line, if there is one.
+      focusFirst(lines.slice(position + step));
+    }
+
+    // The other two arrows fold groups.
+    if (keyboardEvent.key === "ArrowLeft" || keyboardEvent.key === "ArrowRight") {
+
+      // Only a group can be folded, and only in one direction.
+      clickFirst(selectFolded(lines.slice(Math.max(position, NOTHING), position + ONE_POSITION), keyboardEvent.key === "ArrowRight"));
+    }
+  }
+
+  /**
    * Explains the first steps.
    *
    * @returns The elements in order.
@@ -356,6 +468,7 @@ class BuddyList {
       createElement("strong", { text: translate("Nobody here yet") }),
       createParagraph(translate("Add somebody by their screen name, or tell a friend yours: {name}", { name: screenName })),
       createTextButton("first-buddy-button", translate("Add a Buddy"), () => this.open("add-buddy", NOBODY)),
+      ...(this.snapshot.self.pictureName === NOBODY ? [createTextButton("first-picture-button", translate("Choose a Picture"), () => this.open("picture", NOBODY))] : []),
       createTextButton("copy-name-button", translate("Copy My Name"), () => {
 
         // Tell the person how it went.
@@ -460,14 +573,15 @@ class BuddyList {
     const { awayText } = this.snapshot.self;
 
     // Quiet is something else than away.
-    const isQuiet = quietMode.read() === "on";
+    const isQuiet = isQuietNow();
 
     // The own messages are one click away.
     return [
       createCheckEntry(translate("Online"), awayText === NOBODY, () => this.context.sendCommand({ kind: "set-away", awayText: NOBODY })),
       ...this.listAwayEntries(),
       createEntry(translate("Away Message..."), () => this.open("away", NOBODY)),
-      separateEntry(createCheckEntry(translate("Do Not Disturb"), isQuiet, () => this.changeQuiet(!isQuiet))),
+      separateEntry(createCheckEntry(translate("Do Not Disturb"), isQuiet, () => this.changeQuiet(isQuiet ? "off" : "on"))),
+      ...(isQuiet ? [] : [createEntry(translate("Do Not Disturb for One Hour"), () => this.changeQuiet("hour"))]),
       separateEntry(createEntry(translate("Buddy Picture..."), () => this.open("picture", NOBODY))),
       createEntry(translate("Edit Profile..."), () => this.open("profile", NOBODY)),
     ];
@@ -487,13 +601,13 @@ class BuddyList {
   /**
    * Starts or ends the quiet time.
    *
-   * @param isQuiet Whether Chatten has to be quiet.
+   * @param choice Whether it ends, lasts for one hour, or stays.
    * @returns Nothing.
    */
-  private changeQuiet(isQuiet: boolean): void {
+  private changeQuiet(choice: "off" | "hour" | "on"): void {
 
     // All windows look there.
-    quietMode.change(isQuiet ? "on" : "off");
+    changeQuietTime(choice);
 
     // Show it below the name.
     this.updateOwnStatus();
@@ -519,7 +633,7 @@ class BuddyList {
     const warningText = warningLevel > NOTHING ? ` (${warningLevel}%)` : "";
 
     // Somebody who wants peace should not forget it.
-    const onlineText = quietMode.read() === "on" ? translate("Online, do not disturb") : translate("Online");
+    const onlineText = isQuietNow() ? translate("Online, do not disturb") : translate("Online");
 
     // The most common status is short.
     this.ownStatusElement.textContent = `${awayText === NOBODY ? onlineText : translate("Away: {text}", { text: awayText })}${warningText}`;
@@ -542,7 +656,7 @@ class BuddyList {
           createEntry(translate("Edit Profile..."), () => this.open("profile", NOBODY)),
           createEntry(translate("Recovery Words..."), () => this.open("recovery-words", NOBODY)),
           createEntry(translate("Postage..."), () => this.open("postage", NOBODY)),
-          createEntry(translate("Sign Off"), () => this.context.sendCommand({ kind: "sign-off" })),
+          createEntry(translate("Sign Off"), () => this.signOff()),
           createEntry(translate("Quit Chatten"), this.context.quitProgram),
         ],
       },
@@ -568,7 +682,7 @@ class BuddyList {
           createCheckEntry(translate("Theme of the System"), readThemeChoice() === "system", () => changeTheme("system")),
         ],
       },
-      { label: translate("Help"), createEntries: () => [createEntry(translate("About Chatten"), () => this.showMessage(translate(ABOUT_TEXT)))] },
+      { label: translate("Help"), createEntries: () => [createEntry(translate("Keyboard..."), () => this.showMessage(translate(KEYBOARD_TEXT))), createEntry(translate("About Chatten"), () => this.showMessage(translate(ABOUT_TEXT)))] },
     ]);
   }
 
@@ -1175,5 +1289,5 @@ export function createBuddyListView(context: WindowContext, snapshot: DeskSnapsh
   const buddyList = new BuddyList(context, snapshot, showMessage);
 
   // Hide the object.
-  return { content: buddyList.createContent(), update: (newSnapshot) => buddyList.update(newSnapshot) };
+  return { content: buddyList.createContent(), update: (newSnapshot) => buddyList.update(newSnapshot), handleKey: (keyboardEvent) => buddyList.handleKey(keyboardEvent) };
 }

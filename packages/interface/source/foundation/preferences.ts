@@ -80,7 +80,14 @@ function createPreference<Value extends string>(key: string, values: readonly [V
       // Use the standard in that case.
       return keptValue.isPresent ? keptValue.value : standardValue;
     },
-    change: (value) => localStorage.setItem(key, value),
+    change: (value) => {
+
+      // Other windows hear about it from the browser.
+      localStorage.setItem(key, value);
+
+      // This window gets no event for its own change, so send one.
+      dispatchEvent(new Event("storage"));
+    },
   };
 }
 
@@ -97,13 +104,93 @@ export const listDensity = createPreference("chatten-list-density", ["roomy", "c
 export const emptyGroups = createPreference("chatten-empty-groups", ["hidden", "visible"]);
 
 /** Whether Chatten makes no sounds, opens no windows and shows no notifications. */
-export const quietMode = createPreference("chatten-quiet-mode", ["off", "on"]);
+const quietMode = createPreference("chatten-quiet-mode", ["off", "on"]);
+
+/** Where the end of the quiet time is kept. */
+const QUIET_END_KEY = "chatten-quiet-end";
+
+/** The quiet time has no end. */
+const NO_END = 0;
+
+/** One hour. */
+const HOUR_IN_MILLISECONDS = 3_600_000;
+
+/**
+ * Tells whether Chatten has to be quiet right now.
+ *
+ * @returns True until the person ends the quiet time, or until its hour is over.
+ */
+export function isQuietNow(): boolean {
+
+  // Without an end, it stays quiet.
+  const quietEnd = Number(localStorage.getItem(QUIET_END_KEY) ?? NO_END);
+
+  // Compare it with the clock.
+  return quietMode.read() === "on" && (quietEnd === NO_END || Date.now() < quietEnd);
+}
+
+/**
+ * Starts or ends the quiet time.
+ *
+ * @param choice Whether it ends, lasts for one hour, or stays.
+ * @returns Nothing.
+ */
+export function changeQuietTime(choice: "off" | "hour" | "on"): void {
+
+  // The end comes first, because the change of the mode tells all windows.
+  localStorage.setItem(QUIET_END_KEY, String(choice === "hour" ? Date.now() + HOUR_IN_MILLISECONDS : NO_END));
+
+  // Start or end it.
+  quietMode.change(choice === "off" ? "off" : "on");
+}
+
+/** Whether Chatten is quiet, as a setting for the settings window. */
+export const quietTime: Preference<"off" | "on"> = { read: () => (isQuietNow() ? "on" : "off"), change: changeQuietTime };
 
 /** How loud the sounds are. */
 export const soundVolume = createPreference("chatten-sound-volume", ["normal", "quiet", "loud", "off"]);
 
 /** After how many minutes without the mouse and the keyboard the person counts as away. */
 export const automaticAway = createPreference("chatten-automatic-away", ["10", "5", "30", "off"]);
+
+/** The main color of all windows. */
+export const accentColor = createPreference("chatten-accent-color", ["blue", "teal", "violet", "rose", "orange", "graphite"]);
+
+/** The colors and edges of windows in the light theme. */
+export const colorSet = createPreference("chatten-color-set", ["modern", "nineties", "wheat", "plum"]);
+
+/** How large everything is. */
+export const textSize = createPreference("chatten-text-size", ["normal", "small", "large", "huge"]);
+
+/** Whether every chat has a window of its own, or all chats share one. */
+export const chatWindows = createPreference("chatten-chat-windows", ["separate", "tabs"]);
+
+/** Whether the buddy list stays in front of all other programs. */
+export const listInFront = createPreference("chatten-list-in-front", ["off", "on"]);
+
+/** Whether the buddy list sticks to the edge of the screen. */
+export const listAtEdge = createPreference("chatten-list-at-edge", ["on", "off"]);
+
+/** Whether Chatten signs on by itself with the password that the system keeps. */
+export const stayingOn = createPreference("chatten-staying-on", ["off", "on"]);
+
+/** The backgrounds of a chat. */
+export const WALLPAPERS = ["none", "dots", "squares", "waves", "sky", "meadow", "sunset"] as const;
+
+/** The name of a background. */
+export type Wallpaper = (typeof WALLPAPERS)[number];
+
+/**
+ * Finds the setting for the background of one chat.
+ *
+ * @param screenName The buddy.
+ * @returns The setting. Only this computer knows it.
+ */
+export function findWallpaper(screenName: string): Preference<Wallpaper> {
+
+  // Capital letters make no difference.
+  return createPreference(`chatten-wallpaper/${screenName.toLowerCase()}`, WALLPAPERS);
+}
 
 /** Where the folded groups are kept. */
 const FOLDED_KEY = "chatten-folded-groups";

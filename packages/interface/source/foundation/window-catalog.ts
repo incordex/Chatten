@@ -3,7 +3,7 @@
  */
 
 /** The names of all windows. */
-export type WindowView = "main" | "conversation" | "away" | "buddy-info" | "setup" | "recovery-words" | "add-buddy" | "postage" | "profile" | "picture" | "saving";
+export type WindowView = "main" | "conversation" | "chats" | "away" | "buddy-info" | "setup" | "recovery-words" | "add-buddy" | "postage" | "profile" | "picture" | "saving";
 
 /** Which window to open. */
 export interface WindowRequest {
@@ -32,6 +32,7 @@ export interface WindowSize {
 export const WINDOW_SIZES: Readonly<Record<WindowView, WindowSize>> = {
   main: { width: 270, height: 600, isResizable: true },
   conversation: { width: 500, height: 510, isResizable: true },
+  chats: { width: 540, height: 550, isResizable: true },
   away: { width: 350, height: 290, isResizable: false },
   "buddy-info": { width: 440, height: 410, isResizable: true },
   setup: { width: 500, height: 370, isResizable: false },

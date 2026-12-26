@@ -14,7 +14,7 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - **Programs are not published.** They contain compiled code of Incordex, which is private.
 - **The interface has no framework.** Every window is one page with plain elements. The address of the page says which window it is.
 - **The desk decides, the windows show.** Windows send commands and draw the state they get. They never talk to IRC or Incordex.
-- **Small switches live in the web view** (theme, message layout, typing and read signs, notifications, quiet mode, sorting, folded groups, the look of the next message, emoji used last). Everything else is in the encrypted files of the desk.
+- **Small switches live in the web view** (theme, message layout, typing and read signs, notifications, quiet mode, sorting, folded groups, color, style, size, wallpapers, tabs, the look of the next message, emoji used last). Everything else is in the encrypted files of the desk.
 - **Every text goes through `translate`.** Write it in English with names in braces, also in the desk.
 - **Lists use `KeyedList`.** Never draw a whole list again, because marked text and the focus get lost.
 - **Two formats for messages.** Plain words use whisper 1 and page version 1, which every version can read. Answers, reactions and everything else with special parts use whisper 8 and page version 2. The numbers of the kinds of messages are in `chat-message.ts` and are taken forever.
@@ -23,6 +23,12 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - **Old saved lists have fewer facts.** `diary.ts` fills in what is missing. Every new fact needs a value there.
 - **Whispers must stay short.** One of up to about 190 bytes needs one line on IRC, and servers let only about two lines pass in a second.
 - **Notifications come from `attention.rs`,** not from the plugin of Tauri, because Chatten needs the click.
+- **Preferences reach the own window too.** A change sends a "storage" event by hand, because browsers tell only the other windows.
+- **Problems are more than a text.** `createProblem` takes the text, what helps (`none`, `retry` or `servers`) and the details. Windows show all of them with the same box.
+- **Passwords go to `passwords.rs`,** which uses the store of the system. The preview in the browser has none, so "Stay signed on" is hidden there.
+- **`--in-the-tray` starts without a window.** The entry for starting with the computer uses it.
+- **A chat opens through the desk when tabs are on** (`show-chat`), because only one window has the tabs. Names keep the spelling that was typed.
+- **A key is made without a question only right after a new name was registered.** For a name that exists already, it would hide the old chats.
 - **Links open through the desk,** and only addresses with http or https. The window asks first.
 - **Commands carry the name of their window.** The desk sends problems back to it.
 - **The number of a whisper is taken forever:** 1 message, 2 status, 3 warning, 4 typing, 5 picture name, 6 picture request, 7 picture, 8 message with special parts, 9 receipt. New work starts at 10.
