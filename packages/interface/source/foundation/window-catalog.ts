@@ -30,15 +30,15 @@ export interface WindowSize {
 
 /** The size of each window. */
 export const WINDOW_SIZES: Readonly<Record<WindowView, WindowSize>> = {
-  main: { width: 214, height: 470, isResizable: true },
-  conversation: { width: 470, height: 400, isResizable: true },
-  away: { width: 330, height: 270, isResizable: false },
-  "buddy-info": { width: 380, height: 370, isResizable: true },
-  setup: { width: 370, height: 330, isResizable: false },
-  "recovery-words": { width: 430, height: 340, isResizable: false },
-  "add-buddy": { width: 300, height: 200, isResizable: false },
-  postage: { width: 380, height: 320, isResizable: false },
-  profile: { width: 360, height: 250, isResizable: false },
+  main: { width: 250, height: 530, isResizable: true },
+  conversation: { width: 500, height: 440, isResizable: true },
+  away: { width: 350, height: 290, isResizable: false },
+  "buddy-info": { width: 400, height: 390, isResizable: true },
+  setup: { width: 390, height: 350, isResizable: false },
+  "recovery-words": { width: 450, height: 340, isResizable: false },
+  "add-buddy": { width: 320, height: 215, isResizable: false },
+  postage: { width: 400, height: 340, isResizable: false },
+  profile: { width: 380, height: 270, isResizable: false },
 };
 
 /** The parameter of the page address that names the window. */

@@ -1,6 +1,6 @@
 # Chatten
 
-An instant messenger that looks and feels like the late nineties. An IRC server signs you on, and [Incordex](https://github.com/incordex/incordex) keeps every chat forever.
+An instant messenger with the windows of the late nineties and the finish of today. An IRC server signs you on, and [Incordex](https://github.com/incordex/incordex) keeps every chat forever.
 
 ![Two windows of Chatten](documentation/chatten.png)
 

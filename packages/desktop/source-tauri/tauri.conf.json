@@ -14,11 +14,12 @@
         "label": "main",
         "title": "Chatten",
         "url": "index.html?view=main",
-        "width": 214,
-        "height": 470,
-        "minWidth": 190,
-        "minHeight": 330,
-        "decorations": false
+        "width": 250,
+        "height": 530,
+        "minWidth": 210,
+        "minHeight": 360,
+        "decorations": false,
+        "backgroundColor": "#eceff4"
       }
     ],
     "security": {

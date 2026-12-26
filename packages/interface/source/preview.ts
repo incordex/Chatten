@@ -16,7 +16,7 @@ const FIRST_OFFSET = 24;
 const OFFSET_STEP = 28;
 
 /** The width of the main window with some space beside it. */
-const MAIN_WINDOW_SPACE = 240;
+const MAIN_WINDOW_SPACE = 276;
 
 /** The number of windows on an empty desktop. */
 const NO_WINDOWS = 0;

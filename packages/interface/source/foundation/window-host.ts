@@ -9,6 +9,9 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getAllWindows, getCurrentWindow, UserAttentionType, type Window as NativeWindow } from "@tauri-apps/api/window";
 import { createWindowAddress, createWindowLabel, WINDOW_SIZES, type WindowRequest } from "./window-catalog.ts";
 
+/** The color of a window before its page is drawn. It is the face color of the style sheet, so that nothing flashes. */
+const WINDOW_COLOR = "#eceff4";
+
 /** The number of elements in an empty list. */
 const NO_WINDOWS = 0;
 
@@ -133,7 +136,7 @@ function createNativeWindow(label: string, request: WindowRequest): void {
   const { width, height, isResizable } = WINDOW_SIZES[request.view];
 
   // Every window draws its own frame, as it was at the time.
-  const newWindow = new WebviewWindow(label, { url: createWindowAddress(request), title: "Chatten", width, height, resizable: isResizable, decorations: false });
+  const newWindow = new WebviewWindow(label, { url: createWindowAddress(request), title: "Chatten", width, height, resizable: isResizable, decorations: false, backgroundColor: WINDOW_COLOR });
 
   // The native side reports problems with an event.
   waitForNative(newWindow.once("tauri://error", reportFailure));
