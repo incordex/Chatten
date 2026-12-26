@@ -132,6 +132,10 @@
       "version": "0.1.0",
       "dependencies": {
         "@incordex/primitives": "workspace:*",
+        "@scure/base": "^2.5.1",
+      },
+      "devDependencies": {
+        "@chatten/test-world": "workspace:*",
       },
     },
     "packages/sealing": {
@@ -155,6 +159,7 @@
         "@incordex/networking": "workspace:*",
         "@incordex/node": "workspace:*",
         "@incordex/node-interface": "workspace:*",
+        "@incordex/primitives": "workspace:*",
         "@incordex/storage": "workspace:*",
         "@incordex/wallet": "workspace:*",
       },
@@ -169,6 +174,9 @@
         "@chatten/sealing": "workspace:*",
         "@incordex/primitives": "workspace:*",
         "@scure/base": "^2.5.1",
+      },
+      "devDependencies": {
+        "@chatten/test-world": "workspace:*",
       },
     },
     "vendor/incordex/packages/application": {

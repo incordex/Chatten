@@ -12,6 +12,7 @@
     "@incordex/chain": "workspace:*",
     "@incordex/storage": "workspace:*",
     "@incordex/wallet": "workspace:*",
-    "@chatten/account-store": "workspace:*"
+    "@chatten/account-store": "workspace:*",
+    "@incordex/primitives": "workspace:*"
   }
 }

@@ -10,7 +10,7 @@ import { NO_BLOCK, NO_GROUP, type StoredContact } from "@chatten/account-store";
 import type { Chime } from "@chatten/desk-protocol";
 import { areKeyCardsEqual, decodeKeyCard, encodeKeyCard, type Identity, type KeyCard } from "@chatten/identity";
 import { normalizeScreenName } from "@chatten/irc-client";
-import type { ChatMessage } from "@chatten/messages";
+import { type ChatMessage, decodePicture, encodePicture, NO_PICTURE } from "@chatten/messages";
 import { deriveConversationKeys, type LaneKeys } from "@chatten/sealing";
 import {
   type AssembledWhisper,
@@ -25,6 +25,7 @@ import {
 } from "@chatten/whisper";
 import { ABSENT, createPresent, DecodingError, lookUp, type Optional } from "@incordex/primitives";
 import type { ContactBook } from "./contact-book.ts";
+import { computePictureName, NO_PICTURE_NAME } from "./picture-name.ts";
 import { selectWaitingMessages } from "./postman.ts";
 import { WarningRecord } from "./warning-record.ts";
 
@@ -54,6 +55,9 @@ export interface CourierListener {
 
   /** Something needs the attention of the person. */
   readonly handleNotice: (text: string) => void;
+
+  /** A buddy types, or has stopped. */
+  readonly handleTyping: (accountName: string, isTyping: boolean) => void;
 }
 
 /** Sends a line of text to somebody. */
@@ -115,6 +119,9 @@ export class Courier {
 
   /** How people spell their own names, by the name in lower case. */
   private readonly spelledNames = new Map<string, string>();
+
+  /** Who got the current picture since they came online. A second request would only cost time. */
+  private readonly suppliedNames = new Set<string>();
 
   /** Counts warnings. */
   private readonly warningRecord = new WarningRecord();
@@ -215,6 +222,44 @@ export class Courier {
   }
 
   /**
+   * Tells all buddies who are online that the own picture has changed.
+   *
+   * @returns Nothing.
+   */
+  broadcastPictureName(): void {
+
+    // Everybody may ask for the new picture.
+    this.suppliedNames.clear();
+
+    // Buddies ask only for pictures that they do not have yet.
+    this.sendPictureNames();
+  }
+
+  /**
+   * Tells all buddies who are online which picture the person has.
+   *
+   * @returns Nothing.
+   */
+  private sendPictureNames(): void {
+
+    // People who are offline learn it when they come back.
+    this.contactBook.readState().contacts.forEach((contact) => this.sendPictureName(contact.screenName));
+  }
+
+  /**
+   * Tells a buddy that the person types, or has stopped.
+   *
+   * @param screenName The buddy.
+   * @param isTyping Whether the person types right now.
+   * @returns Nothing.
+   */
+  sendTyping(screenName: string, isTyping: boolean): void {
+
+    // The sign only makes sense right now, so it is never kept.
+    this.sendWhisper(screenName, { kind: "typing", isTyping });
+  }
+
+  /**
    * Forgets who is online, because the connection is lost.
    *
    * @returns Nothing.
@@ -223,6 +268,9 @@ export class Courier {
 
     // The next connection reports everybody again.
     this.onlineNames.clear();
+
+    // Pictures on their way may be lost.
+    this.suppliedNames.clear();
 
     // The buddy list changes.
     this.listener.handleChange();
@@ -388,6 +436,9 @@ export class Courier {
 
       // The old status says nothing about the next visit.
       this.statusWhispers.delete(accountName);
+
+      // The picture may have to be sent again.
+      this.suppliedNames.delete(accountName);
     }
 
     // Only people on the buddy list are worth a sound.
@@ -584,6 +635,9 @@ export class Courier {
 
     // Messages without a block may not be readable for the buddy yet.
     this.sendWaitingMessages(contact);
+
+    // The picture is less urgent.
+    this.sendPictureName(contact.screenName);
   }
 
   /**
@@ -669,6 +723,18 @@ export class Courier {
       case "warning":
         this.processWarning(accountName);
         break;
+      case "typing":
+        this.processTyping(accountName, content.isTyping);
+        break;
+      case "picture-name":
+        this.processPictureName(accountName, content.pictureName);
+        break;
+      case "picture-request":
+        this.supplyPicture(accountName);
+        break;
+      case "picture":
+        this.processPicture(accountName, encodePicture(content.pictureBytes));
+        break;
     }
   }
 
@@ -690,6 +756,12 @@ export class Courier {
 
       // There may be more pages.
       this.listener.handleNewCard();
+
+      // Until now, both sides had no reason to show their pictures.
+      this.sendPictureName(accountName);
+
+      // Ask for the other picture.
+      this.sendWhisper(accountName, { kind: "picture-request" });
     }
 
     // The person may answer with a warning.
@@ -746,6 +818,102 @@ export class Courier {
       // Everybody sees the new level.
       this.broadcastStatus();
     }
+  }
+
+  /**
+   * Processes the sign that somebody types.
+   *
+   * @param accountName The person.
+   * @param isTyping Whether the person types right now.
+   * @returns Nothing.
+   */
+  private processTyping(accountName: string, isTyping: boolean): void {
+
+    // Strangers have no window that could show it.
+    if (this.contactBook.findContact(accountName).isPresent) {
+
+      // Show the sign.
+      this.listener.handleTyping(accountName, isTyping);
+    }
+  }
+
+  /**
+   * Processes the name of a picture.
+   *
+   * @param accountName The person with the picture.
+   * @param pictureName The name, or an empty text for somebody without a picture.
+   * @returns Nothing.
+   */
+  private processPictureName(accountName: string, pictureName: string): void {
+
+    // Look into the book.
+    const contact = this.contactBook.findContact(accountName);
+
+    // Pictures of strangers are not kept, and a known picture is not needed twice.
+    if (contact.isPresent && computePictureName(contact.value.picture) !== pictureName) {
+
+      // A person without a picture has nothing to send.
+      if (pictureName === NO_PICTURE_NAME) {
+
+        // Show the letter again.
+        this.processPicture(accountName, NO_PICTURE);
+      } else {
+
+        // Ask for the new picture.
+        this.sendWhisper(accountName, { kind: "picture-request" });
+      }
+    }
+  }
+
+  /**
+   * Processes the picture of somebody.
+   *
+   * @param accountName The person.
+   * @param picture The picture, or an empty text.
+   * @returns Nothing.
+   */
+  private processPicture(accountName: string, picture: string): void {
+
+    // Pictures of strangers would only fill the memory.
+    if (this.contactBook.findContact(accountName).isPresent) {
+
+      // Keep the picture, so that it is also shown while the buddy is offline.
+      this.contactBook.changeContact(accountName, (contact) => ({ ...contact, picture }));
+    }
+  }
+
+  /**
+   * Sends the own picture to somebody who asks for it.
+   *
+   * @param accountName The person.
+   * @returns Nothing.
+   */
+  private supplyPicture(accountName: string): void {
+
+    // Read the picture.
+    const { picture } = this.contactBook.readState();
+
+    // Nobody needs the same picture twice, and strangers do not get it.
+    if (picture !== NO_PICTURE && !this.suppliedNames.has(accountName) && this.contactBook.findContact(accountName).isPresent) {
+
+      // Remember the person.
+      this.suppliedNames.add(accountName);
+
+      // Send the picture.
+      this.sendWhisper(accountName, { kind: "picture", pictureBytes: decodePicture(picture) });
+    }
+  }
+
+  /**
+   * Tells a contact which picture the person has.
+   *
+   * @param screenName The contact.
+   * @returns Nothing.
+   */
+  private sendPictureName(screenName: string): void {
+
+    // The empty name tells that there is no picture any more.
+    this.sendWhisper(screenName, { kind: "picture-name", pictureName: computePictureName(this.contactBook.readState().picture) });
   }
 
   /**

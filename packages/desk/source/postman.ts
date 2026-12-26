@@ -10,8 +10,8 @@ import { NO_BLOCK, type StoredContact, type StoredMessage } from "@chatten/accou
 import { type ArchiveClient, ArchiveFailure, NO_COINS, type PageToKeep, type PostageGift } from "@chatten/archive";
 import type { ArchiveState } from "@chatten/desk-protocol";
 import type { Identity, KeyCard } from "@chatten/identity";
-import { type ChatMessage, decodeMessagePage, encodeMessagePage, MAXIMUM_MESSAGES_PER_PAGE } from "@chatten/messages";
-import { computeSlot, deriveConversationKeys, deriveDiaryKeys, type LaneKeys, openBox, sealBytes } from "@chatten/sealing";
+import { type ChatMessage, decodeMessagePage, decodePicture, encodeMessagePage, encodePicture, MAXIMUM_MESSAGES_PER_PAGE, NO_PICTURE } from "@chatten/messages";
+import { computeSlot, deriveConversationKeys, deriveDiaryKeys, derivePictureKeys, type LaneKeys, openBox, sealBytes } from "@chatten/sealing";
 import { ABSENT, createPresent, DecodingError, lookUp, type Optional } from "@incordex/primitives";
 import type { ContactBook } from "./contact-book.ts";
 import { decodeDiary, encodeDiary } from "./diary.ts";
@@ -242,6 +242,9 @@ export class Postman {
   /** The keys of the diary. */
   private readonly diaryKeys: LaneKeys;
 
+  /** The keys of the own pictures. */
+  private readonly pictureKeys: LaneKeys;
+
   /** The known cabinets by the beacon that leads to them. */
   private readonly cabinetAddresses = new Map<string, string>();
 
@@ -291,6 +294,9 @@ export class Postman {
 
     // The keys of the diary never change.
     this.diaryKeys = deriveDiaryKeys(identity);
+
+    // The own pictures have a lane of their own.
+    this.pictureKeys = derivePictureKeys(identity);
   }
 
   /**
@@ -549,6 +555,9 @@ export class Postman {
 
       // Read the diary.
       await this.readDiary(ownCabinet.value, trustedHeight);
+
+      // Read the own pictures.
+      await this.readPictures(ownCabinet.value, trustedHeight);
     }
 
     // Read the chats with everybody.
@@ -599,6 +608,32 @@ export class Postman {
       // Go on behind it.
       this.contactBook.skipDiaryPage(nextPageIndex);
     }
+  }
+
+  /**
+   * Reads new pages with own pictures.
+   *
+   * @param cabinetAddress The own cabinet.
+   * @param trustedHeight The newest block that can be trusted.
+   * @returns A promise that resolves when everything is read.
+   */
+  private readPictures(cabinetAddress: string, trustedHeight: number): Promise<void> {
+
+    // Go on behind the last known page.
+    return this.readLane(
+      {
+        cabinetAddress,
+        keys: this.pictureKeys,
+        authorKey: this.identity.keyCard.agreementKey,
+        trustedHeight,
+        deliverPage: (content, _blockHeight, nextPageIndex) => {
+
+          // A closed page counts as an empty one.
+          this.contactBook.processPicturePage(content.isPresent ? encodePicture(content.value) : NO_PICTURE, nextPageIndex);
+        },
+      },
+      this.contactBook.readState().picturePageCount,
+    );
   }
 
   /**
@@ -792,6 +827,20 @@ export class Postman {
   }
 
   /**
+   * Prepares a page with the own picture. It is separate from the diary, so that a new buddy does not pay for the picture again.
+   *
+   * @returns A list with the page, or an empty list when the picture is saved.
+   */
+  private preparePicturePage(): readonly PreparedPage[] {
+
+    // Read the newest state.
+    const { picture, isPictureOutdated, picturePageCount } = this.contactBook.readState();
+
+    // An empty page tells other computers that the picture was removed.
+    return isPictureOutdated ? [{ ...preparePage(this.pictureKeys, this.identity.keyCard.agreementKey, picturePageCount, decodePicture(picture)), messageIdentifiers: [] }] : [];
+  }
+
+  /**
    * Sends everything that is waiting.
    *
    * @param ownCabinet The own cabinet.
@@ -814,7 +863,7 @@ export class Postman {
     }
 
     // Collect the pages.
-    const pages = [...this.prepareDiaryPage(), ...this.prepareConversationPages()].slice(FIRST_POSITION, MAXIMUM_PAGES_PER_TRANSACTION);
+    const pages = [...this.prepareDiaryPage(), ...this.preparePicturePage(), ...this.prepareConversationPages()].slice(FIRST_POSITION, MAXIMUM_PAGES_PER_TRANSACTION);
 
     // Take the gifts out of the bag.
     const gifts = this.waitingGifts;

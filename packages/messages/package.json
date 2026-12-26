@@ -5,6 +5,10 @@
   "type": "module",
   "exports": "./source/index.ts",
   "dependencies": {
-    "@incordex/primitives": "workspace:*"
+    "@incordex/primitives": "workspace:*",
+    "@scure/base": "^2.5.1"
+  },
+  "devDependencies": {
+    "@chatten/test-world": "workspace:*"
   }
 }

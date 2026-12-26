@@ -144,6 +144,29 @@ export interface SetProfileCommand {
   readonly profileText: string;
 }
 
+/** Changes the picture that buddies see. */
+export interface SetPictureCommand {
+
+  /** Identifies this command. */
+  readonly kind: "set-picture";
+
+  /** The new picture in the base64 alphabet, or an empty text to remove it. */
+  readonly picture: string;
+}
+
+/** Tells a buddy that the person types, or has stopped. */
+export interface TypingCommand {
+
+  /** Identifies this command. */
+  readonly kind: "typing";
+
+  /** The buddy. */
+  readonly screenName: string;
+
+  /** Whether the person types right now. */
+  readonly isTyping: boolean;
+}
+
 /** Gives coins to a buddy, so that the buddy can keep chats too. */
 export interface SendPostageCommand {
 
@@ -171,4 +194,6 @@ export type DeskCommand =
   | SendMessageCommand
   | SetAwayCommand
   | SetProfileCommand
+  | SetPictureCommand
+  | TypingCommand
   | SendPostageCommand;

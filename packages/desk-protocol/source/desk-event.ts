@@ -39,6 +39,9 @@ export interface BuddyView {
   /** How often the buddy was warned lately, in percent. */
   readonly warningLevel: number;
 
+  /** The name of the picture, or an empty text. */
+  readonly pictureName: string;
+
   /** Whether messages from the buddy are dropped. */
   readonly isBlocked: boolean;
 
@@ -69,6 +72,9 @@ export interface SelfView {
 
   /** How often the person was warned lately, in percent. */
   readonly warningLevel: number;
+
+  /** The name of the own picture, or an empty text. */
+  readonly pictureName: string;
 }
 
 /** What is known about Incordex. */
@@ -200,5 +206,38 @@ export interface NoticeEvent {
   readonly text: string;
 }
 
+/** Tells that a buddy types, or has stopped. */
+export interface TypingEvent {
+
+  /** Identifies this event. */
+  readonly kind: "typing";
+
+  /** The buddy. */
+  readonly screenName: string;
+
+  /** Whether the buddy types right now. */
+  readonly isTyping: boolean;
+}
+
+/** One picture. The state names pictures instead of repeating them all the time. */
+export interface PictureView {
+
+  /** The name. */
+  readonly pictureName: string;
+
+  /** The address that a window can draw. It contains the whole picture. */
+  readonly pictureAddress: string;
+}
+
+/** Tells all pictures that appear in the state. */
+export interface PicturesEvent {
+
+  /** Identifies this event. */
+  readonly kind: "pictures";
+
+  /** The pictures. */
+  readonly pictures: readonly PictureView[];
+}
+
 /** Every possible event. */
-export type DeskEvent = SnapshotEvent | ConversationEvent | ChimeEvent | MessageArrivedEvent | RecoveryWordsEvent | NoticeEvent;
+export type DeskEvent = SnapshotEvent | ConversationEvent | ChimeEvent | MessageArrivedEvent | RecoveryWordsEvent | NoticeEvent | TypingEvent | PicturesEvent;

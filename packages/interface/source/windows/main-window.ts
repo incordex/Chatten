@@ -67,6 +67,8 @@ class MainWindow implements OpenWindow {
         showMessageBox(event.text);
         break;
       case "conversation":
+      case "typing":
+      case "pictures":
         break;
     }
   }

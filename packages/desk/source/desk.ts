@@ -10,6 +10,7 @@ import { createSeed, decodeRecoveryWords } from "@chatten/identity";
 import { IrcSession, isScreenName, normalizeScreenName } from "@chatten/irc-client";
 import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
 import { type AccountHost, OpenAccount } from "./open-account.ts";
+import { createPictureViews, NO_PICTURE_NAME } from "./picture-name.ts";
 import { countWaitingMessages, createBuddyViews, createMessageViews, listGroupNames } from "./views.ts";
 
 /** Changes are shown together after this pause. */
@@ -28,7 +29,7 @@ const NO_PROBLEM = "";
 const EMPTY_LENGTH = 0;
 
 /** The person before the sign-on. */
-const NOBODY: SelfView = { screenName: "", awayText: "", profileText: "", warningLevel: 0 };
+const NOBODY: SelfView = { screenName: "", awayText: "", profileText: "", warningLevel: 0, pictureName: NO_PICTURE_NAME };
 
 /** What is known about Incordex before the sign-on. */
 const UNKNOWN_ARCHIVE: ArchiveView = { state: "searching", blockHeight: 0, balanceText: "0", walletAddress: "", waitingMessageCount: 0 };
@@ -82,6 +83,9 @@ export class Desk {
   /** The last snapshot as text, so that windows are not bothered with repetitions. */
   private lastSnapshotText = "";
 
+  /** The last pictures as text, for the same reason. */
+  private lastPicturesText = "";
+
   /**
    * Prepares the desk.
    *
@@ -111,6 +115,7 @@ export class Desk {
     // Some commands work without an account.
     switch (command.kind) {
       case "refresh":
+        this.withAccount((account) => this.emitPictures(account));
         this.emitSnapshot();
         break;
       case "sign-on":
@@ -179,6 +184,12 @@ export class Desk {
         break;
       case "set-profile":
         account.changeProfile(command.profileText);
+        break;
+      case "set-picture":
+        account.changePicture(command.picture);
+        break;
+      case "typing":
+        account.courier.sendTyping(command.screenName, command.isTyping);
         break;
       case "add-buddy":
         this.withValidName(command.screenName, () => account.addBuddy(command.screenName, command.groupName));
@@ -490,6 +501,7 @@ export class Desk {
       handleChime: (chime) => this.emitEvent({ kind: "chime", chime }),
       handleArrival: (screenName) => this.announceArrival(screenName),
       handleNotice: (text) => this.emitEvent({ kind: "notice", text }),
+      handleTyping: (accountName, isTyping) => this.emitEvent({ kind: "typing", screenName: accountName, isTyping }),
     };
   }
 
@@ -747,6 +759,9 @@ export class Desk {
     // Everything is shown now.
     this.outdatedConversations.clear();
 
+    // New pictures come before the state that names them.
+    this.withAccount((account) => this.emitNewPictures(account));
+
     // Describe the state.
     const snapshotText = JSON.stringify(this.createSnapshot());
 
@@ -788,6 +803,40 @@ export class Desk {
       // Send all messages, which is simple and still fast.
       this.emitEvent({ kind: "conversation", screenName, messages: createMessageViews(contact.value, account.postman.readView().postedIdentifiers) });
     }
+  }
+
+  /**
+   * Sends the pictures when they are different from the last time.
+   *
+   * @param account The open account.
+   * @returns Nothing.
+   */
+  private emitNewPictures(account: OpenAccount): void {
+
+    // Most changes have nothing to do with pictures.
+    if (JSON.stringify(createPictureViews(account.contactBook.readState())) !== this.lastPicturesText) {
+
+      // Send all of them, because there are only a few.
+      this.emitPictures(account);
+    }
+  }
+
+  /**
+   * Sends all pictures.
+   *
+   * @param account The open account.
+   * @returns Nothing.
+   */
+  private emitPictures(account: OpenAccount): void {
+
+    // Collect them.
+    const pictures = createPictureViews(account.contactBook.readState());
+
+    // Remember them.
+    this.lastPicturesText = JSON.stringify(pictures);
+
+    // Send them.
+    this.emitEvent({ kind: "pictures", pictures });
   }
 
   /**
