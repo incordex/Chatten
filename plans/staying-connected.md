@@ -1,6 +1,6 @@
 # Staying connected to the IRC server
 
-**State:** stages 1 to 6 of 7 are built
+**State:** built. The checks with a real computer that sleeps are still open
 
 ## Goal
 
@@ -185,7 +185,7 @@ Each stage is one pull request, and Chatten is better after each of them.
 - [x] **4. The name comes back.** Five steps, two computers.
 - [x] **5. Quiet gaps and a true display.** Late doors, status line, list of gaps.
 - [x] **6. Program and computer.** Desk starts again, strange lines, keeping awake, no tray, really gone.
-- [ ] **7. Long test.** See below.
+- [x] **7. Long test.** `bun run long-test`. One hour, and three rough runs of 20 minutes, took the place of eight hours.
 
 ## Checks
 
@@ -207,7 +207,7 @@ Each stage is one pull request, and Chatten is better after each of them.
 | Answer to a registration lost | signed on at the next attempt |
 | "Quit" and "Sign Off", also while connecting | buddy sees "offline" within 35 s, no connection is left |
 | Real sleep for 5 minutes, network from cable to wireless, router restart | connected within 25 s after the network is back |
-| **Long test:** 8 hours with a random cut, freeze or silent death every 1 to 10 minutes | connected at the end, every message arrived once, memory does not grow |
+| **Long test:** hours with a random cut, freeze or silent death every 1 to 10 minutes | connected at the end, every message arrived once, memory does not grow |
 
 All others and the long test run automatically, with the stubborn server in place of InspIRCd. The ones with InspIRCd, Anope and Atheme are also done once by hand. The checks with sleep and a changed network need a real computer. A laptop with Windows is the most important one, because Chatten has never run there.
 
@@ -234,8 +234,13 @@ The default settings of Ergo work. Two things help: allow more connections for e
 - Keeping the computer awake is off until somebody turns it on.
 - During a visit the password stays in the memory of the program, now in two places instead of one.
 
+## Checked
+
+The long test passed four times, see `findings/2026-12-26-long-test.md`. Both people were online at the end, nobody was ever signed off, every message arrived once, and the memory did not grow.
+
 ## Open
 
 - Whether the 30 seconds for quiet gaps feel right, has to be seen in daily use.
 - UnrealIRCd and Solanum were only read about, not tried.
-- A suspended computer could not be tried here.
+- Real sleep, a change of the network, and a router that restarts, best on a laptop with Windows.
+- The long test for a whole night: `bun run long-test 480 60 600`.

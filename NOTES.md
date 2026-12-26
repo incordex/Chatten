@@ -7,7 +7,7 @@ What is true now. History is in `changelog/`, reasons are in `decisions/`, measu
 - Everything in `changelog/` is on `main`.
 - Runs on Linux. The Windows program is built, but nobody has run it on Windows yet. macOS was never tried.
 - There is no public Incordex network and no public IRC server for Chatten. Both have to run on your own computers.
-- Nobody is signed off by a problem of the network or the server. A crash of the desk and a new language do not end the visit either. The long test of `plans/staying-connected.md` is still open.
+- Nobody is signed off by a problem of the network or the server. A crash of the desk and a new language do not end the visit either. `bun run long-test 60 20 100` tries this for an hour. It has not run for a whole night yet, and a computer that really sleeps was never tried.
 - Nobody has audited the encryption.
 - Chats need two secrets, X25519 and ML-KEM-1024. Say "made to withstand quantum computers", and never "unbreakable".
 
