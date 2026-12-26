@@ -122,7 +122,7 @@ async function welcomeVisitor(screenName: string): Promise<Visitor> {
   await desk.executeCommand({ kind: "change-settings", settings: describeServers(network.port) });
 
   // Ask for the name.
-  await desk.executeCommand({ kind: "sign-on", screenName, password: "correct-horse", isRegistration: true });
+  await desk.executeCommand({ kind: "sign-on", screenName, password: "correct-horse", isRegistration: true, isByHand: true });
 
   // The server confirms it.
   await waitForPhase(phases, "choosing-key");

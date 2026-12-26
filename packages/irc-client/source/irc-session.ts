@@ -6,7 +6,7 @@
  */
 
 // Lines, names and the shared tools.
-import { createProblem, cutIntoPieces, normalizeScreenName, type Problem } from "@chatten/foundation";
+import { createProblem, cutIntoPieces, NO_PROBLEM, normalizeScreenName, type Problem } from "@chatten/foundation";
 import { convertTextToBytes, readElement } from "@incordex/primitives";
 import type { ConnectionRhythm } from "./connection-rhythm.ts";
 import { addCapabilities, CAPABILITY_QUESTION, CONTINUATION_MARK, hasRequiredCapabilities, listWantedCapabilities, MISSING_ABILITIES } from "./capabilities.ts";
@@ -14,6 +14,7 @@ import { type EndReason, readFarewell } from "./connection-end.ts";
 import { formatIrcLine, type IrcLine, parseIrcLine } from "./irc-line.ts";
 import { type IrcServerAddress, type LineConnection, openLineConnection } from "./line-connection.ts";
 import { LineQueue, type LineUrgency, type WaitingUrgency } from "./line-queue.ts";
+import { ALIVE_ANSWER, ALIVE_QUESTION, createSpareName, NameRecovery } from "./name-recovery.ts";
 import { PresenceWatcher } from "./presence-watcher.ts";
 
 /** Lets new people create a screen name. */
@@ -58,6 +59,9 @@ const LAST_POSITION = -1;
 /** Nothing to report. */
 const NO_TEXT = "";
 
+/** Another computer of the same person has the name. */
+const SIGNED_ON_ELSEWHERE = createProblem("You are signed on at another computer.", "retry");
+
 /** Asks for a sign of life. */
 const QUESTION_LINE = "PING chatten";
 
@@ -81,6 +85,9 @@ export interface SignOnRequest {
 
   /** Whether an earlier attempt can have created the name already. Then the password decides. */
   readonly canNameExist: boolean;
+
+  /** Whether the person wants it now. Then another computer of the same person loses the name. */
+  readonly isByHand: boolean;
 }
 
 /** Receives what happens on the server. */
@@ -109,7 +116,7 @@ export interface IrcSessionHandler {
 }
 
 /** Where a session stands. */
-type SessionStage = "connecting" | "signed-on" | "finished";
+type SessionStage = "connecting" | "recovering" | "signed-on" | "finished";
 
 /**
  * Takes the nicknames out of a list of sources.
@@ -168,6 +175,15 @@ export class IrcSession {
   /** Whether anybody has answered at the address. */
   private isReached = false;
 
+  /** The name that the server knows at the moment. */
+  private nickname: string;
+
+  /** What to say when the name stays with somebody else. Every refusal sets it. */
+  private nameProblem = NO_PROBLEM;
+
+  /** Takes the name back, if the server does not give it out at once. */
+  private readonly nameRecovery: NameRecovery;
+
   /** Whether the server has confirmed the password. */
   private isAuthenticated = false;
 
@@ -185,6 +201,15 @@ export class IrcSession {
 
     // Keep the receiver.
     this.handler = handler;
+
+    // Most of the time, the server gives out the wanted name.
+    this.nickname = request.screenName;
+
+    // It only starts when the server refuses the name.
+    this.nameRecovery = new NameRecovery(request.screenName, !request.isByHand, rhythm.recoveryPause, (lineText) => this.connection.sendLine(lineText), {
+      handleRecovered: () => this.reportSignOn(),
+      handleFailed: (isOtherComputerAlive) => this.finish(isOtherComputerAlive ? SIGNED_ON_ELSEWHERE : this.nameProblem, isOtherComputerAlive ? "elsewhere" : "name"),
+    });
 
     // Keep the durations.
     this.rhythm = rhythm;
@@ -449,7 +474,7 @@ export class IrcSession {
       case "433":
       case "436":
       case "437":
-        this.refuse(createProblem("The server does not give out this screen name: {explanation}", "none", { explanation: lastParameter }), "name");
+        this.processNameRefusal(createProblem("The server does not give out this screen name: {explanation}", "none", { explanation: lastParameter }));
         break;
       case "464":
         this.refuse(createProblem(lastParameter), "refused");
@@ -481,6 +506,9 @@ export class IrcSession {
         break;
       case "734":
         this.presenceWatcher.processFullList(line.parameters.at(REFUSED_NAMES_POSITION) ?? NO_TEXT);
+        break;
+      case "NICK":
+        this.processNewName(line.sender, lastParameter);
         break;
       case "NOTICE":
         this.processNotice(line, lastParameter);
@@ -688,10 +716,67 @@ export class IrcSession {
   private checkAssignedName(assignedName: string): void {
 
     // Buddies would not recognize another name.
-    if (normalizeScreenName(assignedName) !== normalizeScreenName(this.request.screenName)) {
+    if (normalizeScreenName(assignedName) !== normalizeScreenName(this.nickname)) {
 
-      // Explain the problem.
-      this.refuse(createProblem("The server gave out the name {name} instead.", "none", { name: assignedName }), "name");
+      // Remember it, because the service can still give out the right one.
+      this.nickname = assignedName;
+
+      // Explain the problem if it does not.
+      this.nameProblem = createProblem("The server gave out the name {name} instead.", "none", { name: assignedName });
+    }
+  }
+
+  /**
+   * Goes on under another name for a moment, because the server refuses the own one.
+   *
+   * @param problem What to tell the person if the name does not come back.
+   * @returns Nothing.
+   */
+  private processNameRefusal(problem: Problem): void {
+
+    // A new name that somebody has already belongs to somebody else. A second refusal means that the server wants no name at all.
+    if ((this.request.isRegistration && !this.request.canNameExist) || this.nickname !== this.request.screenName) {
+
+      // During the recovery, a refusal is only one more step.
+      this.refuse(problem, "name");
+    } else if (this.stage === "connecting") {
+
+      // The password can still prove who the person is.
+      this.nameProblem = problem;
+
+      // Take another name.
+      this.nickname = createSpareName(this.request.screenName);
+
+      // Go on with the sign-on.
+      this.connection.sendLine(`NICK ${this.nickname}`);
+    }
+  }
+
+  /**
+   * Processes a change of a name.
+   *
+   * @param oldName Who had another name before.
+   * @param newName The new name.
+   * @returns Nothing.
+   */
+  private processNewName(oldName: string, newName: string): void {
+
+    // Everybody in sight is reported.
+    if (normalizeScreenName(oldName) === normalizeScreenName(this.nickname)) {
+
+      // This is the own name now.
+      this.nickname = newName;
+
+      // Each stage has its own reaction.
+      if (this.stage === "recovering") {
+
+        // It can be the right one.
+        this.nameRecovery.processNewName(newName);
+      } else if (this.stage === "signed-on" && normalizeScreenName(newName) !== normalizeScreenName(this.request.screenName)) {
+
+        // A service or another computer has taken the name away. The next connection asks who has it.
+        this.finish(createProblem("The server took the screen name away.", "retry"), "broken");
+      }
     }
   }
 
@@ -705,12 +790,34 @@ export class IrcSession {
     // The message of the day can be repeated later.
     if (this.stage === "connecting" && this.isAuthenticated) {
 
-      // The person is online now.
-      this.stage = "signed-on";
+      // Another name is only good for asking.
+      if (normalizeScreenName(this.nickname) === normalizeScreenName(this.request.screenName)) {
 
-      // Tell the program.
-      this.handler.handleSignedOn();
+        // Everything is done.
+        this.reportSignOn();
+      } else {
+
+        // The program does not hear about the other name.
+        this.stage = "recovering";
+
+        // Ask for the right one.
+        this.nameRecovery.start();
+      }
     }
+  }
+
+  /**
+   * Reports that the person is online under the own name.
+   *
+   * @returns Nothing.
+   */
+  private reportSignOn(): void {
+
+    // Lines go through now.
+    this.stage = "signed-on";
+
+    // Tell the program.
+    this.handler.handleSignedOn();
   }
 
   /**
@@ -725,11 +832,42 @@ export class IrcSession {
     // The server stamps the line with the account of the sender.
     const accountName = line.tags.get("account") ?? NOBODY;
 
+    // Another connection of the same person has a question or an answer.
+    if (normalizeScreenName(accountName) === normalizeScreenName(this.request.screenName)) {
+
+      // These words never come from anybody else.
+      this.processOwnNotice(line.sender, text);
+    }
+
     // Somebody who only borrows a nickname has another account, or none.
     if (accountName !== NOBODY && normalizeScreenName(accountName) === normalizeScreenName(line.sender)) {
 
       // The sender is who they claim to be.
       this.handler.handleNotice(line.sender, text);
+    }
+  }
+
+  /**
+   * Processes a notice from another connection of the same person.
+   *
+   * @param senderName The name of the other connection.
+   * @param text The text.
+   * @returns Nothing.
+   */
+  private processOwnNotice(senderName: string, text: string): void {
+
+    // Another computer wants the name.
+    if (text === ALIVE_QUESTION && this.stage === "signed-on") {
+
+      // This one is still in use.
+      this.lineQueue.send(formatIrcLine("NOTICE", [senderName], ALIVE_ANSWER), "status");
+    }
+
+    // The other computer is really there.
+    if (text === ALIVE_ANSWER && this.stage === "recovering") {
+
+      // Leave it alone.
+      this.nameRecovery.processAnswer();
     }
   }
 
@@ -796,6 +934,9 @@ export class IrcSession {
 
       // Nobody waits for an answer any more.
       this.clearSilenceTimers();
+
+      // Nobody needs the name any more.
+      this.nameRecovery.stop();
 
       // Hang up.
       this.connection.close();

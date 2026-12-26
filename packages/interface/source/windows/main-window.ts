@@ -223,7 +223,7 @@ class MainWindow implements OpenWindow {
     if (password !== NO_PASSWORD) {
 
       // It stays in the store.
-      this.signOn({ screenName, password, isStaying: true });
+      this.signOn({ screenName, password, isStaying: true }, !isQuiet);
     }
   }
 
@@ -231,15 +231,16 @@ class MainWindow implements OpenWindow {
    * Signs on.
    *
    * @param attempt What the person has typed.
+   * @param isByHand Whether the person has started this, and not the computer.
    * @returns Nothing.
    */
-  private signOn(attempt: SignOnAttempt): void {
+  private signOn(attempt: SignOnAttempt, isByHand = true): void {
 
     // A later problem must not ask for the password again.
     this.attempt = createPresent(attempt);
 
     // Ask the doorman.
-    this.context.sendCommand({ kind: "sign-on", screenName: attempt.screenName, password: attempt.password, isRegistration: false });
+    this.context.sendCommand({ kind: "sign-on", screenName: attempt.screenName, password: attempt.password, isRegistration: false, isByHand });
   }
 
   /**
@@ -254,7 +255,7 @@ class MainWindow implements OpenWindow {
     this.newAccount = account;
 
     // The answer comes with the next state.
-    this.context.sendCommand({ kind: "sign-on", screenName: account.screenName, password: account.password, isRegistration: true });
+    this.context.sendCommand({ kind: "sign-on", screenName: account.screenName, password: account.password, isRegistration: true, isByHand: true });
   }
 
   /**

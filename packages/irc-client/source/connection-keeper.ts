@@ -144,12 +144,16 @@ export class ConnectionKeeper {
   /**
    * Tries again without waiting for the next planned attempt.
    *
+   * @param isByHand Whether the person wants it. Then another computer of the same person loses the name.
    * @returns Nothing.
    */
-  connectNow(): void {
+  connectNow(isByHand: boolean): void {
 
     // A connection or an attempt is better than a new one.
     if (!this.session.isPresent && !this.isOver) {
+
+      // This holds until the person is signed on.
+      this.request = { ...this.request, isByHand: this.request.isByHand || isByHand };
 
       // The server may still need a pause.
       this.scheduleAttempt(this.planner.planNow(Date.now()));
@@ -277,7 +281,7 @@ export class ConnectionKeeper {
     } else {
 
       // The server can be in reach again.
-      this.connectNow();
+      this.connectNow(false);
     }
   }
 
@@ -410,8 +414,8 @@ export class ConnectionKeeper {
     // Lines go through.
     this.isOnServer = true;
 
-    // The name exists now.
-    this.request = { ...this.request, isRegistration: false };
+    // The name exists now, and later attempts are not the wish of the person.
+    this.request = { ...this.request, isRegistration: false, isByHand: false };
 
     // A connection that breaks at once is no success.
     this.timers.add(setTimeout(() => this.planner.noteSteady(), this.rhythm.steadyAfter));

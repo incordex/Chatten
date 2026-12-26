@@ -205,7 +205,7 @@ class Person {
     });
 
     // Ask the doorman.
-    await this.run({ kind: "sign-on", screenName: this.screenName, password: PASSWORD, isRegistration });
+    await this.run({ kind: "sign-on", screenName: this.screenName, password: PASSWORD, isRegistration, isByHand: true });
 
     // Wait for the update.
     await this.waitUntil("signing on starts", () => this.readSnapshot().phase !== "signed-off" || this.readSnapshot().problem.text !== "");
@@ -648,7 +648,7 @@ test.skipIf(!hasIrcServer)("nobody signs on with a wrong password or a taken nam
   expect(intruder.readSnapshot().problem.text).not.toBe("");
 
   // Guess a password.
-  await intruder.run({ kind: "sign-on", screenName: "Doorman1", password: "guess", isRegistration: false });
+  await intruder.run({ kind: "sign-on", screenName: "Doorman1", password: "guess", isRegistration: false, isByHand: true });
 
   // The server refuses it.
   await intruder.waitUntil("the refusal", () => intruder.readSnapshot().problem.text.includes("wrong"));

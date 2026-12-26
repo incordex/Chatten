@@ -6,6 +6,7 @@
 export * from "./irc-line.ts";
 export * from "./line-connection.ts";
 export * from "./line-queue.ts";
+export * from "./name-recovery.ts";
 export * from "./presence-watcher.ts";
 export * from "./surroundings-watcher.ts";
 export * from "./irc-session.ts";
