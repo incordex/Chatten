@@ -10,7 +10,6 @@ import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
 import { showMessageBox, showToast } from "../components/boxes.ts";
 import type { ServerForm } from "../components/server-form.ts";
 import { createWindowFrame, type WindowFrame } from "../components/window-frame.ts";
-import { clearTimers } from "../foundation/element-lists.ts";
 import { playChime } from "../foundation/sounds.ts";
 import { watchIdleness } from "../foundation/idleness.ts";
 import { changeQuietTime, changeSwitch, followPreferences, isQuietNow, isSwitchedOn, listInFront } from "../foundation/preferences.ts";
@@ -34,9 +33,6 @@ const NOT_AWAY = "";
 
 /** What buddies read when nobody was at the computer for a while. */
 const AUTOMATIC_AWAY_TEXT = "I am away from my computer right now.";
-
-/** After a problem with the connection, Chatten tries again by itself after this pause. */
-const RETRY_PAUSE_IN_MILLISECONDS = 15_000;
 
 /** Explains where the window goes. */
 const TRAY_TEXT =
@@ -105,9 +101,6 @@ class MainWindow implements OpenWindow {
 
   /** The new account that the server has not confirmed yet. */
   private newAccount: NewAccount = NO_ACCOUNT;
-
-  /** The timers for the next attempt. */
-  private readonly retryTimers = new Set<number>();
 
   /** The fields of the first page, which show whether the servers answer. The list has at most one element. */
   private serverForms: readonly ServerForm[] = [];
@@ -245,9 +238,6 @@ class MainWindow implements OpenWindow {
     // A later problem must not ask for the password again.
     this.attempt = createPresent(attempt);
 
-    // Only one attempt at a time.
-    clearTimers(this.retryTimers);
-
     // Ask the doorman.
     this.context.sendCommand({ kind: "sign-on", screenName: attempt.screenName, password: attempt.password, isRegistration: false });
   }
@@ -321,21 +311,14 @@ class MainWindow implements OpenWindow {
       this.keepPassword(attempt);
     }
 
-    // The server refused it.
-    if (snapshot.phase === "signed-off" && snapshot.problem.text !== NOT_AWAY && snapshot.problem.help !== "retry") {
+    // The server refused it. While the server is only out of reach, the desk goes on trying.
+    if (snapshot.phase === "signed-off" && snapshot.problem.text !== NOT_AWAY) {
 
       // The person has to type again.
       this.attempt = ABSENT;
 
       // The window can be hidden after a quiet start.
       this.context.openWindow({ view: "main", screenName: NOT_AWAY });
-    }
-
-    // The server did not answer. Somebody who wants to stay signed on does not have to try again by hand.
-    if (snapshot.phase === "signed-off" && snapshot.problem.help === "retry" && attempt.isStaying && this.retryTimers.size === NOTHING) {
-
-      // Wait a little.
-      this.retryTimers.add(window.setTimeout(() => this.signOn(attempt), RETRY_PAUSE_IN_MILLISECONDS));
     }
   }
 

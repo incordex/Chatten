@@ -1,6 +1,7 @@
 # A short problem of the network can sign people off for good
 
 - **Date:** 2026-12-26
+- **Later:** this is how the program was before the [plan](../plans/staying-connected.md). Its steps show what is different by now.
 
 ## How it was checked
 

@@ -40,6 +40,10 @@ export function testIrcServer(address: IrcServerAddress): Promise<Problem> {
     // Connect like at the sign-on.
     const connection = openLineConnection(address, {
       handleOpen: () => connection.sendLine(CAPABILITY_QUESTION),
+      handleReached: () => {
+
+        // Only what the server says matters here.
+      },
       handleLine: (lineText) => {
 
         // Take the line apart.

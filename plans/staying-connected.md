@@ -1,6 +1,6 @@
 # Staying connected to the IRC server
 
-**State:** planned, nothing is built yet
+**State:** stage 1 of 7 is built
 
 ## Goal
 
@@ -52,14 +52,14 @@ The experiments are in [the finding](../findings/2026-12-26-lost-irc-connections
 - **`ConnectionKeeper`** (new, in `irc-client`) belongs to one visit, from "Sign On" to "Sign Off". It opens sessions, one after the other or two next to each other, and gives the desk one steady thing to talk to.
 - **The desk** no longer decides about reconnecting. It opens the account at the first sign-on and closes it at the last sign-off.
 
-The keeper gets its address, name and password once, so later changes in Setup cannot reach it.
+The keeper gets its address, name and password once, so later changes in Setup cannot reach it. Only somebody who has never got in is different: a corrected address is tried at once.
 
 ### Reasons for an end
 
 | Reason | Examples | Before the first good sign-on | Afterwards |
 | --- | --- | --- | --- |
-| `unreachable` | no address found, no connection, certificate not accepted | try again | try again |
-| `broken` | cut, no answer | try again | try again |
+| `unreachable` | no address found, no connection | try again | try again |
+| `broken` | cut, no answer, certificate not accepted | try again | try again |
 | `busy` | "too fast", "too many", 465 | try again, 2 minutes at least | the same |
 | `refused` | 902, 904 to 906, `FAIL` | show it and stop | try again after 1, 2 and 5 minutes, then every 5 |
 | `name` | 432, 433, 436, 437, another name | show it and stop, except 433, 436 and 437 with a right password | take the name back |
@@ -156,6 +156,8 @@ Commands go only to the service with the name `NickServ`, and only on a connecti
 - `packages/irc-client/source/connection-keeper.ts` (new): the visit, pauses, second connection
 - `packages/irc-client/source/line-queue.ts` (new): order, packs, answers
 - `packages/irc-client/source/name-recovery.ts` (new): the five steps
+- `packages/irc-client/source/attempt-planner.ts` (new): how long to wait, without timers of its own
+- `packages/irc-client/source/connection-end.ts` (new): the reasons
 - `packages/irc-client/source/connection-rhythm.ts` (new): all durations in one place, so that tests can use short ones
 - `packages/irc-client/source/connection-record.ts` (new): gaps of the visit
 - `packages/desk/source/desk.ts`: uses the keeper, keeps the visit, tick for clock and network
@@ -171,7 +173,7 @@ Nothing on Incordex and no file on disk changes. No new kind of whisper is neede
 
 Each stage is one pull request, and Chatten is better after each of them.
 
-- [ ] **1. Nobody is signed off anymore.** Keeper, reasons, pauses, visit with its own server, lost connection while the words are shown, repeated first sign-on. A name that is still taken is only waited for in this stage. The breakable network and the stubborn server for tests come first.
+- [x] **1. Nobody is signed off anymore.** Keeper, reasons, pauses, visit with its own server, lost connection while the words are shown, repeated first sign-on. A name that is still taken is only waited for in this stage. The breakable network and the stubborn server for tests come first.
 - [ ] **2. One queue.** Packs with `PING`, order, pictures in the queue, `MONITOR` limits.
 - [ ] **3. Dead connections are noticed.** Unsteady state, second connection, clock and network addresses.
 - [ ] **4. The name comes back.** Five steps, two computers.

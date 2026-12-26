@@ -3,6 +3,8 @@
  */
 
 // Re-export the whole public surface of this module.
+export * from "./breakable-network.ts";
 export * from "./incordex-world.ts";
 export * from "./irc-world.ts";
+export * from "./stubborn-server.ts";
 export * from "./test-picture.ts";

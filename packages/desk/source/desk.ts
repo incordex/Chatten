@@ -8,7 +8,7 @@ import { ArchiveFailure, formatCoins, testNode } from "@chatten/archive";
 import type { ArchiveView, DeskCommand, DeskEvent, DeskPhase, DeskSnapshot, JoinRoomCommand, PersonCommand, SaveChatCommand, SelfView, ServerSettings, SignOnCommand, TextValues, UseFileCommand } from "@chatten/desk-protocol";
 import { createProblem, NO_PROBLEM, type Problem } from "@chatten/foundation";
 import { createSeed, decodeRecoveryWords } from "@chatten/identity";
-import { IrcSession, isScreenName, normalizeScreenName, testIrcServer } from "@chatten/irc-client";
+import { ConnectionKeeper, type ConnectionRhythm, isScreenName, normalizeScreenName, STANDARD_RHYTHM, testIrcServer } from "@chatten/irc-client";
 import { countFileParts, createPictureAddress, encodePicture, isPromisedPhoto, NO_PICTURE } from "@chatten/messages";
 import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
 import { openLink } from "./browser.ts";
@@ -21,9 +21,6 @@ import { countWaitingMessages, createBuddyViews, createMessageViews, listWaiting
 
 /** Changes are shown together after this pause. */
 const UPDATE_PAUSE_IN_MILLISECONDS = 30;
-
-/** The pause before the next attempt after a lost connection. */
-const RECONNECT_PAUSE_IN_MILLISECONDS = 10_000;
 
 /** Finds a space in a password. */
 const SPACE_PATTERN = /\s/u;
@@ -92,6 +89,9 @@ export class Desk {
   /** Sends events to the windows. */
   private readonly emitEvent: (event: DeskEvent) => void;
 
+  /** When the keeper tries again. */
+  private readonly rhythm: ConnectionRhythm;
+
   /** Where the servers are. */
   private settings: ServerSettings;
 
@@ -104,8 +104,8 @@ export class Desk {
   /** The person who is signing on or online. */
   private visit: Optional<Visit> = ABSENT;
 
-  /** The connection to the IRC server. */
-  private session: Optional<IrcSession> = ABSENT;
+  /** Keeps the person on the IRC server for the whole visit. */
+  private keeper: Optional<ConnectionKeeper> = ABSENT;
 
   /** The open account. */
   private account: Optional<OpenAccount> = ABSENT;
@@ -118,9 +118,6 @@ export class Desk {
 
   /** The timer of the next update. */
   private readonly updateTimers = new Set<NodeJS.Timeout>();
-
-  /** The timer of the next attempt to connect. */
-  private readonly reconnectTimers = new Set<NodeJS.Timeout>();
 
   /** The window whose command is being carried out. */
   private askingWindow = NO_WINDOW;
@@ -136,14 +133,18 @@ export class Desk {
    *
    * @param dataDirectory The directory of Chatten.
    * @param emitEvent Sends events to the windows.
+   * @param rhythm When to try again after a lost connection. Tests use a quicker one.
    */
-  constructor(dataDirectory: string, emitEvent: (event: DeskEvent) => void) {
+  constructor(dataDirectory: string, emitEvent: (event: DeskEvent) => void, rhythm: ConnectionRhythm = STANDARD_RHYTHM) {
 
     // Keep the directory for the accounts.
     this.dataDirectory = dataDirectory;
 
     // Keep the way to the windows.
     this.emitEvent = emitEvent;
+
+    // Keep the durations for each visit.
+    this.rhythm = rhythm;
 
     // Read where the servers are.
     this.settings = readSettings(dataDirectory);
@@ -175,6 +176,9 @@ export class Desk {
         break;
       case "sign-off":
         this.signOff(NO_PROBLEM);
+        break;
+      case "connect-now":
+        this.withKeeper((keeper) => keeper.connectNow());
         break;
       case "change-settings":
         this.changeSettings(command.settings);
@@ -216,7 +220,7 @@ export class Desk {
    * @param command The command.
    * @returns Nothing.
    */
-  private executeAccountCommand(command: Exclude<DeskCommand, Record<"kind", "refresh" | "sign-on" | "create-key" | "restore-key" | "sign-off" | "change-settings" | "test-servers" | "show-chat">>): void {
+  private executeAccountCommand(command: Exclude<DeskCommand, Record<"kind", "refresh" | "sign-on" | "create-key" | "restore-key" | "sign-off" | "connect-now" | "change-settings" | "test-servers" | "show-chat">>): void {
 
     // A window can be slower than a sign-off.
     if (!this.account.isPresent) {
@@ -240,7 +244,7 @@ export class Desk {
         this.withValidName(command.screenName, () => account.keepDraft(command.screenName, command.text));
         break;
       case "set-away":
-        this.withSession((session) => session.announceAway(account.changeAwayText(command.awayText)));
+        this.withKeeper((keeper) => keeper.announceAway(account.changeAwayText(command.awayText)));
         break;
       case "set-profile":
         account.changeProfile(command.profileText);
@@ -585,18 +589,18 @@ export class Desk {
   }
 
   /**
-   * Does something with the connection, if there is one.
+   * Does something with the keeper of the connection, if somebody is signing on or online.
    *
    * @param action What to do.
    * @returns Nothing.
    */
-  private withSession(action: (session: IrcSession) => void): void {
+  private withKeeper(action: (keeper: ConnectionKeeper) => void): void {
 
-    // The connection can be lost at any time.
-    if (this.session.isPresent) {
+    // Without a visit, there is none.
+    if (this.keeper.isPresent) {
 
       // Go on.
-      action(this.session.value);
+      action(this.keeper.value);
     }
   }
 
@@ -642,31 +646,34 @@ export class Desk {
   }
 
   /**
-   * Connects to the IRC server.
+   * Goes to the IRC server, and stays there until the person signs off.
    *
    * @param credentials The screen name and the password.
    * @returns Nothing.
    */
   private connect(credentials: SignOnCommand): void {
 
-    // Connect, and pass everything on.
-    const session: IrcSession = new IrcSession(
+    // Go there, and pass everything on. The keeper remembers the server, so later changes in Setup do not move this visit.
+    const keeper: ConnectionKeeper = new ConnectionKeeper(
       {
         server: { host: this.settings.ircHost, port: this.settings.ircPort },
         screenName: credentials.screenName,
         password: credentials.password,
         isRegistration: credentials.isRegistration,
+        canNameExist: false,
       },
       {
-        handleSignedOn: () => this.processSignedOn(session),
-        handleSignedOff: (problem, isRefusal) => this.processSignedOff(session, problem, isRefusal),
+        handleSignedOn: (isFirstTime) => this.processSignedOn(keeper, isFirstTime),
+        handleGap: (problem) => this.processGap(problem),
+        handleGivenUp: (problem) => this.signOff(problem),
         handleNotice: (senderName, text) => this.withAccount((account) => account.courier.processNotice(senderName, text)),
         handlePresence: (screenName, isOnline) => this.withAccount((account) => account.courier.processPresence(screenName, isOnline)),
       },
+      this.rhythm,
     );
 
-    // Keep the connection.
-    this.session = createPresent(session);
+    // Keep it.
+    this.keeper = createPresent(keeper);
   }
 
   /**
@@ -686,26 +693,15 @@ export class Desk {
   }
 
   /**
-   * Tells whether a connection is still the current one.
-   *
-   * @param session The connection.
-   * @returns True unless the person has signed off or on again.
-   */
-  private isCurrentSession(session: IrcSession): boolean {
-
-    // Compare the objects themselves.
-    return this.session.isPresent && this.session.value === session;
-  }
-
-  /**
    * Goes on after the server has confirmed the password.
    *
-   * @param session The connection.
+   * @param keeper The keeper of the connection.
+   * @param isFirstTime Whether this is the start of the visit, and not the end of a gap.
    * @returns Nothing.
    */
-  private processSignedOn(session: IrcSession): void {
+  private processSignedOn(keeper: ConnectionKeeper, isFirstTime: boolean): void {
 
-    // After a lost connection, the account is still open.
+    // After a gap, the account is still open.
     if (this.account.isPresent) {
 
       // Everything works again.
@@ -715,24 +711,26 @@ export class Desk {
       this.account.value.watchEverybody();
 
       // The new connection does not know the away message yet.
-      session.announceAway(this.account.value.describeSelf().awayText);
+      keeper.announceAway(this.account.value.describeSelf().awayText);
 
       // Show the change.
       this.scheduleUpdate();
-    } else {
+    } else if (isFirstTime) {
+
+      // Nothing is wrong any more.
+      this.problem = NO_PROBLEM;
 
       // Look for the key. A problem with the file must be visible.
-      this.unlockAccount(session).catch((failure: unknown) => this.signOff(createProblem("The key on this computer cannot be read.", "none", { details: String(failure) })));
+      this.unlockAccount().catch((failure: unknown) => this.signOff(createProblem("The key on this computer cannot be read.", "none", { details: String(failure) })));
     }
   }
 
   /**
    * Looks for the key of the screen name on this computer.
    *
-   * @param session The connection.
    * @returns A promise that resolves after the search.
    */
-  private async unlockAccount(session: IrcSession): Promise<void> {
+  private async unlockAccount(): Promise<void> {
 
     // The person can have signed off already.
     if (!this.visit.isPresent) {
@@ -742,17 +740,29 @@ export class Desk {
     }
 
     // Take the visit out of the optional.
-    const { credentials, files } = this.visit.value;
+    const visit = this.visit.value;
 
     // The password also opens the vault. This takes a moment.
-    const seed = await files.readSeed(credentials.password);
+    const seed = await visit.files.readSeed(visit.credentials.password);
 
     // The person can have signed off in the meantime.
-    if (this.isCurrentSession(session)) {
+    if (this.isCurrentVisit(visit)) {
 
       // Open the account, or ask for the key.
-      this.continueWithSeed(seed, credentials, files);
+      this.continueWithSeed(seed, visit.credentials, visit.files);
     }
+  }
+
+  /**
+   * Tells whether a visit is still the current one.
+   *
+   * @param visit The visit.
+   * @returns True unless the person has signed off or on again.
+   */
+  private isCurrentVisit(visit: Visit): boolean {
+
+    // Compare the objects themselves.
+    return this.visit.isPresent && this.visit.value === visit;
   }
 
   /**
@@ -796,8 +806,8 @@ export class Desk {
     // Keep the account.
     this.account = createPresent(account);
 
-    // The person is online now.
-    this.phase = "online";
+    // The connection can be in a gap at this moment.
+    this.phase = this.keeper.isPresent && this.keeper.value.isSignedOn ? "online" : "reconnecting";
 
     // Ask who is online.
     account.watchEverybody();
@@ -815,8 +825,8 @@ export class Desk {
 
     // Every function uses the current connection.
     return {
-      sendNotice: (accountName, text) => this.withSession((session) => session.sendNotice(accountName, text)),
-      watchPeople: (screenNames) => this.withSession((session) => session.watchPeople(screenNames)),
+      sendNotice: (accountName, text) => this.withKeeper((keeper) => keeper.sendNotice(accountName, text)),
+      watchPeople: (screenNames) => this.withKeeper((keeper) => keeper.watchPeople(screenNames)),
       handleChange: () => this.scheduleUpdate(),
       handleConversationChange: (screenName) => this.markConversation(screenName),
       handleChime: (chime) => this.emitEvent({ kind: "chime", chime }),
@@ -956,7 +966,7 @@ export class Desk {
       await visit.files.writeSeed(seed, visit.credentials.password);
 
       // The person can have signed off in the meantime.
-      if (this.session.isPresent && this.visit.isPresent && this.visit.value === visit) {
+      if (this.isCurrentVisit(visit)) {
 
         // Open the account.
         this.openAccount(visit.credentials, seed, visit.files);
@@ -965,43 +975,25 @@ export class Desk {
   }
 
   /**
-   * Goes on after the connection has ended.
+   * Goes on after the connection has ended or an attempt has failed. The keeper tries again by itself.
    *
-   * @param session The connection.
    * @param problem The problem for people.
-   * @param isRefusal Whether trying again makes no sense.
    * @returns Nothing.
    */
-  private processSignedOff(session: IrcSession, problem: Problem, isRefusal: boolean): void {
+  private processGap(problem: Problem): void {
 
-    // An old connection can end late.
-    if (!this.isCurrentSession(session)) {
-
-      // Ignore it.
-      return;
-    }
-
-    // An open account survives a lost connection.
-    if (this.account.isPresent && this.visit.isPresent && !isRefusal) {
-
-      // Keep the credentials without the registration.
-      const credentials = { ...this.visit.value.credentials, isRegistration: false };
-
-      // There is no connection now.
-      this.session = ABSENT;
+    // An open account survives a gap.
+    if (this.account.isPresent) {
 
       // Show the change.
       this.phase = "reconnecting";
 
       // Nobody is known to be online.
       this.account.value.courier.forgetPresence();
+    } else if (this.phase === "signing-on") {
 
-      // Try again later.
-      this.reconnectTimers.add(setTimeout(() => this.connect(credentials), RECONNECT_PAUSE_IN_MILLISECONDS));
-    } else {
-
-      // The person has to change something first.
-      this.signOff(problem);
+      // Tell why it takes so long. Somebody who types recovery words is not disturbed.
+      this.problem = problem;
     }
 
     // Show the change.
@@ -1017,20 +1009,17 @@ export class Desk {
   private signOff(problem: Problem): void {
 
     // Take the connection away first, so that its end is ignored.
-    const oldSession = this.session;
+    const oldKeeper = this.keeper;
 
-    // There is no connection now.
-    this.session = ABSENT;
+    // The visit is over.
+    this.keeper = ABSENT;
 
     // Say goodbye to the server.
-    if (oldSession.isPresent) {
+    if (oldKeeper.isPresent) {
 
-      // Buddies see the person leave.
-      oldSession.value.signOff();
+      // Buddies see the person leave, and nothing tries again.
+      oldKeeper.value.signOff();
     }
-
-    // Do not try again.
-    this.clearTimers(this.reconnectTimers);
 
     // Keep the state of the account.
     this.withAccount((account) => account.close());
@@ -1079,6 +1068,13 @@ export class Desk {
 
     // Keep them for the next start too.
     writeSettings(this.dataDirectory, settings);
+
+    // Somebody who has never got in may have corrected the address.
+    if (this.phase === "signing-on" && this.visit.isPresent && this.keeper.isPresent && !this.keeper.value.wasSignedOn) {
+
+      // Try the new one.
+      this.signOn(this.visit.value.credentials);
+    }
   }
 
   /**

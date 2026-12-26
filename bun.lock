@@ -129,6 +129,9 @@
         "@chatten/foundation": "workspace:*",
         "@incordex/primitives": "workspace:*",
       },
+      "devDependencies": {
+        "@chatten/test-world": "workspace:*",
+      },
     },
     "packages/messages": {
       "name": "@chatten/messages",

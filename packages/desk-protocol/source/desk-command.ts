@@ -98,6 +98,13 @@ export interface SignOffCommand {
   readonly kind: "sign-off";
 }
 
+/** Tries to reach the IRC server at once, instead of waiting for the next attempt. */
+export interface ConnectNowCommand {
+
+  /** Identifies this command. */
+  readonly kind: "connect-now";
+}
+
 /** Changes where the servers are. */
 export interface ChangeSettingsCommand {
 
@@ -453,6 +460,7 @@ export type DeskCommand =
   | ConfirmWordsCommand
   | KeepDraftCommand
   | SignOffCommand
+  | ConnectNowCommand
   | ChangeSettingsCommand
   | ShowChatCommand
   | AddBuddyCommand

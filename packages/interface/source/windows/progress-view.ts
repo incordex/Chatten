@@ -6,11 +6,15 @@
 import { translate } from "../foundation/language.ts";
 import type { DeskSnapshot } from "@chatten/desk-protocol";
 import { createBanner, createParagraph, createTextButton } from "../components/controls.ts";
+import { createProblemBox } from "../components/problem-box.ts";
 import { createElement } from "../foundation/elements.ts";
 import type { WindowContext } from "../foundation/window-context.ts";
 
 /** The steps of signing on. */
 const PROGRESS_STEPS: readonly string[] = ["1. Knocking at the IRC server", "2. Checking your password", "3. Unlocking your key"];
+
+/** Setup belongs to nobody. */
+const NOBODY = "";
 
 /** Explains a new computer. */
 const NEW_COMPUTER_TEXT = "Your password is right, but this computer has no key for your chats yet.";
@@ -45,6 +49,7 @@ export function createProgressView(context: WindowContext, snapshot: DeskSnapsho
       createElement("p", { className: "progress-name", text: snapshot.self.screenName }),
       createElement("div", { className: "progress-track", identifier: "progress-track" }, [createElement("span", { className: "progress-runner" })]),
       createElement("ol", { className: "progress-steps", identifier: "progress-steps" }, createStepLines()),
+      createProblemBox(snapshot.problem, { tryAgain: () => context.sendCommand({ kind: "connect-now" }), openSetup: () => context.openWindow({ view: "setup", screenName: NOBODY }) }),
     ]),
     createElement("div", { className: "centered" }, [createTextButton("cancel-button", translate("Cancel"), () => context.sendCommand({ kind: "sign-off" }))]),
   ];
