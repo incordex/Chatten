@@ -16,6 +16,7 @@
     "desktop": "bun run --cwd packages/desktop tauri dev",
     "desktop:prepare": "bun run --cwd packages/desktop desktop:prepare",
     "desktop:build": "bun run --cwd packages/desktop tauri build",
+    "long-test": "bun packages/desk/tools/long-test.ts",
     "compile-cabinet": "bun packages/archive/tools/compile-cabinet.ts",
     "check:types": "tsc --noEmit && tsc --noEmit --project packages/interface",
     "check:rules": "eslint .",
