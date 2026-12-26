@@ -7,6 +7,7 @@ import "./styles/chatten.css";
 import type { DeskEvent } from "@chatten/desk-protocol";
 import { rememberPictures } from "./components/portrait.ts";
 import { connectToDesk } from "./foundation/desk-bridge.ts";
+import { createProgramHost } from "./foundation/program-host.ts";
 import { followTheme } from "./foundation/theme.ts";
 import { readWindowRequest, type WindowView } from "./foundation/window-catalog.ts";
 import type { OpenWindow, WindowContext } from "./foundation/window-context.ts";
@@ -97,7 +98,7 @@ async function openThisWindow(): Promise<void> {
   const bridge = await connectToDesk(passEvent);
 
   // Open the window.
-  openWindows.push(WINDOW_OPENERS[view]({ ...bridge, ...windowHost, screenName }));
+  openWindows.push(WINDOW_OPENERS[view]({ ...bridge, ...windowHost, ...createProgramHost(), screenName }));
 
   // Ask for the state.
   bridge.sendCommand({ kind: "refresh" });

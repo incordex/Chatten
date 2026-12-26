@@ -12,7 +12,9 @@ path = "source/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2.13", features = [] }
+tauri = { version = "2.13", features = ["tray-icon"] }
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
 
 # Small programs start faster.
 [profile.release]

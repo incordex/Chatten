@@ -528,8 +528,11 @@ export class Desk {
    */
   private announceArrival(screenName: string): void {
 
+    // The book knows how people spell the name.
+    const contact = this.account.isPresent ? this.account.value.contactBook.findContact(screenName) : ABSENT;
+
     // Open the window.
-    this.emitEvent({ kind: "message-arrived", screenName: normalizeScreenName(screenName) });
+    this.emitEvent({ kind: "message-arrived", screenName: normalizeScreenName(screenName), spelledName: contact.isPresent ? contact.value.screenName : screenName });
 
     // Ring the bell.
     this.emitEvent({ kind: "chime", chime: "message-in" });

@@ -27,7 +27,11 @@ Chatten is written in TypeScript and runs in [Tauri](https://tauri.app) 2 with [
 
 A buddy who is offline finds your messages in your cabinet at the next sign-on.
 
-**Postage.** Every page costs a few coins, and the writer pays. Without coins, messages still arrive live, and are saved as soon as there is postage. You can send postage to a buddy.
+**Postage.** Every page costs a few coins, and the writer pays. Without coins, messages still arrive live, and are saved as soon as there is postage. You can send postage to a buddy. New people get a window that explains all this and asks a buddy for the first coin.
+
+**Pictures and typing.** Everybody can choose a small round picture. Buddies get it sealed over IRC, and only your own copy is saved on Incordex. While you type, your buddy sees it. Nothing of that is kept, and Setup turns it off.
+
+**Always there.** Closing the buddy list leaves Chatten in the tray, and a notification tells you who wrote.
 
 ## Try it
 
@@ -78,6 +82,12 @@ Chatten looks for an IRC server on `127.0.0.1:6667` and for an Incordex node on 
 | `foundation` | Small helpers |
 | `test-world` | A real IRC server and a real node for tests and the playground |
 
+On Linux, the tray needs `libayatana-appindicator3`. On Windows, notifications need the installer.
+
+## Records
+
+`NOTES.md` says what is true now. `changelog/`, `decisions/` and `findings/` say what changed, why, and what was learned. `plans/` describes how each part is built.
+
 ## Checks
 
 ```sh
@@ -92,5 +102,5 @@ This runs the types, the coding rules and the tests. The tests of the whole prog
 - **The first contact is trusted.** Compare the safety number in "Buddy Info" on the phone to be sure that nobody sits in between. Chatten warns you when the key of a buddy changes.
 - **The IRC server knows who talks to whom and when.** It does not know what is said.
 - **The node sees which wallet pays.** Use your own node.
-- **Two people per chat.** There are no chat rooms, no file transfers and no pictures.
+- **Two people per chat.** There are no chat rooms and no file transfers.
 - **One computer at a time.** Signing on twice with the same name is not supported yet.

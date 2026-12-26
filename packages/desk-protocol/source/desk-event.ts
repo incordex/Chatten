@@ -182,8 +182,11 @@ export interface MessageArrivedEvent {
   /** Identifies this event. */
   readonly kind: "message-arrived";
 
-  /** The buddy who wrote. */
+  /** The buddy who wrote, in lower case. */
   readonly screenName: string;
+
+  /** The same name as people spell it. */
+  readonly spelledName: string;
 }
 
 /** Shows the recovery words. */

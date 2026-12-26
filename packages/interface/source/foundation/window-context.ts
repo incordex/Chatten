@@ -6,10 +6,11 @@
 import type { BuddyView, DeskEvent, DeskSnapshot } from "@chatten/desk-protocol";
 import { findFirst, type Optional } from "@incordex/primitives";
 import type { DeskBridge } from "./desk-bridge.ts";
+import type { ProgramHost } from "./program-host.ts";
 import type { WindowHost } from "./window-host.ts";
 
 /** What a window needs. */
-export interface WindowContext extends DeskBridge, WindowHost {
+export interface WindowContext extends DeskBridge, WindowHost, ProgramHost {
 
   /** The buddy to whom the window belongs, or an empty text. */
   readonly screenName: string;

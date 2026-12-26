@@ -382,6 +382,7 @@ class BuddyList {
           { label: "Recovery Words...", handleClick: () => this.open("recovery-words", NOBODY) },
           { label: "Postage...", handleClick: () => this.open("postage", NOBODY) },
           { label: "Sign Off", handleClick: () => this.context.sendCommand({ kind: "sign-off" }) },
+          { label: "Quit Chatten", handleClick: this.context.quitProgram },
         ],
       },
       {

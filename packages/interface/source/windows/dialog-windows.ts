@@ -468,11 +468,12 @@ export function openRecoveryWordsWindow(context: WindowContext): OpenWindow {
     if (isPostageMissing) {
 
       // Explain how to save chats.
-      context.openWindow({ view: "saving", screenName: NO_TEXT });
-    }
+      context.replaceWindow({ view: "saving", screenName: NO_TEXT });
+    } else {
 
-    // Nothing else to do here.
-    context.closeWindow();
+      // Nothing else to do here.
+      context.closeWindow();
+    }
   }
 
   // The first state tells more.

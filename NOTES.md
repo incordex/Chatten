@@ -1,0 +1,29 @@
+# Notes
+
+What is true now. History is in `changelog/`, reasons are in `decisions/`, measurements are in `findings/`, and how things are built is in `plans/`. State of 26 December 2026.
+
+## State
+
+- Everything in `changelog/` is on `main`.
+- Runs on Linux. The Windows program is built, but nobody has run it on Windows yet. macOS was never tried.
+- There is no public Incordex network and no public IRC server for Chatten. Both have to run on your own computers.
+- Nobody has audited the encryption.
+
+## Good to know
+
+- **Programs are not published.** They contain compiled code of Incordex, which is private.
+- **The interface has no framework.** Every window is one page with plain elements. The address of the page says which window it is.
+- **The desk decides, the windows show.** Windows send commands and draw the state they get. They never talk to IRC or Incordex.
+- **Small switches live in the web view** (theme, typing signs, notifications). Everything else is in the encrypted files of the desk.
+- **The number of a whisper is taken forever:** 1 message, 2 status, 3 warning, 4 typing, 5 picture name, 6 picture request, 7 picture. New work starts at 8.
+- **A program without `ERGO_PATH` looks tested, but is not.** The most important tests are skipped then.
+
+## Waiting for an answer
+
+- Should chats stay encrypted, or should everybody be able to read them on Incordex? They are encrypted now. See `decisions/2026-12-25-sealed-chats.md`.
+
+## Next steps that would help
+
+- Run the installer on Windows, and look at the tray and the notifications there.
+- Use one name on two computers at the same time.
+- Sign the programs, so that Windows does not warn people.

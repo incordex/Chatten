@@ -84,12 +84,33 @@ function removeFromList(windowFrame: HTMLIFrameElement): void {
 }
 
 /**
+ * Shows an open window again.
+ *
+ * @param windowFrame The window.
+ * @param isWanted Whether the person asked for it.
+ * @returns Nothing.
+ */
+function showAgain(windowFrame: HTMLIFrameElement, isWanted: boolean): void {
+
+  // Nobody wants to lose the window in which they write.
+  if (isWanted) {
+
+    // Show it.
+    windowFrame.hidden = false;
+
+    // Put it in front of the others.
+    raiseWindow(windowFrame);
+  }
+}
+
+/**
  * Opens a window, or brings it to the front.
  *
  * @param request The window.
+ * @param isWanted Whether the person asked for the window. Otherwise, an open window stays where it is.
  * @returns Nothing.
  */
-function openWindow(request: WindowRequest): void {
+function openWindow(request: WindowRequest, isWanted: boolean): void {
 
   // Each window opens only once.
   const label = createWindowLabel(request);
@@ -97,14 +118,11 @@ function openWindow(request: WindowRequest): void {
   // Look for an open window.
   const openFrame = findFirst(windowFrames, (windowFrame) => windowFrame.name === label);
 
-  // Bring it to the front.
+  // Each window has only one frame.
   if (openFrame.isPresent) {
 
-    // Show it again.
-    openFrame.value.hidden = false;
-
-    // Put it in front of the others.
-    raiseWindow(openFrame.value);
+    // Bring it to the front.
+    showAgain(openFrame.value, isWanted);
 
     // Nothing has to be opened.
     return;
@@ -159,7 +177,7 @@ function processMessage(windowFrame: HTMLIFrameElement, message: PreviewMessage)
   // Each message has its own consequence.
   switch (message.kind) {
     case "open-window":
-      openWindow(message.request);
+      openWindow(message.request, message.isWanted);
       break;
     case "close-window":
       removeFromList(windowFrame);
@@ -201,4 +219,4 @@ addEventListener("message", (messageEvent: MessageEvent<PreviewMessage>) => {
 followTheme();
 
 // Start with the sign-on.
-openWindow({ view: "main", screenName: "" });
+openWindow({ view: "main", screenName: "" }, true);
