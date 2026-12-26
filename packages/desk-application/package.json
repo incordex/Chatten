@@ -7,6 +7,8 @@
   "dependencies": {
     "@chatten/desk": "workspace:*",
     "@chatten/desk-protocol": "workspace:*",
-    "@chatten/interface": "workspace:*"
+    "@chatten/interface": "workspace:*",
+    "@chatten/node-keeper": "workspace:*",
+    "@incordex/primitives": "workspace:*"
   }
 }

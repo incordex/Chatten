@@ -4,7 +4,7 @@
 
 // The parts of an account.
 import { type AccountFiles, NO_BLOCK, NO_GROUP, NO_WRITER, type StoredContact } from "@chatten/account-store";
-import { ArchiveClient, NodeConnection, parseCoins } from "@chatten/archive";
+import { ArchiveClient, type NearNodeFinder, NodeConnection, parseCoins } from "@chatten/archive";
 import type { BuddyChange, Chime, SelfView, SendFileCommand, ServerSettings, TextValues } from "@chatten/desk-protocol";
 import { deriveIdentity, encodeRecoveryWords, type Identity, type KeyCard } from "@chatten/identity";
 import { normalizeScreenName } from "@chatten/irc-client";
@@ -61,6 +61,9 @@ export interface AccountHost {
 
   /** Sends a line through the current connection. */
   readonly sendNotice: NoticeSender;
+
+  /** Finds the own node, if it knows a certain block. */
+  readonly findNearNode: NearNodeFinder;
 
   /** Pictures that still wait for their way out are useless now. */
   readonly handleUselessPictures: () => void;
@@ -236,7 +239,7 @@ export class OpenAccount {
     this.roomKeeper = new RoomKeeper(screenName, this.identity.keyCard, this.contactBook, { deliverMessage: (name, message) => this.deliverMessage(name, message), handleNotice: host.handleNotice });
 
     // Prepare the way to Incordex.
-    this.archiveClient = new ArchiveClient(this.identity, new NodeConnection({ host: settings.nodeHost, port: settings.nodePort }));
+    this.archiveClient = new ArchiveClient(this.identity, new NodeConnection({ host: settings.nodeHost, port: settings.nodePort }, host.findNearNode));
 
     // Photos and files take another way than words.
     this.fileKeeper = new FileKeeper(files, this.archiveClient);

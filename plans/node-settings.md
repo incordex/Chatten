@@ -1,0 +1,126 @@
+# Node settings with the Lite Client
+
+**State:** built, except rewards, which Incordex does not pay yet
+
+## Goal
+
+An icon in the lower part of the buddy list opens the node settings. One switch there lets Chatten run the Lite Client of Incordex in the background. It keeps the saved chats and pictures of the people on the buddy list on this computer, and later earns rewards for checking blocks.
+
+- **Selected data only.** The Lite Client follows the headers of all blocks and keeps the data of the own person and of buddies. Nothing else.
+- **One switch.** Nobody has to know a command, a port or an address of a contract.
+- **Fewer questions to strangers.** While the own node knows all blocks, Chatten asks it and not a node of somebody else.
+- **Off at first.** It needs space, traffic and some work of the processor, so people decide.
+
+## What the person sees
+
+- **The icon** stands at the right end of the bottom bar, next to the line about postage. A small dot shows the state: gray for off, yellow while it catches up, green when everything is here, red when something needs help.
+- **Setup, Node** is a new page. The icon opens it directly.
+
+| Part of the page | Content |
+| --- | --- |
+| Switch | "Run my own node" on or off, with a few sentences on what it does |
+| State | "Everything is here", "Catching up: block 1200 of 5000", "No full node answers", and "Stopped" with the reason |
+| Held data | One line for each person: name, size, and how much is still missing. The own data comes first |
+| Space | 250 MB, 1 GB, 5 GB or 20 GB, with a bar. New data is left out when it is full, and old data is never deleted |
+| Sharing | "Let others fetch data here", off at first, with a warning about what others can find out |
+| Rewards | One sentence that Incordex does not pay yet. Later: what was earned |
+| Addresses | The full node for light clients, and the own port for sharing. There is no test, because the state shows at once whether it answers |
+| Delete | Only while the node is off and data is left |
+
+- Words such as "header", "blob" and "contract" do not appear. What the Lite Client itself says about a problem stands below the state.
+
+## How it works
+
+### One program, two jobs
+
+- The desk is one file of about 160 MB, because it contains Bun. A second file for the Lite Client would double that. So **the same file starts a second time** with the word `node`, and then runs only the Lite Client.
+- It has to be a process of its own. Checking the work of a block takes up to 65 ms and would make typing and the IRC connection stutter.
+- The desk starts and stops it. When the desk ends, the input of the child closes, and the child ends too. When the child ends by accident, the desk starts it again after 1 second, 10 seconds, 1 minute, and then every 5 minutes. It never gives up. After 5 healthy minutes, the pauses begin again.
+- Every change of a choice starts it again, because all choices are words of its command. Only the people are in a file, which it reads every few seconds.
+- It runs with low priority, so that the computer stays quick.
+- It lives as long as Chatten does, also in the tray. It does not need its own entry for starting with the computer.
+
+### What is held
+
+- Everybody pays for the own pages with the own wallet, and the key card names this wallet. So the choice `author <wallet address>` holds all data of one person: chats, pictures, files and the buddy list.
+- The desk writes the choices. It adds a buddy as soon as the key card is known, and takes the choice back when the buddy is removed or blocked. The Lite Client then deletes the data.
+- Not only the chats with oneself are held, but everything that a buddy has saved. The rest is sealed for others, and nobody can read it here. This is what makes it useful for the buddy: their data has more copies.
+- Strangers and people who are blocked are never held. Members of a chat room who are no buddies are not held either, because the owner asked for the buddy list.
+
+### Reading through the Lite Client
+
+- The Lite Client answers the same questions as a full node. It takes a free port on this computer and tells it to the desk.
+- At the start of each round, the postman chooses. The own node is used when it is connected and misses at most the newest block. Otherwise the node from "Servers" is asked, as before, so turning it on never takes anything away.
+- When one of them does not answer, the next round tries the other one.
+- While a transaction waits for its block, nothing is changed, because only the asked node knows about it.
+- Questions that the held data cannot answer go on to the full node. So new pages of others need a connection.
+
+### Validating
+
+- The Lite Client checks the work of every block and the proof for every list of transactions and every piece of data. It does not check payments and contracts. The page says "checks every block" and not more.
+
+### Rewards
+
+- The rules belong to Incordex and are not finished.
+- Rewards must not say publicly whose data somebody holds, because everybody's buddy list would then be on the chain.
+- The page shows the rewards only when the network pays them. Before that it says that nothing is paid yet.
+- Nothing is paid from the postage wallet for it without a click that names the amount.
+
+## Privacy
+
+| Who | Learns | What helps |
+| --- | --- | --- |
+| The full node that is asked | Which pieces are downloaded, and so whose data matters to this address | An own full node solves it completely. The page says so |
+| Others who fetch shared data | Whose data is held here, if they ask for the right pieces | Sharing is off at first, and the text beside the switch explains it |
+| The chain | Nothing | Choices are never published |
+| Somebody at this computer | The list of wallets in the folder of the Lite Client | The folder is readable only for this account of the computer. Wallets have no names there |
+
+- All held data stays sealed. The Lite Client gets no key.
+
+## Files
+
+- `packages/node-keeper`: starts, watches and stops the child, writes the choices, reads the state
+- `packages/desk-application/source/main.ts` and `second-job.ts`: run the Lite Client when the first word is `node`
+- `packages/desk/source/node-people.ts`: chooses the people
+- `packages/desk/source/desk.ts`: holds the keeper and passes the commands on
+- `packages/archive/source/node-connection.ts` (`chooseNode`) and `packages/desk/source/postman.ts`: read through the own node
+- `packages/desk-protocol/source/node-view.ts`: the state, and the commands `change-node-settings` and `delete-node-data`
+- `packages/account-store/source/node-files.ts`: `node-settings.json` and `node-people.json`. They belong to the computer and not to a screen name
+- `packages/interface/source/windows/node-page.ts` and `components/node-status.ts`: the page, the words and the color of the dot
+- `packages/interface/source/windows/buddy-list-view.ts`: the icon with its dot
+
+Two screen names on one computer share one Lite Client. Each open account adds its people, and people of other accounts stay until their own account removes them.
+
+## Steps
+
+- [x] **1. The Lite Client runs.** Second job of the desk program, starting, watching, stopping, and the state for the windows.
+- [x] **2. Buddies become choices.** Buddies, removed buddies, several accounts.
+- [x] **3. Icon and page.** In four languages, light and dark.
+- [x] **4. Reading through it.** The postman chooses the better node.
+- [ ] **5. Rewards.** Only after the rules of Incordex are finished.
+
+## Checked
+
+| Check | Result |
+| --- | --- |
+| Two people chat, one of them holds data | the data of both arrives, and pages are saved through the own node (`desk.test.ts`) |
+| Buddy added and removed | data arrives, and is deleted (`desk.test.ts`) |
+| Switched off, held data deleted | nothing is left (`desk.test.ts`) |
+| The child fails again and again | it starts again each time, and the last line of its error is shown (`node-keeper.test.ts`) |
+| Chatten starts again, choices change, two accounts | the node follows (`node-keeper.test.ts`) |
+| One node does not answer, or is behind | the other one is asked (`node-connection.test.ts`) |
+| Chatten is ended from outside | no Lite Client is left |
+| Finished program on Linux | the same file does both jobs |
+
+**Not checked:** Windows, a full space in the whole program, a chain with many thousand blocks, and sharing with another computer.
+
+## Not planned
+
+- A full node inside of Chatten. The desktop program of Incordex does that.
+- Holding the data of people who are not on the buddy list.
+- Mining.
+
+## Open
+
+- There is no public Incordex network yet, so somebody has to run a full node that answers light clients.
+- What a normal person can earn is decided in Incordex.

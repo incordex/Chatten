@@ -10,6 +10,7 @@ import {
   type InterfaceResponse,
   MAXIMUM_INTERFACE_MESSAGE_BYTE_LENGTH,
 } from "@incordex/interface-protocol";
+import { ABSENT, type Optional } from "@incordex/primitives";
 import { type NetworkAddress, openConnection } from "@incordex/transport";
 import { ArchiveFailure } from "./archive-failure.ts";
 
@@ -32,21 +33,65 @@ function isOfKind<Kind extends InterfaceResponse["kind"]>(response: InterfaceRes
   return response.kind === expectedKind;
 }
 
+/** The highest block when nothing is known yet. */
+const NO_HEIGHT = 0;
+
+/** The own node may be one block behind, because both nodes hear about a block at slightly different times. */
+const ALLOWED_DELAY = 1;
+
+/** Finds the own node of this computer, if it knows a certain block. */
+export type NearNodeFinder = (leastHeight: number) => Optional<NetworkAddress>;
+
 /** Talks to one node. */
 export class NodeConnection {
 
-  /** Where the node answers. */
+  /** Where the node of the settings answers. */
   private readonly address: NetworkAddress;
+
+  /** Finds the own node of this computer. */
+  private readonly findNearNode: NearNodeFinder;
+
+  /** The own node, while it is used. */
+  private nearNode: Optional<NetworkAddress> = ABSENT;
 
   /**
    * Creates the connection without opening it.
    *
-   * @param address Where the node answers.
+   * @param address Where the node of the settings answers.
+   * @param findNearNode Finds the own node of this computer.
    */
-  constructor(address: NetworkAddress) {
+  constructor(address: NetworkAddress, findNearNode: NearNodeFinder = () => ABSENT) {
 
     // Each question connects on its own.
     this.address = address;
+
+    // Most computers have no node of their own.
+    this.findNearNode = findNearNode;
+  }
+
+  /**
+   * Chooses the node for the next questions. The own node checks every answer, so it is better as soon as it knows all blocks.
+   *
+   * @param knownHeight The newest block that is known.
+   * @param hasFailed Whether the present node did not answer.
+   * @returns Nothing.
+   */
+  chooseNode(knownHeight: number, hasFailed: boolean): void {
+
+    // The node of the settings tells how long the chain is.
+    if (knownHeight === NO_HEIGHT && !hasFailed) {
+
+      // Begin there.
+      this.nearNode = ABSENT;
+    } else if (hasFailed) {
+
+      // Try the other one. It is better than nothing, even when it is behind.
+      this.nearNode = this.nearNode.isPresent ? ABSENT : this.findNearNode(NO_HEIGHT);
+    } else {
+
+      // Prefer the own node.
+      this.nearNode = this.findNearNode(knownHeight - ALLOWED_DELAY);
+    }
   }
 
   /**
@@ -80,8 +125,11 @@ export class NodeConnection {
    */
   private exchangeMessages(message: Uint8Array): Promise<Uint8Array> {
 
+    // The choice can change during the question.
+    const address = this.nearNode.isPresent ? this.nearNode.value : this.address;
+
     // All problems look the same from here.
-    const failure = new ArchiveFailure("unreachable", `No Incordex node answers at ${this.address.host}:${this.address.port}.`);
+    const failure = new ArchiveFailure("unreachable", `No Incordex node answers at ${address.host}:${address.port}.`);
 
     // The connection reports its events through functions.
     return new Promise<Uint8Array>((resolve, reject) => {
@@ -91,7 +139,7 @@ export class NodeConnection {
 
       // Open the connection.
       const openedConnection = openConnection(
-        this.address,
+        address,
         (connection) => {
 
           // Send the question at once.

@@ -6,6 +6,7 @@
 import type { Problem } from "@chatten/foundation";
 import type { ChatMessage } from "@chatten/messages";
 import type { ServerSettings } from "./desk-command.ts";
+import type { NodeView } from "./node-view.ts";
 
 /** Where the person stands. */
 export type DeskPhase = "signed-off" | "signing-on" | "choosing-key" | "online" | "reconnecting";
@@ -237,6 +238,9 @@ export interface DeskSnapshot {
 
   /** Where the servers are. */
   readonly settings: ServerSettings;
+
+  /** The own node of Incordex. */
+  readonly node: NodeView;
 }
 
 /** How far an own message has come. Older versions of Chatten send no receipts. */

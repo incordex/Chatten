@@ -44,7 +44,7 @@ export interface ServerForm {
  * @param host The text.
  * @returns True when it is not empty and has no spaces.
  */
-function isHostName(host: string): boolean {
+export function isHostName(host: string): boolean {
 
   // The connection finds out whether the computer exists.
   return host !== NO_TEXT && !SPACE_PATTERN.test(host);
@@ -56,7 +56,7 @@ function isHostName(host: string): boolean {
  * @param port The number.
  * @returns True for whole numbers in the right range.
  */
-function isPort(port: number): boolean {
+export function isPort(port: number): boolean {
 
   // An empty field gives something that is no whole number.
   return Number.isInteger(port) && port >= SMALLEST_PORT && port <= LARGEST_PORT;

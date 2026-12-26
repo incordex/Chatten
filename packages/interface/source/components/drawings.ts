@@ -33,6 +33,9 @@ export const AWAY_DRAWING = `<svg viewBox="0 0 24 24"><path d="M20.800 14.300A9.
 /** A postage stamp. */
 export const POSTAGE_DRAWING = `<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" fill="#f4475f" stroke="#f4475f" stroke-width="3.200" stroke-dasharray="0 4" stroke-linecap="round"/><circle cx="12" cy="12" r="4.200" fill="#fff"/></svg>`;
 
+/** Two machines that stand on each other, for the own node. */
+export const NODE_DRAWING = `<svg viewBox="0 0 24 24"><rect x="2.500" y="3.500" width="19" height="7.750" rx="2.500" fill="#2563eb"/><rect x="2.500" y="12.750" width="19" height="7.750" rx="2.500" fill="#6d9cff"/><circle cx="7" cy="7.400" r="1.500" fill="#fff"/><circle cx="7" cy="16.600" r="1.500" fill="#fff"/><path d="M12.500 7.400h5M12.500 16.600h5" stroke="#fff" stroke-width="1.900" stroke-linecap="round"/></svg>`;
+
 /** A person with a plus. */
 export const ADD_DRAWING = `<svg viewBox="0 0 24 24"><circle cx="10" cy="7.500" r="4.500" fill="#2563eb"/><path d="M2 20.500c0-9.300 16-9.300 16 0 0 .600-.400 1-1 1H3c-.600 0-1-.400-1-1z" fill="#2563eb"/><circle cx="18" cy="16.500" r="5.500" fill="#12b76a"/><path d="M18 14v5m-2.500-2.500h5" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 

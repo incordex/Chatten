@@ -10,8 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { writeSettings } from "@chatten/account-store";
-import { ERGO_PATH, LOCAL_HOST, startIncordexWorld, startIrcWorld } from "@chatten/test-world";
+import { STANDARD_NODE_SETTINGS, writeNodeSettings, writeSettings } from "@chatten/account-store";
+import { ERGO_PATH, type IncordexWorld, LOCAL_HOST, startIncordexWorld, startIrcWorld } from "@chatten/test-world";
 import { decodeAddress } from "@incordex/wallet";
 
 /** The program that shows the windows in the browser. */
@@ -75,16 +75,19 @@ function isAddress(text: string): boolean {
  * @param directory The folder of the playground.
  * @param previewPort The port of the person.
  * @param ircPort The port of the IRC server.
- * @param nodePort The port of the node.
+ * @param world The node.
  * @returns Nothing.
  */
-function startPreview(directory: string, previewPort: number, ircPort: number, nodePort: number): void {
+function startPreview(directory: string, previewPort: number, ircPort: number, world: IncordexWorld): void {
 
   // Each person has a computer of their own.
   const dataDirectory = join(directory, String(previewPort));
 
   // Point Chatten to the servers of the playground.
-  writeSettings(dataDirectory, { ircHost: LOCAL_HOST, ircPort, nodeHost: LOCAL_HOST, nodePort });
+  writeSettings(dataDirectory, { ircHost: LOCAL_HOST, ircPort, nodeHost: LOCAL_HOST, nodePort: world.port });
+
+  // The own node is off, but one click is enough.
+  writeNodeSettings(dataDirectory, { ...STANDARD_NODE_SETTINGS, lightHost: LOCAL_HOST, lightPort: world.lightPort });
 
   // The program ends together with this one.
   Bun.spawn(["bun", PREVIEW_PATH], {
@@ -111,10 +114,10 @@ const playgroundDirectory = mkdtempSync(join(tmpdir(), "chatten-playground-"));
 const [ircWorld, incordexWorld] = await Promise.all([startIrcWorld(), startIncordexWorld()]);
 
 // Start the first person.
-startPreview(playgroundDirectory, FIRST_PREVIEW_PORT, ircWorld.port, incordexWorld.port);
+startPreview(playgroundDirectory, FIRST_PREVIEW_PORT, ircWorld.port, incordexWorld);
 
 // Start the second person.
-startPreview(playgroundDirectory, SECOND_PREVIEW_PORT, ircWorld.port, incordexWorld.port);
+startPreview(playgroundDirectory, SECOND_PREVIEW_PORT, ircWorld.port, incordexWorld);
 
 // Explain what to do.
 console.log(WELCOME_TEXT);

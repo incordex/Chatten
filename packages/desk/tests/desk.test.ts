@@ -9,12 +9,13 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Desk, STANDARD_DESK_RHYTHM } from "@chatten/desk";
 import type { BuddyView, DeskCommand, DeskEvent, DeskSnapshot, MessageView, PictureView, ReactionView, RoomMemberView } from "@chatten/desk-protocol";
 import { NO_PROBLEM } from "@chatten/foundation";
 import { encodePicture, NO_PICTURE, PICTURE_SIDE_LENGTH, PLAIN_STYLE } from "@chatten/messages";
 import { createTestPicture, ERGO_PATH, type IncordexWorld, type IrcWorld, LOCAL_HOST, startIncordexWorld, startIrcWorld } from "@chatten/test-world";
-import { findFirst, readElement } from "@incordex/primitives";
+import { createPresent, findFirst, readElement } from "@incordex/primitives";
 
 /** Every test takes less time than this. */
 const TEST_LIMIT_IN_MILLISECONDS = 60_000;
@@ -91,6 +92,15 @@ const LARGE_FILE_BYTE_LENGTH = 600_000;
 /** Fills the large file. */
 const LARGE_FILE_FILLING = 7;
 
+/** Starts the own node as a second process, exactly as during development. */
+const NODE_PROGRAM = [process.execPath, fileURLToPath(new URL("../../desk-application/source/main.ts", import.meta.url)), "node"];
+
+/** More space than any test needs. */
+const NODE_SPACE_IN_MEGABYTES = 100;
+
+/** The usual port for others. Nobody uses it here. */
+const NODE_SHARING_PORT = 7_333;
+
 /** One person with a desk of their own. */
 class Person {
 
@@ -101,7 +111,16 @@ class Person {
   readonly directory = mkdtempSync(join(tmpdir(), "chatten-person-"));
 
   /** The desk. */
-  readonly desk = new Desk(this.directory, (event) => this.events.push(event), { ...STANDARD_DESK_RHYTHM, doorPause: DOOR_PAUSE_IN_MILLISECONDS });
+  readonly desk = new Desk(
+    this.directory,
+    (event) => this.events.push(event),
+    { ...STANDARD_DESK_RHYTHM, doorPause: DOOR_PAUSE_IN_MILLISECONDS },
+    () => {
+
+      // Nobody starts these desks again.
+    },
+    createPresent(NODE_PROGRAM),
+  );
 
   /** The screen name. */
   readonly screenName: string;
@@ -429,6 +448,32 @@ class Person {
 
     // Wait for the first coins.
     await this.waitUntil("coins", () => this.readSnapshot().archive.balanceText !== NO_COINS_TEXT);
+  }
+
+  /**
+   * Switches the own node on or off.
+   *
+   * @param isSwitchedOn Whether it runs.
+   * @returns A promise that resolves when the desk knows it.
+   */
+  switchNode(isSwitchedOn: boolean): Promise<void> {
+
+    // The full node of the test answers light clients too.
+    return this.run({
+      kind: "change-node-settings",
+      nodeSettings: { isSwitchedOn, lightHost: LOCAL_HOST, lightPort: readElement(incordexWorlds, FIRST_POSITION).lightPort, spaceInMegabytes: NODE_SPACE_IN_MEGABYTES, isSharing: false, sharingPort: NODE_SHARING_PORT },
+    });
+  }
+
+  /**
+   * Tells whose data the own node holds.
+   *
+   * @returns The names of everybody with at least one byte.
+   */
+  readHeldNames(): readonly string[] {
+
+    // A new buddy has nothing yet.
+    return this.readSnapshot().node.people.flatMap((person) => (person.heldByteLength > FIRST_POSITION ? [person.screenName] : []));
   }
 
   /**
@@ -1116,4 +1161,68 @@ test.skipIf(!hasIrcServer)("after the chain has started again, everything is sav
 
   // The second network ends.
   secondWorld.close();
+}, TEST_LIMIT_IN_MILLISECONDS);
+
+// The own node keeps what buddies save, and answers the questions of the desk.
+test.skipIf(!hasIrcServer)("the own node holds the data of buddies, and only while they are buddies", async () => {
+
+  // Two people talk.
+  const [rosa, simon] = [new Person("Rosa"), new Person("Simon")];
+
+  // Both sign on.
+  await Promise.all([rosa.join(), simon.join()]);
+
+  // Nobody has a node without wanting one.
+  expect(rosa.readSnapshot().node).toMatchObject({ state: "off", hasUnusedData: false });
+
+  // Rosa wants one.
+  await rosa.switchNode(true);
+
+  // It runs in the background.
+  await rosa.waitUntil("a node that works", () => rosa.readSnapshot().node.state === "ready");
+
+  // They know each other.
+  await rosa.befriend("Simon");
+
+  // Simon pays for the own words.
+  await simon.earnCoins();
+
+  // Simon writes something.
+  await simon.write("Rosa", "Please keep this.");
+
+  // The node holds what Simon has saved.
+  await rosa.waitUntil("the data of Simon", () => rosa.readHeldNames().includes("Simon"));
+
+  // Rosa needs coins too.
+  await rosa.earnCoins();
+
+  // Rosa answers.
+  await rosa.write("Simon", "I do.");
+
+  // The postman works through the own node.
+  await rosa.waitUntil("a saved answer", () => areAllPermanent(rosa.readMessages("Simon")) && rosa.readMessages("Simon").length === TWO_MESSAGES);
+
+  // The own data is held too.
+  await rosa.waitUntil("the own data", () => rosa.readHeldNames().join() === "Rosa,Simon");
+
+  // They are no buddies any more.
+  await rosa.run({ kind: "remove-buddy", screenName: "Simon" });
+
+  // The own data stays.
+  await rosa.waitUntil("a node without the data of Simon", () => rosa.readHeldNames().join() === "Rosa");
+
+  // Rosa does not want the node any more.
+  await rosa.switchNode(false);
+
+  // The data can be deleted now.
+  await rosa.waitUntil("the end of the node", () => rosa.readSnapshot().node.state === "off" && rosa.readSnapshot().node.hasUnusedData);
+
+  // Delete it.
+  await rosa.run({ kind: "delete-node-data" });
+
+  // Nothing is left.
+  await rosa.waitUntil("an empty place", () => !rosa.readSnapshot().node.hasUnusedData);
+
+  // Both leave.
+  await Promise.all([rosa.run({ kind: "sign-off" }), simon.run({ kind: "sign-off" })]);
 }, TEST_LIMIT_IN_MILLISECONDS);

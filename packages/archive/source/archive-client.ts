@@ -258,6 +258,19 @@ export class ArchiveClient {
   }
 
   /**
+   * Chooses the node for the next questions.
+   *
+   * @param knownHeight The newest block that is known.
+   * @param hasFailed Whether the present node did not answer.
+   * @returns Nothing.
+   */
+  chooseNode(knownHeight: number, hasFailed: boolean): void {
+
+    // The connection knows all nodes.
+    this.connection.chooseNode(knownHeight, hasFailed);
+  }
+
+  /**
    * Reads the state and the prices of the network.
    *
    * @returns The state.

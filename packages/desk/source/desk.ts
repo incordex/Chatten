@@ -9,6 +9,7 @@ import type { ArchiveView, DeskCommand, DeskEvent, DeskPhase, DeskSnapshot, Join
 import { createProblem, NO_PROBLEM, type Problem } from "@chatten/foundation";
 import { createSeed, decodeRecoveryWords } from "@chatten/identity";
 import { ConnectionKeeper, type EndReason, isScreenName, normalizeScreenName, testIrcServer } from "@chatten/irc-client";
+import { NodeKeeper, type NodeProgram } from "@chatten/node-keeper";
 import { countFileParts, createPictureAddress, encodePicture, isPromisedPhoto, NO_PICTURE } from "@chatten/messages";
 import { ABSENT, createPresent, type Optional } from "@incordex/primitives";
 import { openLink } from "./browser.ts";
@@ -18,6 +19,7 @@ import { type DeskRhythm, STANDARD_DESK_RHYTHM } from "./desk-rhythm.ts";
 import { arrangeGroups, deleteGroup, listGroupNames, renameGroup } from "./groups.ts";
 import { type AccountHost, OpenAccount } from "./open-account.ts";
 import { createPictureViews, NO_PICTURE_NAME } from "./picture-name.ts";
+import { listNodePeople } from "./node-people.ts";
 import { nameContact } from "./rooms.ts";
 import { countWaitingMessages, createBuddyViews, createMessageViews, listWaitingIdentifiers } from "./views.ts";
 
@@ -152,6 +154,9 @@ export class Desk {
   /** The window whose command is being carried out. */
   private askingWindow = NO_WINDOW;
 
+  /** The own node. It belongs to the computer and not to an account. */
+  private readonly nodeKeeper: NodeKeeper;
+
   /** The last snapshot as text, so that windows are not bothered with repetitions. */
   private lastSnapshotText = "";
 
@@ -165,8 +170,9 @@ export class Desk {
    * @param emitEvent Sends events to the windows.
    * @param rhythm When to try again after a lost connection. Tests use a quicker one.
    * @param rememberVisit Remembers how to go on after a crash.
+   * @param nodeProgram Starts this program as a node. It is absent where that is not possible.
    */
-  constructor(dataDirectory: string, emitEvent: (event: DeskEvent) => void, rhythm: DeskRhythm = STANDARD_DESK_RHYTHM, rememberVisit: VisitMemory = forgetVisits) {
+  constructor(dataDirectory: string, emitEvent: (event: DeskEvent) => void, rhythm: DeskRhythm = STANDARD_DESK_RHYTHM, rememberVisit: VisitMemory = forgetVisits, nodeProgram: NodeProgram = ABSENT) {
 
     // Keep the directory for the accounts.
     this.dataDirectory = dataDirectory;
@@ -182,6 +188,9 @@ export class Desk {
 
     // Read where the servers are.
     this.settings = readSettings(dataDirectory);
+
+    // The own node runs, if the person wants it.
+    this.nodeKeeper = new NodeKeeper(dataDirectory, nodeProgram, () => this.scheduleUpdate());
   }
 
   /**
@@ -220,6 +229,12 @@ export class Desk {
       case "change-settings":
         this.changeSettings(command.settings);
         break;
+      case "change-node-settings":
+        this.nodeKeeper.changeSettings(command.nodeSettings);
+        break;
+      case "delete-node-data":
+        this.nodeKeeper.deleteData();
+        break;
       case "test-servers":
         await this.testServers(command.settings);
         break;
@@ -247,6 +262,9 @@ export class Desk {
     // Say goodbye to the server and keep the state.
     this.signOff(NO_PROBLEM);
 
+    // The own node ends too.
+    this.nodeKeeper.close();
+
     // Nobody needs an update any more.
     this.clearTimers(this.updateTimers);
   }
@@ -257,7 +275,7 @@ export class Desk {
    * @param command The command.
    * @returns Nothing.
    */
-  private executeAccountCommand(command: Exclude<DeskCommand, Record<"kind", "refresh" | "sign-on" | "resume-visit" | "create-key" | "restore-key" | "sign-off" | "connect-now" | "change-settings" | "test-servers" | "show-chat">>): void {
+  private executeAccountCommand(command: Exclude<DeskCommand, Record<"kind", "refresh" | "sign-on" | "resume-visit" | "create-key" | "restore-key" | "sign-off" | "connect-now" | "change-settings" | "change-node-settings" | "delete-node-data" | "test-servers" | "show-chat">>): void {
 
     // A window can be slower than a sign-off.
     if (!this.account.isPresent) {
@@ -990,6 +1008,7 @@ export class Desk {
       handleNotice: (text, values) => this.emitNotice(text, values),
       handleTyping: (accountName, isTyping) => this.emitEvent({ kind: "typing", screenName: accountName, isTyping }),
       doorPause: this.rhythm.doorPause,
+      findNearNode: (leastHeight) => this.nodeKeeper.readAddress(leastHeight),
       handleUselessPictures: () => this.withKeeper((keeper) => keeper.dropLines("picture")),
     };
   }
@@ -1195,6 +1214,9 @@ export class Desk {
     // Forget the keys.
     this.account = ABSENT;
 
+    // The next account has other people.
+    this.nodeKeeper.forgetNames();
+
     // Forget the password.
     this.visit = ABSENT;
 
@@ -1307,6 +1329,9 @@ export class Desk {
     // New pictures come before the state that names them.
     this.withAccount((account) => this.emitNewPictures(account));
 
+    // The own node holds what these people save.
+    this.withAccount((account) => this.nodeKeeper.changePeople(normalizeScreenName(account.screenName), listNodePeople(account)));
+
     // Describe the state.
     const snapshotText = JSON.stringify(this.createSnapshot());
 
@@ -1409,7 +1434,7 @@ export class Desk {
   private createSnapshot(): DeskSnapshot {
 
     // These parts are always known.
-    const commonParts = { phase: this.phase, connection: this.connectionLog.isPresent ? this.connectionLog.value.readView() : NO_CONNECTION, problem: this.problem, hasLockedKey: this.visit.isPresent && this.visit.value.files.hasVault(), settings: this.settings };
+    const commonParts = { phase: this.phase, connection: this.connectionLog.isPresent ? this.connectionLog.value.readView() : NO_CONNECTION, problem: this.problem, hasLockedKey: this.visit.isPresent && this.visit.value.files.hasVault(), settings: this.settings, node: this.nodeKeeper.readView() };
 
     // The rest needs an open account.
     return this.account.isPresent

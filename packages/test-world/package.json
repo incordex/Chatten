@@ -6,10 +6,12 @@
   "exports": "./source/index.ts",
   "dependencies": {
     "@incordex/contract-engine": "workspace:*",
+    "@incordex/light-server": "workspace:*",
     "@incordex/networking": "workspace:*",
     "@incordex/node": "workspace:*",
     "@incordex/node-interface": "workspace:*",
     "@incordex/chain": "workspace:*",
+    "@incordex/secure-transport": "workspace:*",
     "@incordex/storage": "workspace:*",
     "@incordex/wallet": "workspace:*",
     "@chatten/account-store": "workspace:*",

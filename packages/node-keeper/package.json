@@ -1,0 +1,17 @@
+{
+  "name": "@chatten/node-keeper",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./source/index.ts",
+  "dependencies": {
+    "@chatten/account-store": "workspace:*",
+    "@chatten/desk-protocol": "workspace:*",
+    "@incordex/lite-application": "workspace:*",
+    "@incordex/primitives": "workspace:*",
+    "@incordex/transport": "workspace:*"
+  },
+  "devDependencies": {
+    "@chatten/test-world": "workspace:*"
+  }
+}
