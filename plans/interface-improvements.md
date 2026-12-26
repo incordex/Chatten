@@ -11,8 +11,8 @@ The owner asked for every improvement that the interface needs, and chose to bui
 | 1 | 1 to 13 | Faults in the first windows | built |
 | 2 | 14 to 27 | Chat window | built |
 | 3 | 28 to 45 | Buddy list, sounds, notifications, status | built |
-| 4 | 46 to 57 | Sign-on, windows, look, keyboard | next |
-| 5 | 58 to 60 | Languages, photos and files, chat rooms | open |
+| 4 | 46 to 57 | Sign-on, windows, look, keyboard | built |
+| 5 | 58 to 60 | Languages, photos and files, chat rooms | built |
 
 ## Round 1
 
@@ -81,6 +81,7 @@ The owner asked for every improvement that the interface needs, and chose to bui
 | Photos and files | A message of the kind `file` with name, size and a random secret. The parts lie in the cabinet of the writer under slots that grow out of the secret |
 | Price before sending | The desk asks the node for the price of the bytes, and simulates one drawer for the price of the work |
 | Chat rooms | A contact with a room: title, secret and seats. Messages of the kind `room` tell who was invited, who came and who left. Whisper 10 carries live copies |
+| Languages | English texts are the keys of three JSON files. The system decides, or the choice in Setup, and a change starts the program again |
 | Invitations | A message of the kind `invitation` in the chat of two, with the secret and all key cards |
 
 ## Files
@@ -96,6 +97,7 @@ The owner asked for every improvement that the interface needs, and chose to bui
 - Round 4: `chats-window.ts`, `welcome-view.ts`, `problem-box.ts`, `server-form.ts`, `wallpaper-fields.ts`, `look.ts`, `open-chats.ts` and `staying-on.ts` in the interface, `server-test.ts` and `node-test.ts` in the desk packages, `passwords.rs` in the desktop program
 - Round 5: `file-facts.ts` in the messages, `file-keeper.ts` in the desk, `file-reader.ts`, `file-offer.ts` and `file-message.ts` in the interface
 - Round 5, rooms: `room-facts.ts` in the messages, `rooms.ts` and `room-keeper.ts` in the desk, `room-message.ts` and `room-window.ts` in the interface
+- Round 5, languages: `german.json`, `spanish.json` and `french.json` in `languages`, `language.ts` and `group-names.ts` in the interface
 
 ## Checked
 
@@ -111,6 +113,8 @@ Round 5, photos: tests for hostile facts, and a photo and a file with two parts 
 
 Round 5, rooms: tests for hostile invitations, and three people with a real server and a real node who talk, invite, react and leave, followed by a new computer that gets the room back. The windows in the browser with three people, light and dark.
 
+Round 5, languages: a test that reads all texts out of the code, and three people in the browser with three languages. A search through their windows found no English words that have a translation. In the real Linux program: a German system, and the change to French with a new start.
+
 ## Open
 
-- Languages.
+- People who grew up with Spanish or French should read the translations.

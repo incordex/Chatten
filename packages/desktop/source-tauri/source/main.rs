@@ -50,6 +50,18 @@ fn was_started_quietly() -> bool {
     std::env::args().any(|argument| argument == QUIET_ARGUMENT)
 }
 
+/// Starts the program again, because somebody has chosen another language.
+///
+/// # Arguments
+///
+/// * `app_handle` - The running program.
+#[tauri::command]
+fn restart_program(app_handle: AppHandle) {
+
+    // The desk hears about it like at any other end.
+    app_handle.request_restart();
+}
+
 /// Shows the buddy list again, because somebody started Chatten a second time.
 ///
 /// # Arguments
@@ -112,6 +124,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             send_to_desk,
             was_started_quietly,
+            restart_program,
             attention::notify_person,
             attention::read_idle_seconds,
             passwords::keep_password,

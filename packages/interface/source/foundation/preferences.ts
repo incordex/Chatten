@@ -171,6 +171,9 @@ export const listInFront = createPreference("chatten-list-in-front", ["off", "on
 /** Whether the buddy list sticks to the edge of the screen. */
 export const listAtEdge = createPreference("chatten-list-at-edge", ["on", "off"]);
 
+/** The language of all windows. */
+export const language = createPreference("chatten-language", ["system", "english", "german", "spanish", "french"]);
+
 /** Whether Chatten signs on by itself with the password that the system keeps. */
 export const stayingOn = createPreference("chatten-staying-on", ["off", "on"]);
 

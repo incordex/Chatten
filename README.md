@@ -33,6 +33,8 @@ A buddy who is offline finds your messages in your cabinet at the next sign-on.
 
 **Photos and files.** Choose, drop or paste them. Chatten shows the price first, and then keeps them sealed on Incordex like everything else. Photos lose the place where they were taken.
 
+**Languages.** English, German, Spanish and French. Chatten follows your system, and Setup can choose another one.
+
 **Always there.** Closing the buddy list leaves Chatten in the tray, and a notification tells you who wrote. Chatten can start with the computer and stay signed on. The password lies in the safe store of your system then.
 
 ## Try it

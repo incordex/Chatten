@@ -3,6 +3,7 @@
  */
 
 // The controls and the state.
+import { readGroupName, showGroupName, showGroupNames } from "../foundation/group-names.ts";
 import { translate } from "../foundation/language.ts";
 import type { BuddyView, DeskEvent, DeskSnapshot } from "@chatten/desk-protocol";
 import { createButtonRow, createCopyButton, createLabelledField, createParagraph, createTextButton } from "../components/controls.ts";
@@ -160,7 +161,7 @@ export function openAwayWindow(context: WindowContext): OpenWindow {
       const messageSelect = createElement("select", { className: "text-field", identifier: "away-choice", attributes: { name: "away-choice" } }, createOptions([...awayMessages, ...listReadyMessages()]));
 
       // The text can be changed.
-      const textArea = createTextArea("away-text", "Away message", messageSelect.value);
+      const textArea = createTextArea("away-text", translate("Away message"), messageSelect.value);
 
       // Use the chosen text.
       messageSelect.addEventListener("change", () => {
@@ -230,7 +231,7 @@ export function openProfileWindow(context: WindowContext): OpenWindow {
     drawOnce((snapshot) => {
 
       // Start with the current text.
-      const textArea = createTextArea("profile-text", "Profile", snapshot.self.profileText);
+      const textArea = createTextArea("profile-text", translate("Profile"), snapshot.self.profileText);
 
       // Combine everything.
       frame.replaceContent([
@@ -280,7 +281,7 @@ export function openAddBuddyWindow(context: WindowContext): OpenWindow {
       const isListed = knownBuddy.isPresent && knownBuddy.value.groupName !== NO_TEXT;
 
       // A new group is as easy as a new word.
-      const groupField = createLabelledField({ identifier: "group-name", label: translate("Group (choose one or type a new one)"), type: "text", value: isListed ? knownBuddy.value.groupName : FIRST_GROUP });
+      const groupField = createLabelledField({ identifier: "group-name", label: translate("Group (choose one or type a new one)"), type: "text", value: isListed ? showGroupName(knownBuddy.value.groupName) : showGroupName(FIRST_GROUP) });
 
       // Offer the known groups.
       groupField.input.setAttribute("list", "group-names");
@@ -289,12 +290,12 @@ export function openAddBuddyWindow(context: WindowContext): OpenWindow {
       frame.replaceContent([
         nameField.element,
         groupField.element,
-        createElement("datalist", { identifier: "group-names" }, createOptions(snapshot.groupNames)),
+        createElement("datalist", { identifier: "group-names" }, createOptions(showGroupNames(snapshot.groupNames))),
         createButtonRow([
           createTextButton("add-button", translate("Add"), () => {
 
             // The desk checks the name.
-            context.sendCommand({ kind: "add-buddy", screenName: nameField.input.value.trim(), groupName: groupField.input.value.trim() || FIRST_GROUP });
+            context.sendCommand({ kind: "add-buddy", screenName: nameField.input.value.trim(), groupName: readGroupName(groupField.input.value.trim() || FIRST_GROUP) });
 
             // Nothing else to do here.
             context.closeWindow();

@@ -3,10 +3,13 @@
  */
 
 // The list, and the native elements.
-import emojiList from "emojibase-data/en/compact.json";
+import germanEmoji from "emojibase-data/de/compact.json";
+import englishEmoji from "emojibase-data/en/compact.json";
+import spanishEmoji from "emojibase-data/es/compact.json";
+import frenchEmoji from "emojibase-data/fr/compact.json";
 import { clearTimers } from "../foundation/element-lists.ts";
 import { createButton, createElement } from "../foundation/elements.ts";
-import { translate } from "../foundation/language.ts";
+import { type LanguageName, PRESENT_LANGUAGE, translate } from "../foundation/language.ts";
 
 /** One emoji. */
 interface EmojiEntry {
@@ -23,6 +26,9 @@ interface EmojiEntry {
   /** Everything that the search looks at, in lower case and with a space before each word. */
   readonly searchText: string;
 }
+
+/** What the open list knows about an emoji. */
+type EmojiFacts = (typeof englishEmoji)[number] | (typeof germanEmoji)[number] | (typeof spanishEmoji)[number] | (typeof frenchEmoji)[number];
 
 /** The group that contains only parts of emoji, such as skin colors. */
 const PARTS_GROUP = "Parts";
@@ -57,12 +63,16 @@ const NO_QUERY = "";
 /** The number of elements in an empty list. */
 const NOTHING = 0;
 
+/** The names of all emoji in each language. */
+const EMOJI_LISTS: Readonly<Record<LanguageName, readonly EmojiFacts[]>> = { english: englishEmoji, german: germanEmoji, spanish: spanishEmoji, french: frenchEmoji };
+
 /**
  * Prepares the list for the search.
  *
+ * @param emojiList The emoji with their names in one language.
  * @returns The emoji in the usual order.
  */
-function prepareEntries(): readonly EmojiEntry[] {
+function prepareEntries(emojiList: readonly EmojiFacts[]): readonly EmojiEntry[] {
 
   // Some single letters have neither a group nor further words.
   return emojiList.map((emoji) => ({
@@ -74,7 +84,7 @@ function prepareEntries(): readonly EmojiEntry[] {
 }
 
 /** All emoji. */
-const EMOJI_ENTRIES = prepareEntries();
+const EMOJI_ENTRIES = prepareEntries(EMOJI_LISTS[PRESENT_LANGUAGE]);
 
 /**
  * Tells whether an emoji can stand alone.
