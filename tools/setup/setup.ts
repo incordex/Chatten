@@ -13,7 +13,7 @@ import { $ } from "bun";
 const INCORDEX_ADDRESS = "https://github.com/incordex/incordex.git";
 
 /** The state of Incordex with which Chatten was tested. */
-const INCORDEX_COMMIT = "fe0fabbdb038960cbc609bf5143bf2cecd417be805143373df6f2745f57c827d";
+const INCORDEX_COMMIT = "a32c33ff11626cbd99e54c491d60dabfc49871db1fc9e262b37972baf485ddfe";
 
 /** The folder of this repository. */
 const ROOT_DIRECTORY = fileURLToPath(new URL("../..", import.meta.url));

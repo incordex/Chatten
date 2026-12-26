@@ -4,13 +4,14 @@
 
 // The test runner, the files and the keeper.
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STANDARD_NODE_SETTINGS } from "@chatten/account-store";
 import { NodeKeeper } from "@chatten/node-keeper";
 import { createPresent } from "@incordex/primitives";
+import { encodeAddress } from "@incordex/wallet";
 
 /** Stands in for the Lite Client. */
 const FALSE_NODE = fileURLToPath(new URL("./false-node.ts", import.meta.url));
@@ -56,6 +57,24 @@ const RIGHTS_OF_OTHERS = 0o077;
 
 /** Nothing at all. */
 const NO_RIGHTS = 0;
+
+/** Fills the first hash. */
+const FIRST_FILLING = 1;
+
+/** Fills the second hash. */
+const SECOND_FILLING = 2;
+
+/** Fills the third hash. */
+const THIRD_FILLING = 3;
+
+/** The length of a hash in an address. */
+const HASH_BYTE_LENGTH = 32;
+
+/** Three people with different hashes. */
+const [FIRST_ADDRESS, SECOND_ADDRESS, THIRD_ADDRESS] = [encodeAddress(new Uint8Array(HASH_BYTE_LENGTH).fill(FIRST_FILLING)), encodeAddress(new Uint8Array(HASH_BYTE_LENGTH).fill(SECOND_FILLING)), encodeAddress(new Uint8Array(HASH_BYTE_LENGTH).fill(THIRD_FILLING))];
+
+/** An address in a form that Incordex does not use any more. */
+const EARLIER_ADDRESS = "incordex1jj6z44sz08zgrmdu9k7tp3q94hf6trxgysn7sl8vdkgkqavhghlqqvarkq";
 
 /** Several starts in a row. */
 const SEVERAL_STARTS = "start\nstart\nstart\n";
@@ -244,6 +263,49 @@ test("after an accident, the node starts again and says what was wrong", async (
   keeper.close();
 }, TEST_LIMIT_IN_MILLISECONDS);
 
+// The Lite Client refuses blocks of another chain, and would never start again.
+test("blocks of an earlier chain are removed, and the deposit key stays", async () => {
+
+  // Somebody has used an older version.
+  const { keeper, dataDirectory, readDiary } = openPlace();
+
+  // The node keeps everything in one folder.
+  const folderPath = join(dataDirectory, "node");
+
+  // The old version had a folder.
+  mkdirSync(folderPath);
+
+  // It held blocks of another chain.
+  writeFileSync(join(folderPath, "headers"), "old");
+
+  // It also held the key of a deposit.
+  writeFileSync(join(folderPath, "deposit.key"), "key");
+
+  // The new version starts the node.
+  keeper.changeSettings({ ...STANDARD_NODE_SETTINGS, isSwitchedOn: true });
+
+  // Wait for the start.
+  await waitUntil(() => readDiary() === "start\n");
+
+  // Only the blocks are gone.
+  expect([existsSync(join(folderPath, "headers")), readFileSync(join(folderPath, "deposit.key"), "utf8")]).toEqual([false, "key"]);
+
+  // The node learns the new chain.
+  writeFileSync(join(folderPath, "headers"), "new");
+
+  // Another choice starts it again.
+  keeper.changeSettings({ ...STANDARD_NODE_SETTINGS, isSwitchedOn: true, isSharing: true });
+
+  // Wait for the second start.
+  await waitUntil(() => readDiary() === "start\nend\nstart\n");
+
+  // Blocks of the present chain stay.
+  expect(readFileSync(join(folderPath, "headers"), "utf8")).toBe("new");
+
+  // End.
+  keeper.close();
+}, TEST_LIMIT_IN_MILLISECONDS);
+
 // Two accounts of the same computer can have different buddies.
 test("the node holds the people of all accounts", () => {
 
@@ -251,16 +313,22 @@ test("the node holds the people of all accounts", () => {
   const { keeper, dataDirectory } = openPlace();
 
   // One account has two people.
-  keeper.changePeople("mila", [{ screenName: "Mila", isOwn: true, walletAddress: "first" }, { screenName: "Ben", isOwn: false, walletAddress: "second" }]);
+  keeper.changePeople("mila", [{ screenName: "Mila", isOwn: true, walletAddress: FIRST_ADDRESS }, { screenName: "Ben", isOwn: false, walletAddress: SECOND_ADDRESS }]);
 
   // Another account shares one of them.
-  keeper.changePeople("ben", [{ screenName: "Ben", isOwn: true, walletAddress: "second" }, { screenName: "Emil", isOwn: false, walletAddress: "third" }]);
+  keeper.changePeople("ben", [{ screenName: "Ben", isOwn: true, walletAddress: SECOND_ADDRESS }, { screenName: "Emil", isOwn: false, walletAddress: THIRD_ADDRESS }]);
+
+  // A third one has not signed on since the form of the addresses has changed.
+  keeper.changePeople("nora", [{ screenName: "Nora", isOwn: true, walletAddress: EARLIER_ADDRESS }]);
+
+  // Ben is here again.
+  keeper.changePeople("ben", [{ screenName: "Ben", isOwn: true, walletAddress: SECOND_ADDRESS }, { screenName: "Emil", isOwn: false, walletAddress: THIRD_ADDRESS }]);
 
   // Switching on writes the choices.
   keeper.changeSettings({ ...STANDARD_NODE_SETTINGS, isSwitchedOn: true });
 
-  // Everybody stands there once.
-  expect(readFileSync(join(dataDirectory, "node", "choices.txt"), "utf8")).toBe("author first\nauthor second\nauthor third\n");
+  // Everybody stands there once, and the old address is left out, because it would stop the node.
+  expect(readFileSync(join(dataDirectory, "node", "choices.txt"), "utf8")).toBe(`author ${FIRST_ADDRESS}\nauthor ${SECOND_ADDRESS}\nauthor ${THIRD_ADDRESS}\n`);
 
   // The window only shows the people of the open account.
   expect(keeper.readView("").people).toMatchObject([{ screenName: "Ben", isOwn: true }, { screenName: "Emil", isOwn: false }]);

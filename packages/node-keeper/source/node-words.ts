@@ -6,6 +6,7 @@
 import { join } from "node:path";
 import type { NodePeople } from "@chatten/account-store";
 import type { NodeSettings } from "@chatten/desk-protocol";
+import { decodeAddress } from "@incordex/wallet";
 
 /** The Lite Client only answers programs on this computer. The system chooses the port, because a full node may use the usual one. */
 const INTERFACE_ADDRESS = "127.0.0.1:0";
@@ -115,6 +116,41 @@ export function createChoiceText(walletAddress: string): string {
 }
 
 /**
+ * Tells whether the Lite Client understands an address.
+ *
+ * @param walletAddress The address.
+ * @returns True when it does.
+ */
+function isUnderstood(walletAddress: string): boolean {
+
+  // A wrong address is an error for Incordex.
+  try {
+
+    // The result does not matter.
+    decodeAddress(walletAddress);
+
+    // Nothing is wrong.
+    return true;
+  } catch {
+
+    // The list is from before a change of the addresses.
+    return false;
+  }
+}
+
+/**
+ * Lists the addresses of all accounts.
+ *
+ * @param nodePeople The people of all accounts.
+ * @returns The addresses that the Lite Client understands.
+ */
+function listUnderstoodAddresses(nodePeople: NodePeople): readonly string[] {
+
+  // One old address would stop the whole node. An account writes its list again at its next sign-on.
+  return Object.values(nodePeople).flat().filter(isUnderstood);
+}
+
+/**
  * Writes the choices of all accounts.
  *
  * @param nodePeople The people of all accounts.
@@ -123,5 +159,5 @@ export function createChoiceText(walletAddress: string): string {
 export function createChoiceLines(nodePeople: NodePeople): string {
 
   // Two accounts can know the same person.
-  return Array.from(new Set(Object.values(nodePeople).flat()), (walletAddress) => `${createChoiceText(walletAddress)}\n`).join("");
+  return Array.from(new Set(listUnderstoodAddresses(nodePeople)), (walletAddress) => `${createChoiceText(walletAddress)}\n`).join("");
 }

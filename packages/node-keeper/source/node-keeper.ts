@@ -14,6 +14,7 @@ import { type LiteChoiceStatus, type LiteReport, readLiteStatus } from "@incorde
 import { ABSENT, convertBytesToHexadecimal, createPresent, findFirst, type Optional, readElement } from "@incordex/primitives";
 import { type NetworkAddress, parseNetworkAddress } from "@incordex/transport";
 import { type NodeRhythm, STANDARD_NODE_RHYTHM } from "./node-rhythm.ts";
+import { preparePresentChain } from "./chain-folder.ts";
 import { createChoiceLines, createChoiceText, createNodeWords, nameChoiceFile, nameDepositFile, nameHeaderFile, nameKeyFile } from "./node-words.ts";
 
 /** The folder of the Lite Client inside of the directory of Chatten. */
@@ -540,6 +541,9 @@ export class NodeKeeper {
 
       // Say whose data matters.
       this.writeChoices();
+
+      // Blocks of an earlier chain would stop the node at once.
+      preparePresentChain(this.folderPath);
 
       // Begin.
       this.startChild(this.nodeProgram.value);
