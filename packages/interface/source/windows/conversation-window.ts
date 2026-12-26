@@ -11,7 +11,7 @@ import { createPictureButton, createTextButton } from "../components/controls.ts
 import { ADD_DRAWING, BLOCK_DRAWING, INFO_DRAWING, PHOTO_DRAWING, ROOM_DRAWING, SEND_DRAWING, WARN_DRAWING } from "../components/drawings.ts";
 import { createEmojiPicker, createEmojiRow, readRecentEmoji, rememberEmoji } from "../components/emoji-picker.ts";
 import { createBuddyPortrait, describeRoom } from "../components/buddy-line.ts";
-import { carriesFiles, FileOffer, listChosenFiles, listTransferredFiles } from "../components/file-offer.ts";
+import { carriesFiles, FileOffer, hidesFiles, listChosenFiles, listTransferredFiles } from "../components/file-offer.ts";
 import { createCheckEntry, createEntry, type MenuEntry, separateEntry } from "../components/menu-list.ts";
 import { createMenuBar } from "../components/menu-bar.ts";
 import { closePopover, openPopover } from "../components/popover.ts";
@@ -1268,6 +1268,13 @@ class ChatView implements ChatPage {
 
         // Take the files.
         this.takeFiles(dragEvent);
+
+        // Some systems keep them.
+        if (hidesFiles(dragEvent)) {
+
+          // There is another way.
+          showToast(translate("This system does not hand over dropped files. Please use the button with the picture."));
+        }
       }
     });
   }

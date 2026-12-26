@@ -353,7 +353,7 @@ async function createNativeWindow(label: string, request: WindowRequest, isWante
   const placeOptions = place.isPresent ? { ...nameCoordinates(place.value), ...(isResizable ? { width: place.value.width, height: place.value.height } : {}) } : {};
 
   // Every window draws its own frame, as it was at the time.
-  const newWindow = new WebviewWindow(label, { url: createWindowAddress(request), title: "Chatten", width: fittingWidth, height: fittingHeight, resizable: isResizable, decorations: false, focus: isWanted, backgroundColor: readFaceColor(), ...placeOptions });
+  const newWindow = new WebviewWindow(label, { url: createWindowAddress(request), title: "Chatten", width: fittingWidth, height: fittingHeight, resizable: isResizable, decorations: false, dragDropEnabled: false, focus: isWanted, backgroundColor: readFaceColor(), ...placeOptions });
 
   // The native side reports both outcomes with an event.
   await new Promise<void>((resolve, reject) => {

@@ -115,6 +115,8 @@ Round 5, rooms: tests for hostile invitations, and three people with a real serv
 
 Round 5, languages: a test that reads all texts out of the code, and three people in the browser with three languages. A search through their windows found no English words that have a translation. In the real Linux program: a German system, and the change to French with a new start.
 
+The whole program on Linux, with two people in the browser: a chat with a stranger, a photo from the file dialog, a link, the print dialog, a room with an invitation, coins from a buddy, the number in the tray, a notification and its click, and a dropped file. Nobody has run the program on Windows.
+
 ## Open
 
 - People who grew up with Spanish or French should read the translations.
