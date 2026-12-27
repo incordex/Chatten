@@ -161,6 +161,15 @@ test("the key of a deposit is private, survives a restart, and goes at the end",
   // Before the first answer, the wish is known.
   expect(firstPlace.keeper.readView("").rewards).toMatchObject({ ownerName: "SunnyKat", wantedText: "3", depositedText: "0", isSettled: false });
 
+  // Nobody has agreed to show held data.
+  expect(firstPlace.keeper.readView("").rewards.isEarningWithHeldData).toBe(false);
+
+  // Now somebody does.
+  firstPlace.keeper.changeHeldDataEarning(true);
+
+  // The Lite Client reads one word.
+  expect([readFileSync(join(firstPlace.dataDirectory, "node", "earn-with-choices.txt"), "utf8"), firstPlace.keeper.readView("").rewards.isEarningWithHeldData]).toEqual(["on\n", true]);
+
   // Switch it off.
   firstPlace.keeper.changeSettings(STANDARD_NODE_SETTINGS);
 
@@ -178,6 +187,9 @@ test("the key of a deposit is private, survives a restart, and goes at the end",
 
   // The deposit is back.
   secondPlace.keeper.forgetDeposit();
+
+  // The next owner has to agree again.
+  expect(secondPlace.keeper.readView("").rewards.isEarningWithHeldData).toBe(false);
 
   // The key is gone, and the rest can be deleted.
   expect([existsSync(keyPath), secondPlace.keeper.readView("").hasUnusedData, secondPlace.keeper.readDepositOwner()]).toEqual([false, true, ""]);

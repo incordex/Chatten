@@ -17,7 +17,7 @@ import { convertBytesToHexadecimal } from "@incordex/primitives";
 const CHAIN_FILE = "chain.txt";
 
 /** Everything that the Lite Client has learned from the chain. The key and the size of a deposit are not among it. */
-const CHAIN_CONTENT = ["headers", "catalogue.txt", "data", "validation", "earnings.json"];
+const CHAIN_CONTENT = ["headers", "catalogue.txt", "data", "validation", "earnings.json", "answered-data"];
 
 /** A file or a whole folder, which can be missing. */
 const FILE_OR_FOLDER = { recursive: true, force: true };

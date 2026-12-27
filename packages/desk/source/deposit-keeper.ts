@@ -137,6 +137,22 @@ export class DepositKeeper {
   }
 
   /**
+   * Decides whether held data takes part in the draws too.
+   *
+   * @param isWanted Whether the person wants it.
+   * @returns Nothing.
+   */
+  changeHeldDataEarning(isWanted: boolean): void {
+
+    // Only the owner of the deposit may show what is held.
+    if (this.isOwnDeposit()) {
+
+      // The node does the rest.
+      this.options.nodeKeeper.changeHeldDataEarning(isWanted);
+    }
+  }
+
+  /**
    * Looks whether something has to be done. This is asked after every change.
    *
    * @returns A promise that resolves afterwards.

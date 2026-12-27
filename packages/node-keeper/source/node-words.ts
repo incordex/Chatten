@@ -26,6 +26,9 @@ const KEY_FILE = "deposit.key";
 /** The file with the wanted deposit. */
 const DEPOSIT_FILE = "deposit.txt";
 
+/** The file that says whether held data takes part in the draws. */
+const HELD_DATA_FILE = "earn-with-choices.txt";
+
 /** Everything that an address has published belongs to the choice. */
 const AUTHOR_KIND = "author";
 
@@ -75,6 +78,18 @@ export function nameDepositFile(folderPath: string): string {
 
   // The Lite Client looks at it in every round.
   return join(folderPath, DEPOSIT_FILE);
+}
+
+/**
+ * Names the file that says whether held data takes part in the draws.
+ *
+ * @param folderPath The folder of the Lite Client.
+ * @returns The path.
+ */
+export function nameHeldDataFile(folderPath: string): string {
+
+  // The Lite Client looks at it in every round.
+  return join(folderPath, HELD_DATA_FILE);
 }
 
 /**

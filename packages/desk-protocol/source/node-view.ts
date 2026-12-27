@@ -84,6 +84,12 @@ export interface RewardView {
   /** Of how many recent blocks it should be. */
   readonly neededBlockCount: number;
 
+  /** Whether held data takes part in the draws too. */
+  readonly isEarningWithHeldData: boolean;
+
+  /** How many held pieces take part right now. */
+  readonly answeredPieceCount: number;
+
   /** What another computer of the same person has deposited, or an empty text. */
   readonly foundText: string;
 
@@ -143,6 +149,16 @@ export interface ChangeDepositCommand {
 
   /** The wanted total in coins, as typed. "0" takes everything back. */
   readonly amountText: string;
+}
+
+/** Decides whether held data takes part in the draws too. */
+export interface ChangeHeldDataEarningCommand {
+
+  /** Identifies this command. */
+  readonly kind: "change-held-data-earning";
+
+  /** Whether the person wants it. Every such win shows everybody one held piece. */
+  readonly isWanted: boolean;
 }
 
 /** Deletes everything that the node has kept. It only works while the node is off. */
