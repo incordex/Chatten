@@ -117,6 +117,9 @@ const HIGHEST_FEES = 0.01;
 /** The length of an address without its checksum. */
 const ADDRESS_BYTE_LENGTH = 32;
 
+/** No held piece takes part in the draws. */
+const NO_PIECES = 0;
+
 /** Nothing was won yet. */
 const NO_WINS = 0;
 
@@ -1290,6 +1293,18 @@ test.skipIf(!hasIrcServer)("a deposit wins coins, and comes back completely", as
   // It wins.
   await vera.waitUntil("a win", () => vera.readRewards().winCount > NO_WINS && Number(vera.readRewards().earnedText) > NO_WINS);
 
+  // Held data takes no part, because nobody has agreed.
+  expect(vera.readRewards()).toMatchObject({ isEarningWithHeldData: false, answeredPieceCount: 0 });
+
+  // The saved buddy list is data that can be held.
+  await vera.run({ kind: "add-buddy", screenName: "Nobody", groupName: "Buddies" });
+
+  // Vera agrees that everybody can see held pieces.
+  await vera.run({ kind: "change-held-data-earning", isWanted: true });
+
+  // The list of pieces gets into a block.
+  await vera.waitUntil("held data in the draws", () => vera.readRewards().isEarningWithHeldData && vera.readRewards().answeredPieceCount > NO_PIECES);
+
   // Make it larger.
   await vera.run({ kind: "change-deposit", amountText: LARGER_DEPOSIT });
 
@@ -1309,7 +1324,7 @@ test.skipIf(!hasIrcServer)("a deposit wins coins, and comes back completely", as
   await vera.waitUntil("the end of the deposit", () => vera.readRewards().ownerName === "");
 
   // Another look at the chain finds nothing in the wallet of the deposit.
-  expect(vera.readRewards()).toMatchObject({ depositedText: "0", foundText: "" });
+  expect(vera.readRewards()).toMatchObject({ depositedText: "0", foundText: "", isEarningWithHeldData: false });
 
   // The deposit is postage again, except for the fees.
   await vera.waitUntil("the coins of the deposit", () => Number(vera.readSnapshot().archive.balanceText) > oldBalance + Number(LARGER_DEPOSIT) - HIGHEST_FEES);

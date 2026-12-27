@@ -62,7 +62,8 @@ An icon in the lower part of the buddy list opens the node settings. One switch 
 
 ### Rewards
 
-- Incordex pays deposits, and not held data. Paying for the data of buddies would say publicly who is on the buddy list. The page says so.
+- Incordex pays deposits for checking blocks, and also for held data.
+- **Held data is a switch of its own.** Every win with held data shows everybody, forever, one held piece and the address that wins. Over time this shows whose data somebody holds, and so who the buddies are. The switch is off at first, stands below the deposit with this warning, and asks once more. The answer belongs to the deposit: the next owner has to agree again.
 - **A wallet of its own.** The Lite Client needs an open key to answer for the deposit. The postage wallet also names the person on Incordex, so its key stays in the vault. The deposit gets another key, which grows from the same 24 words. It lies in `node/deposit.key`, readable only for this account of the computer, and only while there is a deposit.
 - **Paying in.** The person names the total, at least one coin, and confirms it. `DepositKeeper` asks the chain how much the wallet has already, adds a hundredth of a coin for fees, counts coins that are still on their way, and sends only the difference. The Lite Client does the rest.
 - **Wins become postage.** When at least 0.05 coins have come together, they are moved to the postage wallet. This happens while the person is signed on.
@@ -76,7 +77,8 @@ An icon in the lower part of the buddy list opens the node settings. One switch 
 | --- | --- | --- |
 | The full node that is asked | Which pieces are downloaded, and so whose data matters to this address | An own full node solves it completely. The page says so |
 | Others who fetch shared data | Whose data is held here, if they ask for the right pieces | Sharing is off at first, and the text beside the switch explains it |
-| The chain | Without a deposit nothing. With one, its size, and that it was paid from this postage wallet | Choices are never published. The page works without a deposit |
+| The chain | Without a deposit nothing. With one, its size, and that it was paid from this postage wallet | Choices are never published as a list. The page works without a deposit |
+| The chain, after switching on wins with held data | One held piece with each such win, forever | The switch is off at first, and the page names the price |
 | Somebody at this computer | The list of wallets in the folder of the Lite Client | The folder is readable only for this account of the computer. Wallets have no names there |
 
 - All held data stays sealed. The Lite Client gets no key that opens it, and only the key of the deposit.
@@ -90,7 +92,7 @@ An icon in the lower part of the buddy list opens the node settings. One switch 
 - `packages/desk/source/deposit-keeper.ts`: pays the deposit in and out, and collects wins
 - `packages/desk/source/desk.ts`: holds the keeper and passes the commands on
 - `packages/archive/source/node-connection.ts` (`chooseNode`) and `packages/desk/source/postman.ts`: read through the own node
-- `packages/desk-protocol/source/node-view.ts`: the state, and the commands `change-node-settings`, `change-deposit` and `delete-node-data`
+- `packages/desk-protocol/source/node-view.ts`: the state, and the commands `change-node-settings`, `change-deposit`, `change-held-data-earning` and `delete-node-data`
 - `packages/account-store/source/node-files.ts`: `node-settings.json`, `node-people.json` and `node-deposit-owner.txt`. They belong to the computer and not to a screen name
 - `packages/interface/source/windows/node-page.ts`, `components/reward-box.ts` and `components/node-status.ts`: the page, the words and the color of the dot
 - `packages/interface/source/windows/buddy-list-view.ts`: the icon with its dot
@@ -104,6 +106,7 @@ Two screen names on one computer share one Lite Client. Each open account adds i
 - [x] **3. Icon and page.** In four languages, light and dark.
 - [x] **4. Reading through it.** The postman chooses the better node.
 - [x] **5. Rewards.** Deposit, wins that become postage, taking back.
+- [x] **6. Winning with held data.** A switch with a warning, off at first.
 
 ## Checked
 
@@ -113,6 +116,7 @@ Two screen names on one computer share one Lite Client. Each open account adds i
 | Buddy added and removed | data arrives, and is deleted (`desk.test.ts`) |
 | Switched off, held data deleted | nothing is left (`desk.test.ts`) |
 | Deposit made, won, raised and taken back on a real chain | the coins return as postage except for the fees, and the key is gone (`desk.test.ts`) |
+| Wins with held data | off without a yes, pieces take part after it, and the yes ends with the deposit (`desk.test.ts`, `node-keeper.test.ts`) |
 | The key of the deposit | only the owner of the files may read it, and held data cannot be deleted before the deposit is back (`node-keeper.test.ts`) |
 | Blocks and addresses from before a new chain | they are left out, and the node runs (`node-keeper.test.ts`, and by hand with a real old folder) |
 | The child fails again and again | it starts again each time, and the last line of its error is shown (`node-keeper.test.ts`) |

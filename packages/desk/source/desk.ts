@@ -370,6 +370,9 @@ export class Desk {
       case "open-link":
         openLink(command.address);
         break;
+      case "change-held-data-earning":
+        account.depositKeeper.changeHeldDataEarning(command.isWanted);
+        break;
       case "change-deposit":
         this.runSlowly(account.depositKeeper.changeDeposit(command.amountText));
         break;

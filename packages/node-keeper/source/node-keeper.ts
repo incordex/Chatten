@@ -15,7 +15,7 @@ import { ABSENT, convertBytesToHexadecimal, createPresent, findFirst, type Optio
 import { type NetworkAddress, parseNetworkAddress } from "@incordex/transport";
 import { type NodeRhythm, STANDARD_NODE_RHYTHM } from "./node-rhythm.ts";
 import { preparePresentChain } from "./chain-folder.ts";
-import { createChoiceLines, createChoiceText, createNodeWords, nameChoiceFile, nameDepositFile, nameHeaderFile, nameKeyFile } from "./node-words.ts";
+import { createChoiceLines, createChoiceText, createNodeWords, nameChoiceFile, nameDepositFile, nameHeaderFile, nameHeldDataFile, nameKeyFile } from "./node-words.ts";
 
 /** The folder of the Lite Client inside of the directory of Chatten. */
 const NODE_FOLDER = "node";
@@ -63,6 +63,12 @@ export interface DepositReport {
   /** The other coins of the same wallet. */
   readonly freeAmount: bigint;
 }
+
+/** Held data takes part in the draws. The Lite Client knows this word. */
+const HELD_DATA_EARNS = "on\n";
+
+/** Held data does not take part. */
+const HELD_DATA_RESTS = "off\n";
 
 /** Rewards have many digits behind the point, and nobody needs the last ones. */
 const SHOWN_UNIT = 10_000n;
@@ -150,6 +156,7 @@ function describeEarnings(report: LiteReport, emptyView: RewardView): RewardView
       winCount: earning.paidClaimCount,
       keptBlockCount: earning.keptChunkCount,
       neededBlockCount: earning.neededChunkCount,
+      answeredPieceCount: earning.answeredPieceCount,
       problemText: earning.problem,
     }),
     emptyView,
@@ -369,6 +376,25 @@ export class NodeKeeper {
   }
 
   /**
+   * Decides whether held data takes part in the draws. A running node notices it.
+   *
+   * @param isWanted Whether the person wants it.
+   * @returns Nothing.
+   */
+  changeHeldDataEarning(isWanted: boolean): void {
+
+    // Without a deposit, nothing takes part.
+    if (this.depositOwner !== NO_TEXT) {
+
+      // The Lite Client reads one word.
+      replaceFile(nameHeldDataFile(this.folderPath), isWanted ? HELD_DATA_EARNS : HELD_DATA_RESTS);
+
+      // Show it.
+      this.handleChange();
+    }
+  }
+
+  /**
    * Takes the key away from the node, because the deposit is back.
    *
    * @returns Nothing.
@@ -380,6 +406,9 @@ export class NodeKeeper {
 
     // Nothing is wanted any more.
     rmSync(nameDepositFile(this.folderPath), WHOLE_FOLDER);
+
+    // The next owner has to agree again.
+    rmSync(nameHeldDataFile(this.folderPath), WHOLE_FOLDER);
 
     // The next deposit can belong to somebody else.
     this.changeDepositOwner(NO_TEXT);
@@ -480,12 +509,25 @@ export class NodeKeeper {
       winCount: NONE,
       keptBlockCount: NONE,
       neededBlockCount: NONE,
+      isEarningWithHeldData: this.isEarningWithHeldData(),
+      answeredPieceCount: NONE,
       foundText,
       problemText: NO_TEXT,
     };
 
     // Everything else comes from the node.
     return this.report.isPresent ? describeEarnings(this.report.value, emptyView) : emptyView;
+  }
+
+  /**
+   * Tells whether held data takes part in the draws.
+   *
+   * @returns True when the person has agreed.
+   */
+  private isEarningWithHeldData(): boolean {
+
+    // Without a file, nobody has agreed.
+    return existsSync(nameHeldDataFile(this.folderPath)) && readFileSync(nameHeldDataFile(this.folderPath), "utf8") === HELD_DATA_EARNS;
   }
 
   /**

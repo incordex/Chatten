@@ -33,7 +33,7 @@ A buddy who is offline finds your messages in your cabinet at the next sign-on.
 
 **Photos and files.** Choose, drop or paste them. Chatten shows the price first, and then keeps them sealed on Incordex like everything else. Photos lose the place where they were taken.
 
-**Your own node.** The small icon at the bottom opens the page "Node". One switch there keeps the saved chats and pictures of your buddies on your computer too, and checks every block of Incordex. With a deposit, your node also wins new coins, which become postage. The deposit stays yours, and you can take it back at any time.
+**Your own node.** The small icon at the bottom opens the page "Node". One switch there keeps the saved chats and pictures of your buddies on your computer too, and checks every block of Incordex. With a deposit, your node also wins new coins, which become postage. The deposit stays yours, and you can take it back at any time. Held data can win too, if you switch it on. Each of these wins shows everybody one piece that you hold, so think about your buddies first.
 
 **Languages.** English, German, Spanish and French. Chatten follows your system, and Setup can choose another one.
 

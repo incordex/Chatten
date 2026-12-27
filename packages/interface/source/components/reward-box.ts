@@ -8,6 +8,7 @@ import { createElement } from "../foundation/elements.ts";
 import { translate } from "../foundation/language.ts";
 import type { WindowContext } from "../foundation/window-context.ts";
 import { askFirst } from "./boxes.ts";
+import { createChoiceRow, createSwitchChoices } from "./choice-row.ts";
 import { createLabelledField, createTextButton } from "./controls.ts";
 
 /** Takes the whole deposit back. */
@@ -21,6 +22,9 @@ const FIRST_AMOUNT = "5";
 
 /** The smallest deposit in coins. */
 const SMALLEST_AMOUNT = 1;
+
+/** No piece takes part yet. */
+const NO_PIECES = 0;
 
 /** One line with a name and a value. */
 interface Fact {
@@ -49,12 +53,19 @@ export function listRewardFacts(rewards: RewardView): readonly Fact[] {
   // Taking everything back is something else.
   const endingText = translate("{amount} coins are on their way back to your postage", { amount: rewards.depositedText });
 
+  // There may be no data yet, or the list of pieces waits for a block.
+  const heldText = rewards.answeredPieceCount === NO_PIECES ? translate("nothing takes part yet") : translate("{count} pieces take part", { count: String(rewards.answeredPieceCount) });
+
+  // Most people leave it off.
+  const heldFacts = rewards.isEarningWithHeldData ? [{ identifier: "held", label: translate("Held data"), text: heldText }] : [];
+
   // The most important line comes first.
   return [
     { identifier: "deposit", label: translate("Deposit"), text: rewards.wantedText === NO_COINS_TEXT ? endingText : depositText },
-    { identifier: "won", label: translate("Won so far"), text: translate("{amount} coins, number of wins: {count}", { amount: rewards.earnedText, count: String(rewards.winCount) }) },
+    { identifier: "won", label: translate("Won so far"), text: translate("{amount} coins, wins: {count}", { amount: rewards.earnedText, count: String(rewards.winCount) }) },
     { identifier: "daily", label: translate("On an average day"), text: translate("about {amount} coins", { amount: rewards.dailyText }) },
     { identifier: "ready", label: translate("Ready for questions"), text: translate("about {kept} of {needed} recent blocks", { kept: String(rewards.keptBlockCount), needed: String(rewards.neededBlockCount) }) },
+    ...heldFacts,
   ];
 }
 
@@ -97,11 +108,20 @@ export class RewardBox {
   /** The field and the buttons. */
   private readonly formElement = createElement("div", { className: "node-choices", identifier: "deposit-form" }, [this.amountField.element, this.problemElement, createElement("div", { className: "section-buttons", identifier: "deposit-buttons" }, [this.returnButton, this.depositButton])]);
 
+  /** The place of the switch for held data. */
+  private readonly switchPlace = createElement("div", { identifier: "held-data-switch-place" });
+
+  /** The switch for held data, and its warning. */
+  private readonly heldDataElement = createElement("div", { className: "node-choices", identifier: "held-data-earning" }, [this.switchPlace, createElement("p", { className: "small-text", text: translate("Every win with held data shows everybody, forever, one piece that you hold and the address that wins. Over time, people can find out who your buddies are.") })]);
+
+  /** Whether held data takes part. */
+  private isEarningWithHeldData = false;
+
   /** To whom the deposit in the field belongs, so that the field is filled only once. */
   private filledFor = NO_TEXT;
 
   /** The whole box. */
-  readonly element = createElement("section", { className: "group-box", identifier: "reward-group" }, [createElement("h2", { className: "group-title", text: translate("Rewards") }), this.textElement, this.factList, this.formElement]);
+  readonly element = createElement("section", { className: "group-box", identifier: "reward-group" }, [createElement("h2", { className: "group-title", text: translate("Rewards") }), this.textElement, this.factList, this.formElement, this.heldDataElement]);
 
   /**
    * Creates the box.
@@ -112,6 +132,9 @@ export class RewardBox {
 
     // The buttons send commands.
     this.context = context;
+
+    // Off is the safe side.
+    this.drawSwitch();
   }
 
   /**
@@ -143,6 +166,19 @@ export class RewardBox {
 
     // The same button does both.
     this.depositButton.textContent = hasDeposit ? translate("Change Deposit") : translate("Deposit");
+
+    // Without a deposit, held data cannot win.
+    this.heldDataElement.hidden = this.formElement.hidden || !hasDeposit;
+
+    // Draw the switch only after a change, so that the keyboard keeps its place.
+    if (node.rewards.isEarningWithHeldData !== this.isEarningWithHeldData) {
+
+      // Remember it.
+      this.isEarningWithHeldData = node.rewards.isEarningWithHeldData;
+
+      // Press the other side.
+      this.drawSwitch();
+    }
 
     // The field starts with the present deposit.
     this.fillOnce(node.rewards);
@@ -189,7 +225,7 @@ export class RewardBox {
     // The node explains its problems in English, but a missing rest is no problem while it is on its way.
     return node.rewards.isSettled && node.rewards.problemText !== NO_TEXT
       ? node.rewards.problemText
-      : translate("With every block, some deposits win new coins. A larger deposit wins more often. It stays yours, and comes back whenever you want. What you win becomes postage. Held data of buddies wins nothing.");
+      : translate("With every block, some deposits win new coins. A larger deposit wins more often. It stays yours, and comes back whenever you want. What you win becomes postage.");
   }
 
   /**
@@ -208,6 +244,37 @@ export class RewardBox {
 
       // Start with what is there.
       this.amountField.input.value = rewards.ownerName === NO_TEXT || rewards.wantedText === NO_COINS_TEXT ? FIRST_AMOUNT : rewards.wantedText;
+    }
+  }
+
+  /**
+   * Draws the switch for held data.
+   *
+   * @returns Nothing.
+   */
+  private drawSwitch(): void {
+
+    // The desk decides, so the switch moves only after its answer.
+    this.switchPlace.replaceChildren(createChoiceRow("held-data-switch", translate("Win with held data too"), createSwitchChoices(), () => (this.isEarningWithHeldData ? "on" : "off"), (value) => this.changeHeldDataEarning(value === "on")));
+  }
+
+  /**
+   * Lets held data take part, or stops it.
+   *
+   * @param isWanted Whether the person wants it.
+   * @returns Nothing.
+   */
+  private changeHeldDataEarning(isWanted: boolean): void {
+
+    // Nothing that was shown can be taken back, so this needs a question. Switching off does not.
+    if (isWanted && !this.isEarningWithHeldData) {
+
+      // Say what happens.
+      askFirst(translate("Win with held data too? Every such win shows everybody, forever, one piece that you hold and the address that wins. Over time, people can find out who your buddies are. Switching it off later takes nothing back."), translate("Switch On"), () => this.context.sendCommand({ kind: "change-held-data-earning", isWanted }));
+    } else if (!isWanted) {
+
+      // At once.
+      this.context.sendCommand({ kind: "change-held-data-earning", isWanted });
     }
   }
 
