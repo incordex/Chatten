@@ -5,8 +5,8 @@
 // The compiler comes from Incordex.
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { encodeContractModule } from "@incordex/contract-bytecode";
-import { compileContractFile } from "@incordex/contract-compiler";
+import { encodeContractModule } from "@incordex/temperature-bytecode";
+import { compileContractFile } from "@incordex/temperature-compiler";
 import { convertBytesToHexadecimal } from "@incordex/primitives";
 
 /** The contract. */

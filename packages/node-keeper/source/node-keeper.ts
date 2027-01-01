@@ -62,6 +62,12 @@ export interface DepositReport {
 
   /** The other coins of the same wallet. */
   readonly freeAmount: bigint;
+
+  /** Whether the deposit is as large as the person wants it. An older wish that the node still has does not count. */
+  readonly isSettled: boolean;
+
+  /** Whether the node cannot fulfil the wish by itself. */
+  readonly hasProblem: boolean;
 }
 
 /** Held data takes part in the draws. The Lite Client knows this word. */
@@ -116,12 +122,26 @@ function describeAmount(amountText: string): string {
 }
 
 /**
+ * Tells whether a deposit is as large as the person wants it.
+ *
+ * @param earning What the Lite Client tells about the deposit.
+ * @param wantedText The wish of the person in coins.
+ * @returns True when the deposit, the wish that the Lite Client knows, and the newest wish are the same.
+ */
+function isSettledAt(earning: LiteReport["earning"][number], wantedText: string): boolean {
+
+  // A moment after a change, the Lite Client still tells about the old wish.
+  return earning.wantedDepositText === earning.depositedText && formatCoins(BigInt(earning.wantedDepositText)) === wantedText;
+}
+
+/**
  * Reads the deposit out of the state of the Lite Client.
  *
  * @param report The state.
+ * @param wantedText The wish of the person in coins.
  * @returns The amounts, or an absent value when the Lite Client has no key.
  */
-function readFirstDeposit(report: LiteReport): Optional<DepositReport> {
+function readFirstDeposit(report: LiteReport, wantedText: string): Optional<DepositReport> {
 
   // The list has at most one element.
   return report.earning.reduce<Optional<DepositReport>>(
@@ -131,6 +151,8 @@ function readFirstDeposit(report: LiteReport): Optional<DepositReport> {
         wantedAmount: BigInt(earning.wantedDepositText),
         depositedAmount: BigInt(earning.depositedText),
         freeAmount: BigInt(earning.freeIcdText) + BigInt(earning.freeIcdxText),
+        isSettled: isSettledAt(earning, wantedText),
+        hasProblem: earning.problem !== NO_TEXT,
       }),
     ABSENT,
   );
@@ -150,7 +172,7 @@ function describeEarnings(report: LiteReport, emptyView: RewardView): RewardView
     (_view, earning) => ({
       ...emptyView,
       depositedText: formatCoins(BigInt(earning.depositedText)),
-      isSettled: earning.wantedDepositText === earning.depositedText && formatCoins(BigInt(earning.wantedDepositText)) === emptyView.wantedText,
+      isSettled: isSettledAt(earning, emptyView.wantedText),
       earnedText: describeAmount(earning.earnedText),
       dailyText: describeAmount(earning.expectedDailyText),
       winCount: earning.paidClaimCount,
@@ -345,7 +367,7 @@ export class NodeKeeper {
   readDeposit(): Optional<DepositReport> {
 
     // Without an answer, nothing is known.
-    return this.report.isPresent ? readFirstDeposit(this.report.value) : ABSENT;
+    return this.report.isPresent ? readFirstDeposit(this.report.value, this.readWantedText()) : ABSENT;
   }
 
   /**
