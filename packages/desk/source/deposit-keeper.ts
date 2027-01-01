@@ -42,13 +42,13 @@ export interface DepositKeeperOptions {
   readonly secretKey: Uint8Array;
 
   /** Reads and moves coins. */
-  readonly client: ArchiveClient;
+  readonly client: Pick<ArchiveClient, "readPurse" | "collectCoins">;
 
   /** Pays out of the postage. */
-  readonly postman: Postman;
+  readonly postman: Pick<Postman, "readView" | "sumGifts" | "sendGift">;
 
   /** Runs the node. */
-  readonly nodeKeeper: NodeKeeper;
+  readonly nodeKeeper: Pick<NodeKeeper, "readDepositOwner" | "readDeposit" | "changeDeposit" | "changeHeldDataEarning" | "forgetDeposit">;
 
   /** Something needs the attention of the person. */
   readonly handleNotice: (text: string, values: TextValues) => void;
@@ -211,14 +211,11 @@ export class DepositKeeper {
     // Without a node, nobody knows the amounts.
     try {
 
-      // The chain knows best, also when another computer has made the deposit.
-      const { freeAmount, depositedAmount } = await this.options.client.readPurse(this.options.secretKey);
-
-      // Coins on their way count too, so that a second click pays nothing twice.
-      const missingAmount = amount + FEE_RESERVE - freeAmount - depositedAmount - this.options.postman.sumGifts(this.walletOwner);
+      // Wins can be on their way out at this moment, although the chain still counts them.
+      const isMoving = this.isBusy || this.options.postman.readView().blockHeight < this.movedAtHeight + PATIENCE_IN_BLOCKS;
 
       // Pay only the difference.
-      const isPaid = missingAmount <= NO_COINS || this.options.postman.sendGift({ receiverOwner: this.walletOwner, amount: missingAmount });
+      const isPaid = await this.payMissingCoins(amount, isMoving);
 
       // Tell the person when it does not work.
       if (!isPaid) {
@@ -244,6 +241,28 @@ export class DepositKeeper {
       // The caller stops.
       return false;
     }
+  }
+
+  /**
+   * Sends the coins that the wallet does not have yet.
+   *
+   * @param amount The wanted deposit in units.
+   * @param isMoving Whether wins may be on their way out of the wallet.
+   * @returns False when the postage is not enough. Everything else is fine.
+   */
+  private async payMissingCoins(amount: bigint, isMoving: boolean): Promise<boolean> {
+
+    // The chain knows best, also when another computer has made the deposit.
+    const { freeAmount, depositedAmount } = await this.options.client.readPurse(this.options.secretKey);
+
+    // Only the reserve stays for sure. What is paid too much becomes postage again.
+    const safeAmount = isMoving && freeAmount > FEE_RESERVE ? FEE_RESERVE : freeAmount;
+
+    // Coins on their way count too, so that a second click pays nothing twice.
+    const missingAmount = amount + FEE_RESERVE - safeAmount - depositedAmount - this.options.postman.sumGifts(this.walletOwner);
+
+    // Often, everything is there.
+    return missingAmount <= NO_COINS || this.options.postman.sendGift({ receiverOwner: this.walletOwner, amount: missingAmount });
   }
 
   /**
@@ -287,11 +306,11 @@ export class DepositKeeper {
     // The node may just have started.
     const deposit = this.options.nodeKeeper.readDeposit();
 
-    // Wait until the wish is fulfilled, and until the last move is in a block.
-    if (deposit.isPresent && deposit.value.wantedAmount === deposit.value.depositedAmount && this.hasSettled(deposit.value)) {
+    // Wait until the last move is in a block.
+    if (deposit.isPresent && this.hasSettled(deposit.value)) {
 
-      // The end of a deposit is something else than a win.
-      await (deposit.value.wantedAmount === NO_COINS ? this.endDeposit(deposit.value) : this.collectWins(deposit.value));
+      // Coins that have got lost on the way are sent again.
+      await (deposit.value.isSettled ? this.moveFreeCoins(deposit.value) : this.helpDeposit(deposit.value));
     }
   }
 
@@ -308,6 +327,37 @@ export class DepositKeeper {
 
     // Both directions count.
     return isUpToDate && this.options.postman.sumGifts(this.walletOwner) === NO_COINS && deposit.blockHeight >= this.movedAtHeight + PATIENCE_IN_BLOCKS;
+  }
+
+  /**
+   * Moves coins out of the wallet when the deposit is as it should be.
+   *
+   * @param deposit What the node knows.
+   * @returns A promise that resolves when a transaction was sent, or none is needed.
+   */
+  private async moveFreeCoins(deposit: DepositReport): Promise<void> {
+
+    // The end of a deposit is something else than a win.
+    await (deposit.wantedAmount === NO_COINS ? this.endDeposit(deposit) : this.collectWins(deposit));
+  }
+
+  /**
+   * Sends what is missing when the node cannot fulfil the wish. The person has agreed to the whole amount already.
+   *
+   * @param deposit What the node knows.
+   * @returns A promise that resolves when the missing coins are on their way, or none are needed.
+   */
+  private async helpDeposit(deposit: DepositReport): Promise<void> {
+
+    // Mostly, the node is only waiting for a block.
+    if (deposit.hasProblem && deposit.wantedAmount > NO_COINS) {
+
+      // Nothing else is moving. Without postage, a later look tries again.
+      await this.payMissingCoins(deposit.wantedAmount, false);
+
+      // Wait for the block.
+      this.movedAtHeight = deposit.blockHeight;
+    }
   }
 
   /**

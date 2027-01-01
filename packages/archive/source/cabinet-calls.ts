@@ -3,8 +3,9 @@
  */
 
 // The payload format comes from Incordex.
-import { type ContractPayload, type ContractValue } from "@incordex/contract-bytecode";
+import type { ContractPayload } from "@incordex/contract-payload";
 import { ABSENT, convertHexadecimalToBytes } from "@incordex/primitives";
+import type { ContractValue } from "@incordex/temperature-values";
 import { CABINET_BYTECODE } from "./cabinet-bytecode.ts";
 
 /** The compiled cabinet. */

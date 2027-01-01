@@ -4,13 +4,13 @@
 
 // The node consists of the modules of Incordex.
 import { DEVELOPMENT_NETWORK_PARAMETERS } from "@incordex/chain";
-import { TypeScriptContractEngine } from "@incordex/contract-engine";
 import { DEFAULT_LIGHT_SERVER_LIMITS, LightServer } from "@incordex/light-server";
 import { DEFAULT_NETWORK_LIMITS, PeerNetwork } from "@incordex/networking";
 import { createDefaultDependencies, IncordexNode } from "@incordex/node";
 import { openNodeInterface } from "@incordex/node-interface";
 import { generateNodeIdentity } from "@incordex/secure-transport";
 import { MemoryBlockStore } from "@incordex/storage";
+import { TemperatureEngine } from "@incordex/temperature-engine";
 import { decodeAddress } from "@incordex/wallet";
 
 /** The computer on which everything runs. */
@@ -79,7 +79,7 @@ function createSteppingClock(): () => bigint {
 export async function startIncordexWorld(): Promise<IncordexWorld> {
 
   // Keep the engine for questions about contracts.
-  const contractEngine = new TypeScriptContractEngine();
+  const contractEngine = new TemperatureEngine();
 
   // The blocks stay in memory.
   const node = new IncordexNode({ ...createDefaultDependencies(DEVELOPMENT_NETWORK_PARAMETERS, new MemoryBlockStore()), readCurrentTime: createSteppingClock(), contractEngine });

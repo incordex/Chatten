@@ -10,8 +10,9 @@
 import type { Identity, KeyCard } from "@chatten/identity";
 import { computeBlockIdentifier } from "@incordex/blocks";
 import type { Coin } from "@incordex/coins";
-import { type ContractValue, encodeContractPayload } from "@incordex/contract-bytecode";
-import { computeContractAddress, type SuccessReceipt } from "@incordex/contract-engine";
+import { encodeContractPayload } from "@incordex/contract-payload";
+import { computeContractAddress, type SuccessReceipt } from "@incordex/contract-records";
+import type { ContractValue } from "@incordex/temperature-values";
 import { spendingSignatureScheme } from "@incordex/cryptography";
 import { computeDataBlobHash } from "@incordex/data-availability";
 import { computePayment } from "@incordex/fee-prices";

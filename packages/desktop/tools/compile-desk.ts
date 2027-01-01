@@ -14,7 +14,7 @@ const DESK_SOURCE = fileURLToPath(new URL("../../desk-application/source/main.ts
 const ABSENT_COMPILER = fileURLToPath(new URL("absent-compiler.ts", import.meta.url));
 
 /** The package that cannot be part of a finished program. */
-const COMPILER_PATTERN = /^@incordex\/contract-compiler$/u;
+const COMPILER_PATTERN = /^@incordex\/temperature-compiler$/u;
 
 /** The systems that Chatten can be built for, by their names in Rust. */
 const BUN_TARGETS: ReadonlyMap<string, Bun.Build.CompileTarget> = new Map<string, Bun.Build.CompileTarget>([
