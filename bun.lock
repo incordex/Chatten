@@ -238,6 +238,7 @@
         "@incordex/chain": "0.1.0",
         "@incordex/cryptography": "0.1.0",
         "@incordex/economics": "0.1.0",
+        "@incordex/ethereum-engine": "0.1.0",
         "@incordex/ethereum-interface": "0.1.0",
         "@incordex/fee-prices": "0.1.0",
         "@incordex/light-server": "0.1.0",
@@ -1183,6 +1184,7 @@
       "dependencies": {
         "@incordex/primitives": "0.1.0",
         "@incordex/temperature-bytecode": "0.1.0",
+        "@incordex/temperature-gas-report": "0.1.0",
         "@incordex/temperature-language": "0.1.0",
         "@incordex/temperature-values": "0.1.0",
         "@incordex/temperature-verifier": "0.1.0",
@@ -1190,6 +1192,7 @@
       },
       "devDependencies": {
         "@incordex/contract-records": "0.1.0",
+        "@incordex/temperature-examples": "0.1.0",
         "@incordex/temperature-language": "0.1.0",
         "@incordex/temperature-testing": "0.1.0",
       },
@@ -1220,6 +1223,7 @@
         "@incordex/data-availability": "0.1.0",
         "@incordex/temperature-compiler": "0.1.0",
         "@incordex/temperature-examples": "0.1.0",
+        "@incordex/temperature-gas-report": "0.1.0",
         "@incordex/temperature-language": "0.1.0",
         "@incordex/temperature-testing": "0.1.0",
       },
@@ -1234,6 +1238,25 @@
     "vendor/incordex/packages/temperature-gas": {
       "name": "@incordex/temperature-gas",
       "version": "0.1.0",
+    },
+    "vendor/incordex/packages/temperature-gas-report": {
+      "name": "@incordex/temperature-gas-report",
+      "version": "0.1.0",
+      "dependencies": {
+        "@incordex/primitives": "0.1.0",
+        "@incordex/temperature-bytecode": "0.1.0",
+        "@incordex/temperature-gas": "0.1.0",
+        "@incordex/temperature-values": "0.1.0",
+        "@incordex/temperature-verifier": "0.1.0",
+        "@incordex/temperature-virtual-machine": "0.1.0",
+      },
+      "devDependencies": {
+        "@incordex/chain": "0.1.0",
+        "@incordex/temperature-compiler": "0.1.0",
+        "@incordex/temperature-examples": "0.1.0",
+        "@incordex/temperature-testing": "0.1.0",
+        "@incordex/transactions": "0.1.0",
+      },
     },
     "vendor/incordex/packages/temperature-language": {
       "name": "@incordex/temperature-language",
@@ -1252,6 +1275,7 @@
         "@incordex/temperature-bytecode": "0.1.0",
         "@incordex/temperature-compiler": "0.1.0",
         "@incordex/temperature-engine": "0.1.0",
+        "@incordex/temperature-gas": "0.1.0",
         "@incordex/temperature-values": "0.1.0",
       },
     },
@@ -1282,6 +1306,10 @@
         "@incordex/temperature-gas": "0.1.0",
         "@incordex/temperature-values": "0.1.0",
         "@incordex/temperature-verifier": "0.1.0",
+      },
+      "devDependencies": {
+        "@incordex/temperature-compiler": "0.1.0",
+        "@incordex/temperature-language": "0.1.0",
       },
     },
     "vendor/incordex/packages/transactions": {
@@ -1349,6 +1377,7 @@
         "@incordex/primitives": "0.1.0",
         "@incordex/temperature-bytecode": "0.1.0",
         "@incordex/temperature-compiler": "0.1.0",
+        "@incordex/temperature-gas-report": "0.1.0",
         "@incordex/temperature-values": "0.1.0",
         "@incordex/temperature-verifier": "0.1.0",
         "@incordex/transactions": "0.1.0",
@@ -1573,6 +1602,8 @@
     "@incordex/temperature-examples": ["@incordex/temperature-examples@workspace:vendor/incordex/packages/temperature-examples"],
 
     "@incordex/temperature-gas": ["@incordex/temperature-gas@workspace:vendor/incordex/packages/temperature-gas"],
+
+    "@incordex/temperature-gas-report": ["@incordex/temperature-gas-report@workspace:vendor/incordex/packages/temperature-gas-report"],
 
     "@incordex/temperature-language": ["@incordex/temperature-language@workspace:vendor/incordex/packages/temperature-language"],
 
